@@ -16,8 +16,25 @@ import { branchTasks, resolveTask } from './notebooks.js';
 export const IMPACT_MAP = `${REINS_DIR}/progress/.impact-map.json`;
 
 /**
- * @typedef {{ consumers: number, domains: string[], level: string, reasons: string[] }} ImpactEntry
+ * @typedef {{ consumers: number, domains: string[], importers: string[], level: string, reasons: string[] }} ImpactEntry
  */
+
+/**
+ * Who imports each file: direct edges and imports through barrels (`uses`), never a file itself. Sorted, in the
+ * shape `scopeSignals` takes.
+ * @param {{ edges: { from: string, to: string }[], uses?: { from: string, to: string }[] }} graph
+ * @returns {Record<string, string[]>}
+ */
+export function importersOf(graph) {
+  /** @type {Map<string, Set<string>>} */
+  const importers = new Map();
+  for (const edge of [...graph.edges, ...(graph.uses ?? [])]) {
+    if (edge.from === edge.to) continue;
+    if (!importers.has(edge.to)) importers.set(edge.to, new Set());
+    /** @type {Set<string>} */ (importers.get(edge.to)).add(edge.from);
+  }
+  return Object.fromEntries([...importers].sort(([a], [b]) => (a < b ? -1 : 1)).map(([file, from]) => [file, [...from].sort()]));
+}
 
 /**
  * Impact of every imported file, from the graph `check` uses. Same counting as `reins impact`: importers outside the
@@ -28,22 +45,34 @@ export const IMPACT_MAP = `${REINS_DIR}/progress/.impact-map.json`;
  * @returns {Record<string, ImpactEntry>}
  */
 export function impactMap(root, graph, domains) {
-  /** @type {Map<string, Set<string>>} */
-  const importers = new Map();
-  for (const e of [...graph.edges, ...(graph.uses ?? [])]) {
-    if (e.from === e.to) continue;
-    if (!importers.has(e.to)) importers.set(e.to, new Set());
-    /** @type {Set<string>} */ (importers.get(e.to)).add(e.from);
-  }
+  const importers = importersOf(graph);
   const thresholds = readDoctorConfig(root).triage;
   /** @type {Record<string, ImpactEntry>} */
   const out = {};
-  for (const [file, from] of [...importers].sort(([a], [b]) => (a < b ? -1 : 1))) {
-    const consumerDomains = scopeSignals([...from], domains, ARCHITECTURE_FILE).domains;
-    const { level, reasons } = suggestLevel(scopeSignals([file, ...from], domains, ARCHITECTURE_FILE), thresholds);
-    out[file] = { consumers: from.size, domains: consumerDomains, level, reasons };
+  for (const [file, from] of Object.entries(importers)) {
+    const { level, reasons } = suggestLevel(scopeSignals([file, ...from], domains, ARCHITECTURE_FILE, [], importers), thresholds);
+    out[file] = { consumers: from.length, domains: scopeSignals(from, domains, ARCHITECTURE_FILE).domains, importers: from, level, reasons };
   }
   return out;
+}
+
+/**
+ * The importers of every file, from the session's impact map, for `scopeSignals`: a public API file that only its
+ * domain and its mount point import is then medium instead of large. Null without a map, with an unreadable one, or
+ * with one written before maps listed importers: every public API then counts as shared.
+ * @param {string} root
+ * @returns {Record<string, string[]> | null}
+ */
+export function readImporters(root) {
+  try {
+    /** @type {Record<string, ImpactEntry>} */
+    const files = JSON.parse(readFileSync(path.join(root, IMPACT_MAP), 'utf8')).files;
+    const entries = Object.entries(files);
+    if (!entries.every(([, entry]) => Array.isArray(entry.importers))) return null;
+    return Object.fromEntries(entries.map(([file, entry]) => [file, entry.importers]));
+  } catch {
+    return null;
+  }
 }
 
 /** Writes the map; `reins impact --map`. */

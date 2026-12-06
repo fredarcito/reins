@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { notesFor, scopeSignals, suggestLevel, taskState } from '@agentreins/core';
 import { baseBranch, refExists } from '../base.js';
 import { ARCHITECTURE_FILE, CliError, hookEventName, isGitRepo } from '../context.js';
-import { buildImpactMapInBackground } from '../impact-map.js';
+import { buildImpactMapInBackground, readImporters } from '../impact-map.js';
 import { branchTasks, cleanNotebooks, resolveTask, sessionId, taskName } from '../notebooks.js';
 import { takeUnseen } from '../notes-seen.js';
 import { loadNotes, readDoctorConfig, readDomains } from '../project.js';
@@ -99,7 +99,7 @@ export function gather(root, env, { session = null, today = new Date().toISOStri
 /** The level the files suggest, with doctor.yml's thresholds. Null when no file counts (docs, tests, reins' own). */
 function measure(root, files) {
   const thresholds = readDoctorConfig(root).triage;
-  const signals = scopeSignals(files, readDomains(root, []), ARCHITECTURE_FILE, thresholds.not_counted);
+  const signals = scopeSignals(files, readDomains(root, []), ARCHITECTURE_FILE, thresholds.not_counted, readImporters(root));
   if (!signals.files && !signals.architecture) return null;
   return suggestLevel(signals, thresholds);
 }

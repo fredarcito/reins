@@ -39,7 +39,7 @@ test('notes hook: warns when a shared file is touched under a lower declared lev
   const dir = await repo();
   triage(dir, 'medium');
   const first = said(dir, 'src/features/orders/types.ts');
-  assert.match(first ?? '', /^Impact of changing src\/features\/orders\/types\.ts \(from reins impact\): imported by 4 files \(domains: orders\)\. Minimum level if the change breaks its importers: large \(touches a public API \(src\/features\/orders\/index\.ts\)\)\.\nThis task is declared medium\. Before editing it: tell the person the task is large, run `npx reins triage large "<reason>"` and present the plan; wait for confirmation\./);
+  assert.match(first ?? '', /^Impact of changing src\/features\/orders\/types\.ts \(from reins impact\): imported by 4 files \(domains: orders\)\. Minimum level if the change breaks its importers: large \(touches a public API imported outside its domain \(src\/features\/orders\/index\.ts\)\)\.\nThis task is declared medium\. Before editing it: tell the person the task is large, run `npx reins triage large "<reason>"` and present the plan; wait for confirmation\./);
   assert.equal(said(dir, 'src/features/orders/types.ts'), null, 'once per file and session');
   assert.match(said(dir, 'src/features/orders/types.ts', 's2') ?? '', /^Impact of changing/, 'another session is warned too');
   assert.equal(said(dir, 'src/lib/date.ts'), null, 'small is within medium: silence');

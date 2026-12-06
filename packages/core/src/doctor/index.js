@@ -17,6 +17,7 @@ export const DOCTOR_RULES = Object.freeze(['triage-mismatch', 'triage-missing', 
  * @param {string} input.branch
  * @param {string[]} input.changedFiles repo-relative files changed on this branch (committed or not)
  * @param {{ name: string, paths: string[], publicApi: string[] }[]} input.domains from architecture.yml (may be empty)
+ * @param {Record<string, { domains: string[] }> | null} [input.importers] the domains importing each file (see scopeSignals)
  * @param {string} input.architectureFile
  * @param {{ file: string, text: string | null, log?: ReturnType<typeof parseTriageLog> | null }} input.triageLog `log`: already
  *   parsed and without the lines that no longer matter (the CLI drops gone branches and merged tasks); else `text` is parsed
@@ -28,9 +29,9 @@ export const DOCTOR_RULES = Object.freeze(['triage-mismatch', 'triage-missing', 
  * @param {string[] | null} [input.seenNotes] note files this agent session received; null (no session) skips note-unseen
  * @returns {import('../check/index.js').CheckResult}
  */
-export function runDoctor({ config, branch, changedFiles, domains, architectureFile, triageLog, agentsMd, notebooks, notes = [], repoFiles = null, anchor = null, seenNotes = null }) {
+export function runDoctor({ config, branch, changedFiles, domains, importers = null, architectureFile, triageLog, agentsMd, notebooks, notes = [], repoFiles = null, anchor = null, seenNotes = null }) {
   const findings = [];
-  const signals = scopeSignals(changedFiles, domains, architectureFile, config.triage.not_counted);
+  const signals = scopeSignals(changedFiles, domains, architectureFile, config.triage.not_counted, importers);
 
   findings.push(
     ...checkTriage({

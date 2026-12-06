@@ -47,7 +47,10 @@ export function compareIntegrity({ base, head, files, baseLabel, severity }) {
     });
 
   const norm = (s) => (s ?? '').replace(/\r\n/g, '\n').trim();
-  if (base.architecture !== null && norm(base.architecture) !== norm(head.architecture)) add('architecture', files.architecture, {});
+  // `base:` (the branch to compare with) is configuration, not architecture: changing only it is no warning
+  // (DEV-9103: a person moved it to staging and every check after that warned an agent must not change the plan)
+  const withoutBase = (s) => norm(s).replace(/^base:.*(\n|$)/m, '');
+  if (base.architecture !== null && withoutBase(base.architecture) !== withoutBase(head.architecture)) add('architecture', files.architecture, {});
 
   if (head.baseline !== null) {
     let headKeys;

@@ -47,6 +47,7 @@ Source of truth for the design: [`DESIGN.md`](DESIGN.md). One file per decision 
 | 2026-11-17 | [Shell edits and module notes (2026-11-17)](decisions/2026-11-17-shell-edits-and-module-notes.md) |  |
 | 2026-11-17 | [The task's state in the commands' output (2026-11-17)](decisions/2026-11-17-the-tasks-state-in-the-commands-output.md) |  |
 | 2026-11-17 | [PR map arrows follow the change (2026-11-17)](decisions/2026-11-17-pr-map-arrows-follow-the-change.md) |  |
+| 2026-12-02 | [Precision over noise in triage and integrity (2026-12-02)](decisions/2026-12-02-precision-over-noise.md) |  |
 
 ## Dependencies
 

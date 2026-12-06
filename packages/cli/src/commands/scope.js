@@ -4,6 +4,7 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { UNCOVERED_FIX, describeUncovered, notesFor, scopeSignals, suggestLevel, uncoveredFolders } from '@agentreins/core';
 import { ARCHITECTURE_FILE, toRepoPath } from '../context.js';
+import { readImporters } from '../impact-map.js';
 import { listRepoFiles, loadNotes, readDoctorConfig, readDomains } from '../project.js';
 
 const SKIP = new Set(['node_modules', '.git', '.next', 'dist', 'build', 'out', 'coverage']);
@@ -44,7 +45,7 @@ export async function scope(ctx) {
   const notesInfo = [];
   const domains = readDomains(root, notesInfo);
   const thresholds = readDoctorConfig(root).triage;
-  const signals = scopeSignals(files, domains, ARCHITECTURE_FILE, thresholds.not_counted);
+  const signals = scopeSignals(files, domains, ARCHITECTURE_FILE, thresholds.not_counted, readImporters(root));
   const suggestion = suggestLevel(signals, thresholds);
   const { notes: all } = loadNotes(root);
   const notes = [...new Set(files.flatMap((f) => notesFor(f, all).map((n) => n.file)))];
@@ -52,7 +53,7 @@ export async function scope(ctx) {
   const uncovered = uncoveredFolders({ changedFiles: files, repoFiles: listRepoFiles(root), domains, notes: all, notCounted: thresholds.not_counted });
 
   if (values.json) {
-    out(JSON.stringify({ files, domains: signals.domains, publicApi: signals.publicApi, architecture: signals.architecture, notes, level: suggestion.level, reasons: suggestion.reasons, uncovered, warnings: notesInfo }, null, 2));
+    out(JSON.stringify({ files, domains: signals.domains, publicApi: [...signals.publicApi, ...signals.publicApiInternal], architecture: signals.architecture, notes, level: suggestion.level, reasons: suggestion.reasons, uncovered, warnings: notesInfo }, null, 2));
     return 0;
   }
   for (const w of notesInfo) out(`! warning  ${w}`);
@@ -60,7 +61,7 @@ export async function scope(ctx) {
     [
       `Files: ${files.length}`,
       `Domains: ${signals.domains.join(', ') || 'none'}`,
-      `Public API touched: ${signals.publicApi.join(', ') || 'no'}`,
+      `Public API touched: ${[...signals.publicApi, ...signals.publicApiInternal].join(', ') || 'no'}`,
       `architecture.yml touched: ${signals.architecture ? 'yes' : 'no'}`,
       `Notes to read: ${notes.join(', ') || 'none'}`,
       `Minimum level: ${suggestion.level} (${suggestion.reasons.join('; ')})`,

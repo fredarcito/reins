@@ -66,6 +66,8 @@ Exit codes: **0** no new errors · **1** new errors · **2** could not run (conf
 | 6 | `base:` in `architecture.yml` | The team's default, committed. `init` and `update` suggest it when `origin/staging` or `origin/develop` exists |
 | 7 | `origin/HEAD`, `origin/main`, `origin/master`, `main`, `master` | Everything else |
 
+Changing only `base:` is configuration, not architecture: `integrity` does not report it.
+
 Names are used as written: `staging` is your local branch, `origin/staging` GitHub's. A `REINS_BASE` or `base:` that does not exist is skipped with a warning, never silently; a `--base` that does not exist is an error. The output says what it compared with ("Compared with the branch start (from staging)").
 
 ## `reins doctor`
@@ -93,7 +95,7 @@ flowchart LR
 | Rule | Warns when |
 | --- | --- |
 | `triage-missing` | The branch has changes but no line in `triage.log` (or a line can't be read) |
-| `triage-mismatch` | The current task's diff exceeds its declared level: `small` = ≤ 3 files in 1 domain; `medium` = 1 domain; more domains, a public API or `architecture.yml` = `large` |
+| `triage-mismatch` | The current task's diff exceeds its declared level: `small` = ≤ 3 files in 1 domain; `medium` = 1 domain, or a public API only its domain and the one file that mounts it import; more domains, a public API imported outside its domain or `architecture.yml` = `large` |
 
 Before reading or searching code, the agent runs `npx reins triage "<reason>"` with no files: reins measures and records nothing, it matches the words of the reason against the module notes (file names, paths, the folders they cover, their text) and prints the likely areas with their notes, so the agent starts from them instead of exploring to find out which files to pass. Plain word matching, no model: the reason should use the names the code uses. A folder name counts even when the note never mentions it (`JobMatches/` for "job matches").
 

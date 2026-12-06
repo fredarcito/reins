@@ -86,6 +86,23 @@ test('suggested level: the thresholds of `reins scope`', () => {
   assert.deepEqual(s.reasons, ['touches a public API (src/features/billing/index.js)', 'touches architecture.yml']);
 });
 
+test('suggested level: a public API only its domain and its mount point import is medium; shared, large', () => {
+  const t = DOCTOR_DEFAULTS.triage;
+  const api = 'src/features/billing/index.js';
+  const measure = (importers) => suggestLevel(scopeSignals([api], domains, ARCH, [], importers), t);
+  // imported by nobody, by its own domain, or by one file in no domain (the router that mounts it)
+  assert.equal(measure({}).level, 'medium');
+  assert.equal(measure({ [api]: ['src/features/billing/a.js'] }).level, 'medium');
+  assert.deepEqual(measure({ [api]: ['src/features/billing/a.js', 'src/routes/index.js'] }),
+    { level: 'medium', reasons: ['touches a public API only its domain and where it is mounted import (src/features/billing/index.js)'] });
+  // another domain, or several files outside the domain (shared components): its contract reaches other code
+  assert.deepEqual(measure({ [api]: ['src/features/search/b.js'] }),
+    { level: 'large', reasons: ['touches a public API imported outside its domain (src/features/billing/index.js)'] });
+  assert.equal(measure({ [api]: ['src/routes/index.js', 'src/components/Badge.js'] }).level, 'large');
+  // importers unknown (no impact map): every public API counts, as before
+  assert.equal(measure(null).level, 'large');
+});
+
 test('triage-missing: a diff without a line for the branch; nothing without a diff', () => {
   assert.deepEqual(rules(doctor()), []);
   const r = doctor({ changedFiles: ['src/a.js'], triageLog: { file: LOG, text: '2026-11-04 | other | small | x\n' } });

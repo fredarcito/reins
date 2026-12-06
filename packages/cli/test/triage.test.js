@@ -67,6 +67,15 @@ test('triage --files: reins measures the level, raises a lower one, and the leve
   r = await cli(dir, ['triage', 'look at both features', '--files', 'src/features/cart,src/features/catalog']);
   assert.match(r.stdout, /Measured level: large \(2 domains \(cart, catalog\)/);
   assert.match(last(), / \| large \| look at both features \| /);
+
+  // with the session's impact map: a public API only its domain and its mount point import is medium; shared, large
+  const map = (importers) => write(dir, '.reins/progress/.impact-map.json', JSON.stringify({ files: { 'src/features/cart/index.js': { consumers: importers.length, domains: [], importers, level: 'x', reasons: [] } } }));
+  map(['src/App.jsx']);
+  r = await cli(dir, ['triage', 'tweak the cart page', '--files', 'src/features/cart/index.js']);
+  assert.match(r.stdout, /Measured level: medium \(touches a public API only its domain and where it is mounted import \(src\/features\/cart\/index\.js\)\)\./);
+  map(['src/App.jsx', 'src/features/catalog/Catalog.jsx']);
+  r = await cli(dir, ['triage', 'tweak the cart api', '--files', 'src/features/cart/index.js']);
+  assert.match(r.stdout, /Measured level: large \(touches a public API imported outside its domain \(src\/features\/cart\/index\.js\)\)\./);
 });
 
 test('the level is measured on code: docs and tests come along; and drift is said while working, not at the end', async () => {
@@ -167,7 +176,7 @@ test('triage without files: suggests the likely notes before exploring, records 
   assert.match(r.stdout, /Likely areas for "add a Company filter to Job Matches"/);
   assert.match(r.stdout, /\.reins\/notes\/sourceCandidates\.md \(src\/pages\/candidates\/\*\*\) · matches: job, matches · folders: src\/pages\/candidates\/JobMatches\//);
   assert.doesNotMatch(r.stdout, /billing/);
-  assert.match(r.stdout, /Read these notes before exploring \(start from them; the code wins if they disagree, and say so\)/);
+  assert.match(r.stdout, /Read this note before exploring \(start from them; the code wins if they disagree, and say so\)/);
   assert.match(r.stdout, /Source Talent search page/);
   assert.match(r.stdout, /Level NOT measured: nothing was recorded\. Next step, before editing any file: once you know the files, run `npx reins triage "add a Company filter to Job Matches" --files/);
   assert.equal(existsSync(path.join(dir, LOG)), false);
@@ -175,6 +184,14 @@ test('triage without files: suggests the likely notes before exploring, records 
   const again = await cli(dir, ['triage', 'job matches again'], { env });
   assert.match(again.stdout, /Already delivered this session: \.reins\/notes\/sourceCandidates\.md/);
   assert.doesNotMatch(again.stdout, /Source Talent search page/);
+  // a runner-up comes as its purpose and traps only, and is not recorded as received
+  write(dir, '.reins/notes/jobs.md', '---\npaths: ["src/pages/jobs/**"]\n---\n# jobs\n\n## Purpose\nJob posts.\n\n## How it works\nLong text.\n\n## Traps\n- Matches are cached.\n');
+  const both = await cli(dir, ['triage', 'job matches filter, jobs list'], { env: { CLAUDE_CODE_SESSION_ID: 'sug-3' } });
+  assert.match(both.stdout, /Read this note before exploring[^\n]*\n\nNote \.reins\/notes\/sourceCandidates\.md/);
+  assert.match(both.stdout, /It could also be \.reins\/notes\/jobs\.md \(applies to src\/pages\/jobs\/\*\*\); its purpose and traps:\n## Purpose\nJob posts\.\n\n## Traps\n- Matches are cached\./);
+  assert.doesNotMatch(both.stdout, /Long text/);
+  const seen = JSON.parse(readFileSync(path.join(dir, '.reins/progress/.notes-seen.json'), 'utf8'))['sug-3'];
+  assert.deepEqual(seen, ['.reins/notes/sourceCandidates.md']);
   // nothing matches: points to the index
   const none = await cli(dir, ['triage', 'zzz qqq'], { env });
   assert.match(none.stdout, /No module note matches "zzz qqq"/);

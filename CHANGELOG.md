@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.21.0 · 2026-12-02
+
+Less noise from reins' measures, after a real task where a one-domain change came out large and triage pasted notes from unrelated modules.
+
+```bash
+npx reins update
+```
+
+- **Editing a page's entry file no longer makes the task large.** A public API file that only its own domain and the one file that mounts it (a router, a page) import now counts as medium. Imported by another domain, or by several files outside its domain, it is still large. reins reads who imports it from the impact map it builds at the start of each session; without one, every public API stays large as before.
+- **`reins triage "<reason>"` gives one note in full.** The best match comes complete; the runner-up only as its purpose and traps, under "It could also be". If the task turns out to live there, its full note still arrives when its files are opened.
+- **Changing only `base:` in `architecture.yml` is no longer an integrity warning.** It names the branch to compare with, not the architecture. Any other change to the file is still reported.
+
 ## 0.20.0 · 2026-11-17
 
 The agent sees the task's state in the output of the commands it already runs, instead of having to remember the rules (feedback from a real session that joined a task half-way).

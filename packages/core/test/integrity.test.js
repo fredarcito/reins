@@ -21,6 +21,12 @@ test('a changed or deleted architecture.yml is reported', () => {
   assert.equal(compare({ architecture: 'a: 1', baseline: null }, { architecture: null, baseline: null }).length, 1);
 });
 
+test('a change to base: alone is not reported: it is configuration, not architecture', () => {
+  assert.deepEqual(compare({ architecture: 'base: main\nlayers: []\n', baseline: null }, { architecture: 'base: origin/staging\nlayers: []\n', baseline: null }), []);
+  assert.deepEqual(compare({ architecture: 'layers: []\n', baseline: null }, { architecture: 'base: staging\nlayers: []\n', baseline: null }), []);
+  assert.equal(compare({ architecture: 'base: main\nlayers: []\n', baseline: null }, { architecture: 'base: staging\nlayers: [x]\n', baseline: null }).length, 1);
+});
+
 test('a baseline that grows is reported; one that shrinks is not', () => {
   const [v] = compare({ architecture: null, baseline: bl('k1') }, { architecture: null, baseline: bl('k1', 'k2', 'k3') });
   assert.equal(v.message, '.reins/baseline.json gained 2 violation(s) compared to origin/main: k2; k3.');

@@ -4,9 +4,10 @@ import { execFileSync } from 'node:child_process';
 import { LEVELS, TASK_RE, formatTriageLine, matchesAny, notesFor, scopeSignals, suggestLevel, suggestNotes } from '@agentreins/core';
 import { ARCHITECTURE_FILE, CliError, isGitRepo, toRepoPath } from '../context.js';
 import { branchTasks, explicitTask, resolveTask, sessionId } from '../notebooks.js';
-import { takeUnseen } from '../notes-seen.js';
+import { seenBy, takeUnseen } from '../notes-seen.js';
 import { listRepoFiles, loadNotes, readDoctorConfig, readDomains } from '../project.js';
 import { TRIAGE_LOG, appendTriageLine } from '../triage-log.js';
+import { readImporters } from '../impact-map.js';
 import { levelDrift } from './doctor.js';
 import { render } from './notes.js';
 import { expand } from './scope.js';
@@ -78,7 +79,7 @@ export async function triage(ctx) {
   if (paths.length) files = [...new Set(paths.flatMap((p) => expand(root, toRepoPath(root, ctx.cwd ?? root, p).replace(/\/$/, ''))))];
   if (paths.length && !values.override) {
     const thresholds = readDoctorConfig(root).triage;
-    const measured = suggestLevel(scopeSignals(files, readDomains(root, []), ARCHITECTURE_FILE, thresholds.not_counted), thresholds);
+    const measured = suggestLevel(scopeSignals(files, readDomains(root, []), ARCHITECTURE_FILE, thresholds.not_counted, readImporters(root)), thresholds);
     if (!declared || LEVELS.indexOf(measured.level) > LEVELS.indexOf(declared)) {
       level = measured.level;
       notes.push(declared ? `Level raised from ${declared} to ${level}: ${measured.reasons.join('; ')}.` : `Measured level: ${level} (${measured.reasons.join('; ')}).`);
@@ -108,6 +109,17 @@ export async function triage(ctx) {
 }
 
 const START_FROM = 'start from them; the code wins if they disagree, and say so';
+
+/**
+ * The `## Purpose` and `## Traps` sections of a note body, or the whole body when it has neither.
+ * @param {string} body
+ */
+export function noteDigest(body) {
+  const sections = ['Purpose', 'Traps']
+    .map((title) => new RegExp(`^##\\s+${title}\\s*\\n[\\s\\S]*?(?=\\n##\\s|$(?![\\s\\S]))`, 'm').exec(body)?.[0].trim())
+    .filter(Boolean);
+  return sections.length ? sections.join('\n\n') : body;
+}
 
 /**
  * The notes of the files a task will touch, each once per session (the notes hook shares the record).
@@ -155,12 +167,16 @@ function suggest(ctx, reason, env) {
     const where = r.folders.length ? ` · folders: ${r.folders.map((d) => `${d}/`).join(', ')}` : '';
     out(`  ${r.note.file} (${r.note.paths.slice(0, 2).join(', ')}) · matches: ${r.matched.join(', ')}${where}`);
   }
-  // the two best in full; the rest are named above, `reins notes` gives them on demand
-  const best = found.slice(0, 2).map((r) => r.note);
-  const unseen = new Set(takeUnseen(root, sessionId(env), best).map((n) => n.file));
-  const fresh = best.filter((n) => unseen.has(n.file));
-  if (fresh.length) out(`\nRead these notes before exploring (${START_FROM}):\n\n${fresh.map((n) => `Note ${n.file} (applies to ${n.paths.join(', ')}):\n${n.body}`).join('\n\n')}`);
-  const old = best.filter((n) => !unseen.has(n.file)).map((n) => n.file);
+  // the best in full; the runner-up only by its Purpose and Traps, not recorded as received, so the notes hook still
+  // gives it in full if the task turns out to live there. Word matching is loose: full notes of every candidate
+  // drowned the relevant one (DEV-9103). The rest are named above, `reins notes` gives them on demand
+  const [best, runnerUp] = found.slice(0, 2).map((r) => r.note);
+  const session = sessionId(env);
+  const bestIsNew = takeUnseen(root, session, [best]).length > 0;
+  const runnerUpIsNew = runnerUp && !(seenBy(root, session) ?? []).includes(runnerUp.file);
+  if (bestIsNew) out(`\nRead this note before exploring (${START_FROM}):\n\nNote ${best.file} (applies to ${best.paths.join(', ')}):\n${best.body}`);
+  if (runnerUpIsNew) out(`\nIt could also be ${runnerUp.file} (applies to ${runnerUp.paths.join(', ')}); its purpose and traps:\n${noteDigest(runnerUp.body)}`);
+  const old = [best, runnerUp].filter((note) => note && !(note === best ? bestIsNew : runnerUpIsNew)).map((note) => note.file);
   if (old.length) out(`\nAlready delivered this session: ${old.join(', ')}.`);
   out(`\nLevel NOT measured: nothing was recorded. Next step, before editing any file: once you know the files, run \`${measure}\`. reins measures the level; state it in one line, and give one yourself only to raise it.`);
   return 0;

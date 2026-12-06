@@ -91,24 +91,34 @@ export const isReinsFile = (f) => /^(\.reins|\.claude)\//.test(f) || f === 'AGEN
  * @param {{ name: string, paths: string[], publicApi: string[] }[]} domains from architecture.yml
  * @param {string} architectureFile repo-relative path of architecture.yml
  * @param {string[]} [notCounted] globs
+ * @param {Record<string, string[]> | null} [importers] the files importing each file (from the impact map; a file
+ *   missing from it has no importers). With it, a public API file that only its own domain imports, plus at most one
+ *   file in no domain (where it is mounted: a router, a page), lands in `publicApiInternal`. Without it, or when
+ *   another domain or several outside files import it, it is shared (`publicApi`).
  */
-export function scopeSignals(files, domains, architectureFile, notCounted = []) {
+export function scopeSignals(files, domains, architectureFile, notCounted = [], importers = null) {
   const touched = new Set();
   const publicApi = [];
+  const publicApiInternal = [];
   const counted = files.filter((f) => !isReinsFile(f) && !(notCounted.length && matchesAny(f, notCounted)));
+  const domainOf = (file) => domains.find((candidate) => matchesAny(file, candidate.paths));
   for (const f of counted) {
-    const d = domains.find((x) => matchesAny(f, x.paths));
-    if (!d) continue;
-    touched.add(d.name);
-    if (matchesAny(f, d.publicApi)) publicApi.push(f);
+    const domain = domainOf(f);
+    if (!domain) continue;
+    touched.add(domain.name);
+    if (!matchesAny(f, domain.publicApi)) continue;
+    const outside = (importers?.[f] ?? []).filter((importer) => !matchesAny(importer, domain.paths));
+    const shared = !importers || outside.length > 1 || outside.some((importer) => domainOf(importer));
+    (shared ? publicApi : publicApiInternal).push(f);
   }
-  return { files: counted.length, domains: [...touched].sort(), publicApi, architecture: files.includes(architectureFile) };
+  return { files: counted.length, domains: [...touched].sort(), publicApi, publicApiInternal, importersKnown: Boolean(importers), architecture: files.includes(architectureFile) };
 }
 
 /**
  * Minimum level suggested by the signals (same thresholds as `reins scope`):
  * small: ≤ max_files files in ≤ max_domains domain; medium: more files, still ≤ medium.max_domains domain;
- * large: more domains, a public API, or architecture.yml.
+ * large: more domains, a shared public API (any public API when importers are unknown), or architecture.yml. A public
+ * API only its own domain and its mount point import is at least medium: its contract reaches no other code.
  * @param {ReturnType<typeof scopeSignals>} s
  * @param {import('./config.js').DoctorConfig['triage']} t
  * @returns {{ level: 'small'|'medium'|'large', reasons: string[] }}
@@ -116,10 +126,11 @@ export function scopeSignals(files, domains, architectureFile, notCounted = []) 
 export function suggestLevel(s, t) {
   const large = [];
   if (s.domains.length > t.medium.max_domains) large.push(`${s.domains.length} domains (${s.domains.join(', ')})`);
-  if (s.publicApi.length) large.push(`touches a public API (${s.publicApi.join(', ')})`);
+  if (s.publicApi.length) large.push(`touches a public API${s.importersKnown ? ' imported outside its domain' : ''} (${s.publicApi.join(', ')})`);
   if (s.architecture) large.push('touches architecture.yml');
   if (large.length) return { level: 'large', reasons: large };
   const medium = [];
+  if (s.publicApiInternal?.length) medium.push(`touches a public API only its domain and where it is mounted import (${s.publicApiInternal.join(', ')})`);
   if (s.files > t.small.max_files) medium.push(`${s.files} files (small allows ${t.small.max_files})`);
   if (s.domains.length > t.small.max_domains) medium.push(`${s.domains.length} domains (small allows ${t.small.max_domains})`);
   if (medium.length) return { level: 'medium', reasons: medium };

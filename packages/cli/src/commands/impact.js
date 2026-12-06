@@ -7,7 +7,7 @@ import { emptyBaseline, impactOf, notesFor, runCheck, scopeSignals, suggestLevel
 import { ARCHITECTURE_FILE, CliError, toRepoPath } from '../context.js';
 import { loadNotes, readDoctorConfig } from '../project.js';
 import { analyze, readBaseline } from './check.js';
-import { IMPACT_MAP, impactMap, writeImpactMap } from '../impact-map.js';
+import { IMPACT_MAP, impactMap, importersOf, writeImpactMap } from '../impact-map.js';
 
 export const options = { json: { type: 'boolean' }, map: { type: 'boolean' } };
 export const positionals = true;
@@ -60,7 +60,7 @@ export async function impact(ctx) {
   // The files a breaking change would touch: the target plus everyone who imports it.
   const files = result.targets.length ? [...new Set([...result.targets, ...result.consumers.map((c) => c.file)])] : [file];
   const thresholds = readDoctorConfig(root).triage;
-  const signals = scopeSignals(files, config.domains, ARCHITECTURE_FILE);
+  const signals = scopeSignals(files, config.domains, ARCHITECTURE_FILE, [], importersOf(graph));
   const suggestion = suggestLevel(signals, thresholds);
   const { notes: all } = loadNotes(root);
   const notes = [...new Set(files.flatMap((f) => notesFor(f, all).map((n) => n.file)))];

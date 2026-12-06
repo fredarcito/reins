@@ -8,6 +8,7 @@ import { TRIAGE_LOG, readTriage, taskFiles } from '../triage-log.js';
 import { baseBranch } from '../base.js';
 import { sessionId } from '../notebooks.js';
 import { seenBy } from '../notes-seen.js';
+import { readImporters } from '../impact-map.js';
 
 export const options = {
   strict: { type: 'boolean' },
@@ -120,6 +121,7 @@ export function doctorResult(root, values, env) {
     branch,
     changedFiles: files,
     domains: readDomains(root, notes),
+    importers: readImporters(root),
     architectureFile: ARCHITECTURE_FILE,
     triageLog: { file: TRIAGE_LOG, text: triage.text, log: triage.log },
     anchor,
