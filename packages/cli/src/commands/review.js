@@ -12,7 +12,10 @@ import { comparison } from '../base.js';
 import { buildPrMap } from '../pr-map.js';
 import { reviewWithOpencode } from '../review/run.js';
 import { CONFIG_FILE } from '../review/config.js';
-import { parseMarker } from '../review/marker.js';
+import { parseMarker, unquoteGitPath } from '../review/marker.js';
+
+/** A name git still quotes with quotepath off (a `"`, a tab or a newline in it). */
+const unquoted = (name) => (name.startsWith('"') && name.endsWith('"') ? unquoteGitPath(name.slice(1, -1)) : name);
 import { renderFindingsList } from '../review/render.js';
 
 export const CHECKLIST_FILE = '.reins/review/checklist.md';
@@ -72,7 +75,8 @@ the review did not complete (the comment says why). With --json the output also 
 dependencies between domains, violations, reach. It compares with the merge base through a temporary git worktree.
 Exit code 0 even with violations (check is the gate), 2 when it could not run.`;
 
-const git = (root, args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
+// core.quotepath=off: non-ASCII names stay readable (`café.js`, not `"caf\303\251.js"`) in diffs and name lists
+const git = (root, args) => execFileSync('git', ['-c', 'core.quotepath=off', ...args], { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
 
 /**
  * @param {{ diff: string, files: string[], checklist: string, notes: { file: string, body: string }[], base: string, maxBytes: number }} d
@@ -157,7 +161,7 @@ export async function review(ctx) {
       diff += e.stdout ?? ''; // `git diff --no-index` exits 1 when files differ
     }
   }
-  const files = [...new Set([...git(root, ['diff', '--name-only', base]).split('\n').filter(Boolean), ...untracked])].sort();
+  const files = [...new Set([...git(root, ['diff', '--name-only', base]).split('\n').filter(Boolean).map(unquoted), ...untracked])].sort();
   if (!files.length) {
     out(`No changes compared to ${label}: nothing to review.`);
     return 0;

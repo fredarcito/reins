@@ -6,8 +6,8 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'n
 import path from 'node:path';
 import { cli, git, tempDir } from './helpers.js';
 import { parseReviewConfig } from '../src/review/config.js';
-import { hashFileDiff, parseMarker, planRange, renderMarker, splitDiff } from '../src/review/marker.js';
-import { parseEvents } from '../src/review/opencode.js';
+import { hashFileDiff, parseMarker, planRange, renderMarker, splitDiff, unquoteGitPath } from '../src/review/marker.js';
+import { OPENCODE_CONFIG, parseEvents } from '../src/review/opencode.js';
 import { extractJson, validateFindings } from '../src/review/passes.js';
 import { renderFindingsList, renderSummary, neutralize } from '../src/review/render.js';
 import { hunksOf, inlinePlan, placeAnchor } from '../src/review/inline.js';
@@ -65,6 +65,14 @@ test('marker: per-file split, hashes ignore context and index lines, round trip,
   assert.deepEqual(planRange({ previous: null, hashes }), { incremental: false, review: ['src/a.js', 'src/b.js'], unchanged: [], since: null });
   assert.deepEqual(planRange({ previous: state, hashes }), { incremental: true, review: ['src/b.js'], unchanged: ['src/a.js'], since: 'abc' });
   assert.equal(planRange({ previous: state, hashes, full: true }).incremental, false);
+});
+
+test('git paths: quoted names (octal UTF-8 bytes, C escapes) back to text; the review bash allows only reins impact', () => {
+  assert.equal(unquoteGitPath('caf\\303\\251 \\303\\261.js'), 'café ñ.js');
+  assert.equal(unquoteGitPath('a\\"b\\tc\\\\d.js'), 'a"b\tc\\d.js');
+  const chunks = splitDiff('diff --git "a/caf\\303\\251.js" "b/caf\\303\\251.js"\n+x\ndiff --git a/plain.js b/plain.js\n+y\n');
+  assert.deepEqual([...chunks.keys()], ['café.js', 'plain.js']);
+  assert.deepEqual(OPENCODE_CONFIG.permission.bash, { '*': 'deny', 'npx reins impact *': 'allow' }, 'reins notes new --force writes');
 });
 
 test('opencode events: final text after the last tool call, tokens and cost summed, errors', () => {
@@ -394,11 +402,48 @@ test('install --review: config for the provider and the step added to an existin
   const again = await cli(dir, ['install', '--review']);
   assert.match(again.stdout, /config\.yml already exists \(kept\)/);
   assert.match(again.stdout, /already has the "AI review" step \(kept\)/);
-  assert.match((await cli(dir, ['install', '--review', '--provider', 'groq'])).stdout, /does not map GROQ_API_KEY; for groq, change its provider key line/);
+  const groq = await cli(dir, ['install', '--review', '--provider', 'groq']);
+  assert.match(groq.stdout, /uses google\/gemini-3\.8-flash \(google\), not groq: the workflow step and the secret follow the config/, 'the kept config decides the provider');
+  assert.match(groq.stdout, /secret named GOOGLE_GENERATIVE_AI_API_KEY/);
   assert.equal(readFileSync(path.join(dir, '.github/workflows/reins.yml'), 'utf8'), text);
+  writeFileSync(path.join(dir, '.github/workflows/reins.yml'), own); // the step removed, the google config kept
+  assert.equal((await cli(dir, ['install', '--review'])).code, 0);
+  const readded = parse(readFileSync(path.join(dir, '.github/workflows/reins.yml'), 'utf8')).jobs.reins.steps.at(-1);
+  assert.equal(readded.env.GOOGLE_GENERATIVE_AI_API_KEY, '${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}', 'the key of the kept config, not the default provider');
+  assert.equal(readded.env.ANTHROPIC_API_KEY, undefined);
+  writeFileSync(path.join(dir, '.github/workflows/reins.yml'), text);
   assert.match((await cli(dir, ['install', '--review', '--provider', 'mistral'])).stderr, /Unknown provider "mistral"\. Available: anthropic, google, groq/);
   assert.match((await cli(dir, ['install', '--provider', 'google'])).stderr, /--provider goes with --review/);
   assert.match((await cli(tempDir(), ['install', '--review'])).stderr, /No \.github\/workflows\/reins\.yml: run `reins install` first/);
+});
+
+test('review --executor opencode: a non-ASCII file name, and a PR that only deletes a file still gets a pass', async () => {
+  const { dir, env, calls } = reviewRepo();
+  git(dir, 'checkout', '-q', 'main');
+  mkdirSync(path.join(dir, '.reins/review'), { recursive: true });
+  writeFileSync(path.join(dir, '.reins/review/config.yml'), CONFIG);
+  writeFileSync(path.join(dir, 'src/café.js'), 'export const c = 1;\n');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-qm', 'config and café');
+  git(dir, 'config', 'core.quotepath', 'true');
+
+  git(dir, 'checkout', '-qb', 'accent');
+  writeFileSync(path.join(dir, 'src/café.js'), 'export const c = 2;\n');
+  git(dir, 'commit', '-qam', 'change café');
+  const accent = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main'], { env });
+  assert.equal(accent.code, 0, accent.stderr);
+  assert.match(calls()[0].input, /Files to review \(1\):\n- src\/café\.js\n/);
+  assert.ok(parseMarker(accent.stdout).files['src/café.js'], 'hashed under its real name');
+
+  git(dir, 'checkout', '-q', 'main');
+  git(dir, 'checkout', '-qb', 'removal');
+  git(dir, 'rm', '-q', 'src/b.js');
+  git(dir, 'commit', '-qm', 'remove b');
+  const before = calls().length;
+  const removal = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main'], { env });
+  assert.equal(removal.code, 0, removal.stderr);
+  assert.ok(calls().length > before, 'a deletion is reviewed, not reported as no findings without a pass');
+  assert.match(calls()[before].input, /Deleted files \(names only; search the repository for what still imports[^\n]*\n- src\/b\.js/);
 });
 
 test('review --executor opencode: a finding a person closed leaves the open list for good, even when found again', async () => {

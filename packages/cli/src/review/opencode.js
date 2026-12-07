@@ -5,7 +5,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-/** Read-only: the model reads and searches the repo; bash only for reins' own read commands. */
+/**
+ * Read-only: the model reads and searches the repo; bash only for `reins impact`, which writes nothing. Not `reins notes`:
+ * its `new --force` subcommand overwrites a note, and the notes of the reviewed files are already in the instructions.
+ */
 export const OPENCODE_CONFIG = {
   $schema: 'https://opencode.ai/config.json',
   autoupdate: false,
@@ -16,7 +19,7 @@ export const OPENCODE_CONFIG = {
     edit: 'deny',
     webfetch: 'deny',
     external_directory: 'deny',
-    bash: { '*': 'deny', 'npx reins impact *': 'allow', 'npx reins notes *': 'allow' },
+    bash: { '*': 'deny', 'npx reins impact *': 'allow' },
   },
 };
 

@@ -19,7 +19,8 @@ export const DEFAULT_IGNORE = [
 export const DIFF_BUDGET = 40_000;
 const LATER = /(^|\/)(test|tests|spec|__tests__|docs?)\/|\.(test|spec)\.[^/]+$|\.md$/; // tests and docs go after the code
 
-const git = (root, args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
+// core.quotepath=off: non-ASCII names stay readable (`café.js`, not `"caf\303\251.js"`) in diffs and name lists
+const git = (root, args) => execFileSync('git', ['-c', 'core.quotepath=off', ...args], { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
 const tryGit = (root, args) => {
   try {
     return git(root, args);
@@ -145,7 +146,8 @@ export async function reviewWithOpencode(ctx, collected) {
     return result.status === 'incomplete' ? 2 : 0;
   };
 
-  if (!toRead.length && !recheck.length) {
+  // a deletion is reviewed too: something left in the repo may still use what it removed
+  if (!toRead.length && !deleted.length && !recheck.length) {
     result.status = plan.review.length ? 'done' : 'nothing';
     return finish();
   }
@@ -184,7 +186,7 @@ export async function reviewWithOpencode(ctx, collected) {
     final = validateFindings(json.findings, { files, openIds, stage: 'final', sha: head });
   } else {
     let candidates = [];
-    if (toRead.length) {
+    if (toRead.length || deleted.length) {
       const { run, json } = runStage('find', findInstructions(prefix, change), stage, usage);
       if (!json) return fail('find pass', run);
       candidates = validateFindings(json.findings, { files, stage: 'find', sha: head });

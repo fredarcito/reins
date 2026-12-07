@@ -7,7 +7,7 @@ import { parseDocument } from 'yaml';
 import { CliError } from './context.js';
 import { readText } from './project.js';
 import { readTemplate } from './templates.js';
-import { CONFIG_FILE, CONFIG_TEMPLATE } from './review/config.js';
+import { CONFIG_FILE, CONFIG_TEMPLATE, loadReviewConfig } from './review/config.js';
 
 export const WORKFLOW_FILE = '.github/workflows/reins.yml';
 export const REVIEW_STEP_NAME = 'AI review';
@@ -82,6 +82,9 @@ export function addReviewStep(text, provider) {
   return { text: updated, notes };
 }
 
+/** The provider of an opencode model id (`google/gemini-…` → google), when reins knows its key. */
+export const providerOfModel = (model) => Object.keys(PROVIDERS).find((name) => String(model ?? '').startsWith(`${name}/`)) ?? null;
+
 /** The config template with the provider's model in both passes. */
 export function reviewConfigText(provider) {
   return readTemplate(CONFIG_TEMPLATE).replaceAll(TEMPLATE_MODEL, PROVIDERS[provider].model);
@@ -92,7 +95,8 @@ export function reviewConfigText(provider) {
  * @param {{ provider?: string, dryRun?: boolean }} opts
  * @returns {{ actions: string[], notes: string[] }}
  */
-export function installReview(root, { provider = 'anthropic', dryRun = false } = {}) {
+export function installReview(root, { provider: requested, dryRun = false } = {}) {
+  let provider = requested ?? 'anthropic';
   if (!PROVIDERS[provider]) throw new CliError(`Unknown provider "${provider}". Available: ${Object.keys(PROVIDERS).join(', ')} (another one: edit the models in ${CONFIG_FILE} and the key in the workflow step).`);
   const workflow = readText(root, WORKFLOW_FILE);
   if (workflow === null) throw new CliError(`No ${WORKFLOW_FILE}: run \`reins install\` first (its workflow already includes the AI review step).`);
@@ -104,8 +108,18 @@ export function installReview(root, { provider = 'anthropic', dryRun = false } =
     writeFileSync(path.join(root, rel), content);
   };
 
-  if (existsSync(path.join(root, CONFIG_FILE))) actions.push(`AI review config: ${CONFIG_FILE} already exists (kept)`);
-  else {
+  if (existsSync(path.join(root, CONFIG_FILE))) {
+    actions.push(`AI review config: ${CONFIG_FILE} already exists (kept)`);
+    // the kept config decides the provider: its models need that provider's key in the workflow step
+    const model = loadReviewConfig(root)?.config?.models?.find;
+    const kept = providerOfModel(model);
+    if (kept && kept !== provider) {
+      if (requested) notes.push(`${CONFIG_FILE} uses ${model} (${kept}), not ${requested}: the workflow step and the secret follow the config. To switch to ${requested}, set its models there (e.g. ${PROVIDERS[requested].model}) and run this again.`);
+      provider = kept;
+    } else if (model && !kept) {
+      notes.push(`${CONFIG_FILE} uses ${model}: map that provider's key in the "${REVIEW_STEP_NAME}" step (it has ${PROVIDERS[provider].key}).`);
+    }
+  } else {
     write(CONFIG_FILE, reviewConfigText(provider));
     actions.push(`AI review config: ${dryRun ? 'would write' : 'wrote'} ${CONFIG_FILE} (${PROVIDERS[provider].model}, two passes)`);
   }

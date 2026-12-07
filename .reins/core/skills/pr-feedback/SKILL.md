@@ -19,10 +19,11 @@ The person talks; you run everything. Never ask them to run a command, except a 
    Keep the ones with `isResolved: false`. A thread whose first comment holds `<!-- reins:finding <id> -->` is a reins finding; the others are teammates'.
 3. The reins summary comment, as structured findings (why, fix, suggestion, plausible or confirmed):
    ```sh
-   gh pr view <number> --json comments --jq '.comments[] | select(.body | startswith("<!-- reins:review ")) | .body' > .reins/tmp/pr-review.md
-   npx reins review --findings .reins/tmp/pr-review.md
+   mkdir -p .reins/tmp
+   gh pr view <number> --json comments --jq '[.comments[] | select((.author.login | test("^github-actions")) and (.body | startswith("<!-- reins:review ")))][0].body // empty' > .reins/tmp/pr-review.md
+   if [ -s .reins/tmp/pr-review.md ]; then npx reins review --findings .reins/tmp/pr-review.md; else echo "No reins review on this PR yet."; fi
    ```
-   It also lists findings without a thread (no line in the diff, or a severity that is not posted inline).
+   It also lists findings without a thread (no line in the diff, or a severity that is not posted inline). Only the workflow's comment counts: anyone can paste a marker in theirs. No reins review yet → list only the threads.
 4. Show one short numbered list, most severe first: who (reins or the teammate's login), file:line, one line of what it asks. Do not paste whole comments.
 
 "This comment" with several pending → show the list and ask which; the person can also name the file, the severity or paste the link.

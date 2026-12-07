@@ -83,7 +83,8 @@ jobs:
           version=$(sed -n 's/^opencode: *"\{0,1\}\([0-9][^" #]*\).*/\1/p' .reins/review/config.yml)
           npm i -g "opencode-ai@$version"
           id=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --paginate \
-            --jq '.[] | select(.body | startswith("<!-- reins:review ")) | .id' | sed -n 1p)
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- reins:review "))) | .id' | sed -n 1p)
+          # only the workflow's own comment: anyone who can comment could post a marker that skips the review
           set -- --executor opencode --base "origin/$BASE_REF" --json
           if [ "$FULL_REVIEW" = "true" ]; then set -- "$@" --full; fi
           if [ -n "$id" ]; then
@@ -91,9 +92,11 @@ jobs:
             set -- "$@" --previous "$RUNNER_TEMP/review-previous.md"
             gh api graphql -F owner="${REPO%/*}" -F name="${REPO#*/}" -F pr="$PR_NUMBER" -f query='
               query($owner: String!, $name: String!, $pr: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
-                reviewThreads(first: 100) { nodes { id isResolved comments(first: 50) { nodes { body } } } } } } }' > "$RUNNER_TEMP/review-threads.json"
-            # threads of reins findings a person resolved: their last reply is the reason; the review stops raising them
+                reviewThreads(first: 100) { nodes { id isResolved resolvedBy { login } comments(first: 50) { nodes { body } } } } } } }' > "$RUNNER_TEMP/review-threads.json"
+            # threads of reins findings a person resolved: their last reply is the reason; the review stops raising them.
+            # Threads this workflow resolved (the finding was fixed) are not dismissals: a regression must show again.
             jq '[.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved)
+              | select((.resolvedBy.login // "") | test("^github-actions") | not)
               | select(.comments.nodes[0].body | test("<!-- reins:finding [0-9a-f]+ -->"))
               | { id: (.comments.nodes[0].body | capture("<!-- reins:finding (?<id>[0-9a-f]+) -->").id),
                   reason: (.comments.nodes | if length > 1 then .[-1].body else "" end) }]' \

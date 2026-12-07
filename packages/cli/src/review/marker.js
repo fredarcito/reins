@@ -35,9 +35,35 @@ export function splitDiff(diff) {
 function pathOfHeader(line) {
   const rest = line.slice('diff --git '.length);
   const quoted = rest.match(/"b\/((?:[^"\\]|\\.)*)"$/);
-  if (quoted) return JSON.parse(`"${quoted[1]}"`);
+  if (quoted) return unquoteGitPath(quoted[1]);
   const middle = rest.lastIndexOf(' b/');
   return middle === -1 ? rest : rest.slice(middle + 3);
+}
+
+const C_ESCAPES = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, '\\': 92 };
+
+/**
+ * A path git quoted (C escapes; a non-ASCII byte as octal, `café` → `caf\303\251`), back to its UTF-8 text.
+ * @param {string} text the inside of the quotes
+ */
+export function unquoteGitPath(text) {
+  const bytes = [];
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index];
+    if (char !== '\\') {
+      bytes.push(...Buffer.from(char));
+      continue;
+    }
+    const octal = text.slice(index + 1, index + 4).match(/^[0-7]{3}/);
+    if (octal) {
+      bytes.push(parseInt(octal[0], 8));
+      index += 3;
+    } else {
+      const next = text[++index];
+      bytes.push(C_ESCAPES[next] ?? next.charCodeAt(0));
+    }
+  }
+  return Buffer.from(bytes).toString('utf8');
 }
 
 /**
