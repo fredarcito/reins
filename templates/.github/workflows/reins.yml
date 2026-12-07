@@ -83,6 +83,16 @@ jobs:
           if [ -n "$id" ]; then
             gh api "repos/$REPO/issues/comments/$id" --jq .body > "$RUNNER_TEMP/review-previous.md"
             set -- "$@" --previous "$RUNNER_TEMP/review-previous.md"
+            gh api graphql -F owner="${REPO%/*}" -F name="${REPO#*/}" -F pr="$PR_NUMBER" -f query='
+              query($owner: String!, $name: String!, $pr: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
+                reviewThreads(first: 100) { nodes { id isResolved comments(first: 50) { nodes { body } } } } } } }' > "$RUNNER_TEMP/review-threads.json"
+            # threads of reins findings a person resolved: their last reply is the reason; the review stops raising them
+            jq '[.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved)
+              | select(.comments.nodes[0].body | test("<!-- reins:finding [0-9a-f]+ -->"))
+              | { id: (.comments.nodes[0].body | capture("<!-- reins:finding (?<id>[0-9a-f]+) -->").id),
+                  reason: (.comments.nodes | if length > 1 then .[-1].body else "" end) }]' \
+              "$RUNNER_TEMP/review-threads.json" > "$RUNNER_TEMP/review-dismissed.json"
+            set -- "$@" --dismissed "$RUNNER_TEMP/review-dismissed.json"
           fi
           status=0
           npx reins review "$@" > "$RUNNER_TEMP/review.json" || status=$?
@@ -103,10 +113,7 @@ jobs:
               done
             fi
           fi
-          if [ "$(jq '.inline.resolve | length' "$RUNNER_TEMP/review.json")" -gt 0 ]; then
-            gh api graphql -F owner="${REPO%/*}" -F name="${REPO#*/}" -F pr="$PR_NUMBER" -f query='
-              query($owner: String!, $name: String!, $pr: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
-                reviewThreads(first: 100) { nodes { id isResolved comments(first: 1) { nodes { body } } } } } } }' > "$RUNNER_TEMP/review-threads.json"
+          if [ "$(jq '.inline.resolve | length' "$RUNNER_TEMP/review.json")" -gt 0 ] && [ -f "$RUNNER_TEMP/review-threads.json" ]; then
             jq -r --slurpfile review "$RUNNER_TEMP/review.json" '
               ($review[0].inline.resolve | map("<!-- reins:finding \(.) -->")) as $tags
               | .data.repository.pullRequest.reviewThreads.nodes[]

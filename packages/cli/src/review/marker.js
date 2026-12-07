@@ -53,7 +53,7 @@ export function hashFileDiff(chunk) {
 }
 
 /**
- * @typedef {{ v: 1, sha: string, files: Record<string, string>, open: object[] }} MarkerState
+ * @typedef {{ v: 1, sha: string, files: Record<string, string>, open: object[], dismissed?: { id: string, title?: string, file?: string, reason: string }[] }} MarkerState
  */
 
 /** @param {MarkerState} state */
@@ -74,7 +74,7 @@ export function parseMarker(body) {
   try {
     const state = JSON.parse(match[1]);
     if (!state || typeof state.sha !== 'string' || typeof state.files !== 'object' || !Array.isArray(state.open)) return null;
-    return { v: 1, sha: state.sha, files: state.files ?? {}, open: state.open };
+    return { v: 1, sha: state.sha, files: state.files ?? {}, open: state.open, dismissed: Array.isArray(state.dismissed) ? state.dismissed : [] };
   } catch {
     return null;
   }

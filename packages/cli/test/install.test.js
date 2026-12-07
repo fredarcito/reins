@@ -38,7 +38,7 @@ test('husky repo: sources, .gitignore, script, hook, CI workflow and sync, in on
   const runs = wf.jobs.reins.steps.map((s) => s.run ?? s.uses);
   assert.deepEqual(runs.slice(0, 4), ['actions/checkout@v4', 'actions/setup-node@v4', 'npm ci', 'npx reins check']);
   assert.deepEqual(wf.permissions, { contents: 'read', 'pull-requests': 'write', issues: 'write' });
-  const map = wf.jobs.reins.steps.at(-2);
+  const map = wf.jobs.reins.steps.find((s) => s.name === 'Architecture map comment');
   assert.equal(map.name, 'Architecture map comment');
   assert.equal(map['continue-on-error'], true);
   assert.match(map.if, /reins:no-map/);
@@ -58,6 +58,7 @@ test('husky repo: sources, .gitignore, script, hook, CI workflow and sync, in on
   assert.match(aiReview.run, /git checkout -q "\$HEAD_SHA"/, 'inline comments use the PR head lines');
   assert.match(aiReview.run, /resolveReviewThread/);
   assert.equal(aiReview.env.HEAD_SHA, '${{ github.event.pull_request.head.sha }}');
+  assert.equal(aiReview.env.GH_TOKEN, '${{ github.token }}');
   assert.doesNotMatch(aiReview.run, /\$\{\{/, 'untrusted values go through env');
   assert.equal(wf.jobs.reins.steps[0].with['fetch-depth'], 0);
 

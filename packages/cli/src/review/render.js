@@ -7,14 +7,14 @@ export const neutralize = (text) => String(text ?? '').replace(/@(?=[\w-])/g, '@
 
 const OPEN = new Set(['confirmed', 'plausible']);
 const rank = (finding) => SEVERITY_ORDER.indexOf(finding.severity) * 2 + (finding.kind === 'bug' ? 0 : 1);
-const where = (finding) => `\`${finding.file}${finding.line ? `:${finding.line}` : ''}\``;
+const where = (finding) => `\`${finding.file}${finding.line ? `:${finding.line}` : ''}\``; // plain, for the agent's list
 
 /**
  * @typedef {{ stage: string, model: string, steps: number, cost: number,
  *   tokens: { input: number, output: number, reasoning: number, cacheRead: number, cacheWrite: number } }} PassUsage
  * @typedef {{ status: 'done' | 'nothing' | 'incomplete', incremental: boolean, since: string | null, findings: object[],
  *   severities: string[], maxFindings: number, files: { reviewed: number, total: number, unchanged: number, ignored: number },
- *   notes: string[], passes: PassUsage[], message: string | null, inline?: { comments: object[], resolve: string[] }, marker: import('./marker.js').MarkerState }} ReviewResult
+ *   notes: string[], passes: PassUsage[], message: string | null, linkBase?: string | null, dismissed?: { id: string, title?: string, file?: string, reason: string }[], inline?: { comments: object[], resolve: string[] }, marker: import('./marker.js').MarkerState }} ReviewResult
  */
 
 /** Splits the findings for display. */
@@ -31,30 +31,51 @@ export function classify(result) {
   };
 }
 
-function headline(result, groups) {
-  if (result.status === 'incomplete') return '### reins review · not completed';
-  if (result.status === 'nothing') return `### reins review · nothing new to review${result.since ? ` since ${result.since.slice(0, 7)}` : ''}`;
+/**
+ * The reins rider (8-bit, two gallop frames, outlined so it reads on light and dark themes), next to the title.
+ * Source: docs/assets/reins-mascot.py. TODO before merging feat/ai-review: point to main.
+ */
+export const MASCOT_URL = 'https://raw.githubusercontent.com/fredarcito/reins/feat/ai-review/docs/assets/reins-mascot.svg';
+
+/** GitHub alert per finding: red for critical, orange for major, blue for minor, green for maintainability. */
+const ALERT = { critical: 'CAUTION', major: 'WARNING', minor: 'NOTE' };
+const alertOf = (finding) => (finding.kind === 'bug' ? ALERT[finding.severity] ?? 'NOTE' : 'TIP');
+const flat = (text) => neutralize(text).replace(/\s*\n\s*/g, ' ').trim();
+
+/** `file:line`, linked to the reviewed commit when the repo is known (CI). */
+export function location(finding, linkBase) {
+  const label = `\`${finding.file}${finding.line ? `:${finding.line}` : ''}\``;
+  return linkBase ? `[${label}](${linkBase}/${finding.file.split('/').map(encodeURIComponent).join('/')}${finding.line ? `#L${finding.line}` : ''})` : label;
+}
+
+/**
+ * One finding as a GitHub alert block (shared by the summary and the inline comments).
+ * @param {object} finding
+ * @param {{ where?: string | null, extra?: string[] }} [options] where: the location line (none inline: the comment sits on it)
+ */
+export function findingBlock(finding, { where = null, extra = [] } = {}) {
+  const meta = [where, finding.severity, finding.status === 'plausible' ? 'plausible' : null, ...extra].filter(Boolean).join(' · ');
+  const body = [
+    finding.why && `**Why:** ${flat(finding.why)}`,
+    finding.fix && `**Fix:** ${flat(finding.fix)}`,
+    finding.status === 'plausible' && `**To check:** ${flat(finding.reason || 'it depends on something the review could not see')}`,
+  ].filter(Boolean);
+  return [`> [!${alertOf(finding)}]`, `> **${flat(finding.title)}**`, `> ${meta}`, ...(body.length ? ['>', ...body.map((line) => `> ${line}`)] : []), ''];
+}
+
+function status(result, groups) {
+  if (result.status === 'incomplete') return `**Not completed.** ${neutralize(result.message ?? '')}`.trim();
+  if (result.status === 'nothing') return `**Nothing new to review**${result.since ? ` since ${result.since.slice(0, 7)}` : ''}.`;
+  const shown = [...groups.full, ...groups.collapsed]; // severities not shown are counted in the footer only
   if (result.incremental) {
-    const shown = [...groups.full, ...groups.collapsed]; // severities not shown are counted in the footer only
     const stillOpen = shown.filter((f) => f.previous).length;
-    const fresh = shown.length - stillOpen;
-    return `### reins review · this push: ${groups.fixed.length} fixed, ${stillOpen} still open, ${fresh} new`;
+    return `**This push:** ${groups.fixed.length} fixed · ${stillOpen} still open · ${shown.length - stillOpen} new`;
   }
-  const count = groups.full.length + groups.collapsed.length;
-  return count ? `### reins review · ${count} finding${count === 1 ? '' : 's'}` : '### reins review · no findings';
+  const files = `${result.files.reviewed} reviewed file${result.files.reviewed === 1 ? '' : 's'}`;
+  return shown.length ? `**${shown.length} finding${shown.length === 1 ? '' : 's'}** in ${files}` : `**No findings** in ${files}.`;
 }
 
-function full(finding) {
-  const plausible = finding.status === 'plausible' ? ` (plausible: ${neutralize(finding.reason || 'depends on something the review could not see')})` : '';
-  const found = finding.found ? ` · found in ${finding.found.slice(0, 7)}` : '';
-  return [
-    `**${finding.severity}** ${where(finding)}. ${neutralize(finding.title)}${plausible}`,
-    [finding.why && `Why: ${neutralize(finding.why)}`, finding.fix && `Fix: ${neutralize(finding.fix)}`].filter(Boolean).join(' ') + found,
-    '',
-  ];
-}
-
-const oneLine = (finding, extra = '') => `- **${finding.severity ?? finding.kind}** ${where(finding)}. ${neutralize(finding.title)}${extra}`;
+const oneLine = (finding, linkBase, extra = '') => `- **${finding.severity ?? finding.kind}** ${location(finding, linkBase)} ${flat(finding.title)}${extra}`;
 
 function details(summary, lines) {
   return lines.length ? ['<details><summary>' + summary + '</summary>', '', ...lines, '', '</details>', ''] : [];
@@ -79,16 +100,19 @@ export function usageLine(passes) {
  */
 export function renderSummary(result) {
   const groups = classify(result);
+  const linkBase = result.linkBase ?? null;
   const bugs = groups.full.filter((f) => f.kind === 'bug');
   const maintainability = groups.full.filter((f) => f.kind !== 'bug');
-  const lines = [renderMarker(result.marker), headline(result, groups), ''];
-  if (result.message) lines.push(neutralize(result.message), '');
-  if (result.status === 'done' && !groups.full.length && !groups.collapsed.length) lines.push(result.incremental ? 'No open findings.' : 'Nothing found in the reviewed files.', '');
-  for (const finding of bugs) lines.push(...full(finding));
-  if (maintainability.length) lines.push('Maintainability (does not block):', '', ...maintainability.flatMap(full));
-  lines.push(...details(`More findings (${groups.collapsed.length})`, groups.collapsed.map((f) => oneLine(f))));
-  lines.push(...details(`Fixed by this push (${groups.fixed.length})`, groups.fixed.map((f) => oneLine(f))));
-  lines.push(...details(`Checked and rejected (${groups.rejected.length})`, groups.rejected.map((f) => oneLine(f, f.reason ? `: ${neutralize(f.reason)}` : ''))));
+  const block = (f) => findingBlock(f, { where: location(f, linkBase), extra: f.found ? [`found in ${f.found.slice(0, 7)}`] : [] });
+  const lines = [renderMarker(result.marker), `### <img src="${MASCOT_URL}" width="50" height="36" alt=""> reins review`, '', status(result, groups), ''];
+  if (result.message && result.status !== 'incomplete') lines.push('> [!NOTE]', `> ${flat(result.message)}`, '');
+  for (const finding of bugs) lines.push(...block(finding));
+  if (maintainability.length) lines.push('**Maintainability** (does not block)', '', ...maintainability.flatMap(block));
+  lines.push(...details(`More findings (${groups.collapsed.length})`, groups.collapsed.map((f) => oneLine(f, linkBase))));
+  lines.push(...details(`Fixed by this push (${groups.fixed.length})`, groups.fixed.map((f) => oneLine(f, linkBase))));
+  const dismissed = result.dismissed ?? [];
+  lines.push(...details(`Closed by a person (${dismissed.length})`, dismissed.map((d) => `- \`${d.file ?? '?'}\` ${flat(d.title ?? d.id)}${d.reason ? `: ${flat(d.reason)}` : ''}`)));
+  lines.push(...details(`Checked and rejected (${groups.rejected.length})`, groups.rejected.map((f) => oneLine(f, linkBase, f.reason ? `: ${flat(f.reason)}` : ''))));
   const { reviewed, total, unchanged, ignored } = result.files;
   const skipped = [unchanged && `${unchanged} unchanged since the last review`, ignored && `${ignored} ignored`].filter(Boolean).join(', ');
   const footer = [
@@ -96,9 +120,8 @@ export function renderSummary(result) {
     result.notes.length && `notes: ${result.notes.join(', ')}`,
     groups.hidden.length && `${groups.hidden.length} ${[...new Set(groups.hidden.map((f) => f.severity))].join('/')} not shown`,
   ].filter(Boolean);
-  lines.push(footer.join(' · '));
   const usage = usageLine(result.passes);
-  if (usage) lines.push(usage);
+  lines.push(`<sub>${[footer.join(' · '), usage].filter(Boolean).join('<br>')}</sub>`);
   return lines.join('\n').trimEnd() + '\n';
 }
 
@@ -115,6 +138,7 @@ export function renderJson(result) {
       hidden: groups.hidden,
       fixed: groups.fixed,
       rejected: groups.rejected,
+      dismissed: result.dismissed ?? [],
       files: result.files,
       inline: result.inline ?? { comments: [], resolve: [] },
       usage: result.passes,

@@ -46,10 +46,11 @@ export const options = {
   full: { type: 'boolean' },
   json: { type: 'boolean' },
   findings: { type: 'string' },
+  dismissed: { type: 'string' },
 };
 
 export const help = `Usage: reins review [--base <ref>] [--max-bytes <n>] [--executor print]
-       reins review --executor opencode [--base <ref>] [--previous <file>] [--full] [--json]
+       reins review --executor opencode [--base <ref>] [--previous <file>] [--dismissed <file>] [--full] [--json]
        reins review --findings <file> [--json]
        reins review --map [--base <ref>]
 
@@ -60,7 +61,8 @@ The default executor calls no API. Executors available: ${Object.keys(EXECUTORS)
 --executor opencode runs the AI review: opencode headless (read-only) with the models of ${CONFIG_FILE}, a find pass
 and a verify pass, and prints the summary comment (Markdown, starting with its marker; --json for the findings and usage).
 --previous <file> is the body of the last summary comment: only files whose diff changed since then are reviewed and the
-findings still open are re-checked. --full reviews everything. Exit 2 when it is not configured, opencode is missing or
+findings still open are re-checked. --dismissed <file> (JSON: [{"id", "reason"}]) lists findings a person closed
+(their thread resolved, with the reason): they leave the open list for good. --full reviews everything. Exit 2 when it is not configured, opencode is missing or
 the review did not complete (the comment says why). With --json the output also carries the inline comments to post
 (one GitHub review) and the ids of the findings whose threads can be resolved.
 
@@ -116,7 +118,7 @@ export async function review(ctx) {
   }
   const executor = EXECUTORS[values.executor ?? 'print'];
   if (!executor) throw new CliError(`Unknown executor "${values.executor}". Available: ${Object.keys(EXECUTORS).join(', ')}.`);
-  if ((values.previous || values.full || values.json) && values.executor !== 'opencode') throw new CliError('--previous, --full and --json go with --executor opencode.');
+  if ((values.previous || values.full || values.json || values.dismissed) && values.executor !== 'opencode') throw new CliError('--previous, --dismissed, --full and --json go with --executor opencode.');
   const maxBytes = values['max-bytes'] === undefined ? DEFAULT_MAX_BYTES : Number(values['max-bytes']);
   if (!Number.isInteger(maxBytes) || maxBytes < 1000) throw new CliError('--max-bytes must be a whole number ≥ 1000.');
   if (!isGitRepo(root)) throw new CliError('reins review needs a git repository.');

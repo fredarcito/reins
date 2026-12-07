@@ -89,6 +89,24 @@ export async function reviewWithOpencode(ctx, collected) {
     if (!existsSync(file)) throw new CliError(`--previous: file not found: ${values.previous}`);
     previous = parseMarker(readFileSync(file, 'utf8'));
   }
+  // Findings a person closed (their thread resolved, usually with a reason): out of the open list for good.
+  const dismissed = new Map((previous?.dismissed ?? []).map((d) => [d.id, d]));
+  if (values.dismissed) {
+    const file = path.resolve(ctx.cwd ?? root, values.dismissed);
+    let list;
+    try {
+      list = JSON.parse(readFileSync(file, 'utf8'));
+    } catch (error) {
+      throw new CliError(`--dismissed: not a JSON list of {"id", "reason"} (${error.message.split('\n')[0]})`);
+    }
+    if (!Array.isArray(list)) throw new CliError('--dismissed: not a JSON list of {"id", "reason"}');
+    const open = new Map((previous?.open ?? []).map((f) => [f.id, f]));
+    for (const item of list) {
+      const finding = open.get(item?.id);
+      if (finding && !dismissed.has(finding.id)) dismissed.set(finding.id, { id: finding.id, title: finding.title, file: finding.file, reason: String(item.reason ?? '').trim().slice(0, 300) });
+    }
+  }
+  if (previous) previous = { ...previous, open: previous.open.filter((f) => !dismissed.has(f.id)) };
   const head = git(root, ['rev-parse', 'HEAD']).trim();
 
   const chunks = splitDiff(collected.diff);
@@ -116,8 +134,11 @@ export async function reviewWithOpencode(ctx, collected) {
     notes: [],
     passes: usage,
     message: null,
+    // links to the reviewed lines, when the CLI runs in GitHub Actions (the workflow checks out the PR head)
+    linkBase: env.GITHUB_REPOSITORY ? `${env.GITHUB_SERVER_URL ?? 'https://github.com'}/${env.GITHUB_REPOSITORY}/blob/${head}` : null,
     inline: { comments: [], resolve: [] },
-    marker: { v: 1, sha: head, files: hashes, open: carried.map(keep) },
+    dismissed: [...dismissed.values()],
+    marker: { v: 1, sha: head, files: hashes, open: carried.map(keep), dismissed: [...dismissed.values()] },
   };
   const finish = () => {
     out(values.json ? renderJson(result) : renderSummary(result).trimEnd());
@@ -152,7 +173,7 @@ export async function reviewWithOpencode(ctx, collected) {
     result.message = `The ${what} did not complete (${run.model}): ${run.error}. ${partial.length ? 'Below: what it found, not verified.' : 'This is not a clean review.'}`;
     result.findings = [...carried, ...recheck.map((f) => ({ ...f, previous: true })), ...partial];
     // Keep the previous marker: the next run reviews these files again.
-    result.marker = previous ?? { v: 1, sha: '', files: {}, open: [] };
+    result.marker = previous ? { ...previous, dismissed: [...dismissed.values()] } : { v: 1, sha: '', files: {}, open: [], dismissed: [...dismissed.values()] };
     return finish();
   };
 
@@ -183,7 +204,7 @@ export async function reviewWithOpencode(ctx, collected) {
   // Open findings the model did not mention stay open.
   const answered = new Set(final.map((f) => f.id));
   final.push(...recheck.filter((f) => !answered.has(f.id)).map((f) => ({ ...f, previous: true })));
-  result.findings = [...carried, ...final];
+  result.findings = [...carried, ...final.filter((f) => !dismissed.has(f.id))]; // found again: still closed
   const hunks = new Map([...chunks].map(([file, chunk]) => [file, hunksOf(chunk)]));
   result.inline = inlinePlan(result.findings, { inline: config.inline, severities: config.severities, hunks, previousOpen });
   result.marker.open = result.findings.filter((f) => f.status === 'confirmed' || f.status === 'plausible').map(keep);

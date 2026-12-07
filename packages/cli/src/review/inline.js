@@ -1,6 +1,6 @@
 // Inline comments of the AI review: which findings get a comment on their line, where, and which threads to resolve.
 // The CLI knows nothing of GitHub: it returns the comments and ids; the workflow posts and resolves them.
-import { neutralize } from './render.js';
+import { findingBlock } from './render.js';
 
 export const FINDING_TAG = (id) => `<!-- reins:finding ${id} -->`;
 const MAX_SUGGESTION_LINES = 10;
@@ -48,16 +48,12 @@ export function placeAnchor(finding, hunks) {
   return { line, startLine: startValid ? start : null, suggestion };
 }
 
-/** Body of an inline comment: severity, title, why, fix, the one-click suggestion and the hidden id. */
+/** Body of an inline comment: the finding's alert block, the one-click suggestion and the hidden id. */
 export function commentBody(finding, suggestion) {
-  const plausible = finding.status === 'plausible' && finding.reason ? `\n\nPlausible: ${neutralize(finding.reason)}` : '';
   return [
-    `**${finding.severity}** ${neutralize(finding.title)}${plausible}`,
-    '',
-    [finding.why && `Why: ${neutralize(finding.why)}`, finding.fix && `Fix: ${neutralize(finding.fix)}`].filter(Boolean).join('\n\n'),
-    ...(suggestion !== null ? ['', '```suggestion', suggestion, '```'] : []),
-    '',
-    `<sub>reins review</sub> ${FINDING_TAG(finding.id)}`,
+    ...findingBlock(finding, { extra: ['reins review'] }),
+    ...(suggestion !== null ? ['```suggestion', suggestion, '```', ''] : []),
+    FINDING_TAG(finding.id),
   ].join('\n');
 }
 

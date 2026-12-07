@@ -57,7 +57,7 @@ test('marker: per-file split, hashes ignore context and index lines, round trip,
   const state = { v: 1, sha: 'abc', files: { 'src/a.js': 'h1' }, open: [{ id: 'f1', title: 'breaks --> the comment' }] };
   const body = `${renderMarker(state)}\n### reins review`;
   assert.doesNotMatch(renderMarker(state).slice(4, -3), /--/, 'no -- inside the HTML comment');
-  assert.deepEqual(parseMarker(body), state);
+  assert.deepEqual(parseMarker(body), { ...state, dismissed: [] });
   assert.equal(parseMarker('no marker'), null);
   assert.equal(parseMarker('<!-- reins:review {broken} -->'), null);
 
@@ -122,16 +122,18 @@ test('render: mentions neutralized, severities filtered, max-findings collapses,
     notes: ['billing'],
     passes: [{ stage: 'find', model: 'm/x', steps: 3, cost: 0.01, tokens: { input: 1000, output: 100, reasoning: 0, cacheRead: 20000, cacheWrite: 0 } }],
     message: null,
+    linkBase: 'https://github.com/o/r/blob/def',
     marker: { v: 1, sha: 'def', files: {}, open: [] },
   };
   const md = renderSummary(result);
-  assert.match(md, /^<!-- reins:review \{.*\} -->\n### reins review · this push: 1 fixed, 1 still open, 2 new\n/);
-  assert.match(md, /\*\*critical\*\* `src\/a\.js:1`\. Problem 1 @\u200bteam\nWhy: w Fix: f · found in abcdef1/);
+  assert.match(md, /^<!-- reins:review \{.*\} -->\n### <img src=\"https:\/\/raw\.githubusercontent\.com\/fredarcito\/reins\/[^\"]+\/docs\/assets\/reins-mascot\.svg\" width=\"50\" height=\"36\" alt=\"\"> reins review\n\n\*\*This push:\*\* 1 fixed · 1 still open · 2 new\n/);
+  assert.match(md, /> \[!CAUTION\]\n> \*\*Problem 1 @​team\*\*\n> \[`src\/a\.js:1`\]\(https:\/\/github\.com\/o\/r\/blob\/def\/src\/a\.js#L1\) · critical · found in abcdef1\n>\n> \*\*Why:\*\* w\n> \*\*Fix:\*\* f\n/);
+  assert.match(md, /> \[!WARNING\]\n> \*\*Problem 2/, 'major is orange');
   assert.match(md, /<details><summary>More findings \(1\)<\/summary>/);
   assert.match(md, /<details><summary>Fixed by this push \(1\)<\/summary>/);
   assert.match(md, /Checked and rejected \(1\)[\s\S]*Problem 6 @\u200bteam: pre-existing/);
   assert.match(md, /Reviewed 1 of 3 files \(1 unchanged since the last review, 1 ignored\) · notes: billing · 1 minor not shown/);
-  assert.match(md, /m\/x find 3 steps · 21k in \(20k cached\) \/ 100 out · \$0\.01/);
+  assert.match(md, /<sub>Reviewed 1 of 3 files[^\n]*<br>m\/x find 3 steps · 21k in \(20k cached\) \/ 100 out · \$0\.01<\/sub>\n$/);
 });
 
 test('diff budget: code before tests, whole files while they fit, the rest listed', () => {
@@ -188,7 +190,7 @@ test('review --executor opencode: not configured, bad config, flags only with op
   const missing = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main'], { env });
   assert.equal(missing.code, 2);
   assert.match(missing.stderr, /AI review is not configured: copy \.reins\/core\/review\/config\.example\.yml to \.reins\/review\/config\.yml/);
-  assert.match((await cli(dir, ['review', '--full'])).stderr, /--previous, --full and --json go with --executor opencode/);
+  assert.match((await cli(dir, ['review', '--full'])).stderr, /--previous, --dismissed, --full and --json go with --executor opencode/);
   const configDir = path.join(dir, '.reins/review');
   mkdirSync(configDir, { recursive: true });
   writeFileSync(path.join(configDir, 'config.yml'), 'models: {}\n');
@@ -208,8 +210,8 @@ test('review --executor opencode: two passes, then incremental: nothing new cost
   const first = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main'], { env: { ...env, GH_TOKEN: 'secret' } });
   assert.equal(first.code, 0, first.stderr);
   assert.match(first.stdout, /^<!-- reins:review /);
-  assert.match(first.stdout, /### reins review · 1 finding\n/);
-  assert.match(first.stdout, /\*\*major\*\* `src\/a\.js:2`\. y changed meaning/);
+  assert.match(first.stdout, /reins review\n\n\*\*1 finding\*\* in 2 reviewed files\n/);
+  assert.match(first.stdout, /> \[!WARNING\]\n> \*\*y changed meaning\*\*\n> `src\/a\.js:2` · major · found in [0-9a-f]{7}/, 'no link outside GitHub Actions');
   assert.match(first.stdout, /Reviewed 2 of 3 files \(1 ignored\)/, 'the lockfile is ignored; the config counts as a file');
   assert.match(first.stdout, /google\/gemini-3\.8-flash find 1 step \+ google\/gemini-3\.8-flash verify 1 step · 2000 in \/ 200 out · \$0\.02/);
   const [find, verify] = calls();
@@ -230,7 +232,7 @@ test('review --executor opencode: two passes, then incremental: nothing new cost
   git(dir, 'merge', '-q', '--no-edit', 'main');
   const merged = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main', '--previous', previous], { env });
   assert.equal(merged.code, 0, merged.stderr);
-  assert.match(merged.stdout, /### reins review · nothing new to review since [0-9a-f]{7}/);
+  assert.match(merged.stdout, /\*\*Nothing new to review\*\* since [0-9a-f]{7}\./);
   assert.equal(calls().length, 2, 'a base merge reviews nothing and calls no model');
   assert.equal(parseMarker(merged.stdout).open.length, 1, 'open findings carried over');
 
@@ -244,7 +246,7 @@ test('review --executor opencode: two passes, then incremental: nothing new cost
   assert.match(recheck.input, /only what changed since the last review/);
   assert.match(recheck.input, /```diff\n[\s\S]*\+const z = 0;/);
   assert.match(calls()[3].input, /still open after the last review[\s\S]*"id": "[0-9a-f]{8}"/);
-  assert.match(next.stdout, /### reins review · this push: 0 fixed, 1 still open, 0 new/);
+  assert.match(next.stdout, /\*\*This push:\*\* 0 fixed · 1 still open · 0 new/);
 });
 
 test('review --executor opencode: fallback model on a provider error; no JSON twice is not a clean review', async () => {
@@ -264,7 +266,7 @@ test('review --executor opencode: fallback model on a provider error; no JSON tw
   const report = JSON.parse(nojson.stdout);
   assert.equal(report.status, 'incomplete');
   assert.match(report.message, /The review did not complete \(google\/gemini-3\.8-flash\): the answer had no valid JSON block, twice\. This is not a clean review\./);
-  assert.match(report.summary, /### reins review · not completed/);
+  assert.match(report.summary, /\*\*Not completed\.\*\* The review did not complete/);
   assert.deepEqual(report.marker.files, {}, 'the next run reviews everything again');
 });
 
@@ -301,7 +303,7 @@ test('inline: new findings posted once with their id; posted ones that are gone 
   const previousOpen = [{ id: 'old1', posted: true }, { id: 'gone1', posted: true }, { id: 'quiet', posted: false }];
   const plan = inlinePlan(findings, { inline: ['critical', 'major'], severities: ['critical', 'major', 'minor'], hunks, previousOpen });
   assert.deepEqual(plan.comments.map((c) => [c.id, c.path, c.line, c.side]), [['new1', 'src/a.js', 2, 'RIGHT']]);
-  assert.match(plan.comments[0].body, /^\*\*major\*\* T\n\nWhy: w @​dev\n\nFix: f\n\n```suggestion\nfixed\(\);\n```\n\n<sub>reins review<\/sub> <!-- reins:finding new1 -->$/);
+  assert.equal(plan.comments[0].body, '> [!WARNING]\n> **T**\n> major · reins review\n>\n> **Why:** w @​dev\n> **Fix:** f\n\n```suggestion\nfixed();\n```\n\n<!-- reins:finding new1 -->');
   assert.equal(findings[0].posted, true);
   assert.deepEqual(plan.resolve, ['gone1']);
 });
@@ -343,7 +345,7 @@ test('review --executor opencode --json: inline comments, then their threads res
   const full = JSON.parse((await cli(dir, ['review', '--executor', 'opencode', '--base', 'main', '--json', '--full', '--previous', previous], { env })).stdout);
   assert.equal(full.incremental, false);
   assert.deepEqual(full.inline.comments, [], '--full keeps the previous threads: nothing posted twice');
-  assert.match(next.summary, /this push: 1 fixed, 0 still open, 0 new/);
+  assert.match(next.summary, /\*\*This push:\*\* 1 fixed · 0 still open · 0 new/);
 });
 
 test('install --review: config for the provider and the step added to an existing workflow, nothing else changed', async () => {
@@ -397,4 +399,31 @@ test('install --review: config for the provider and the step added to an existin
   assert.match((await cli(dir, ['install', '--review', '--provider', 'mistral'])).stderr, /Unknown provider "mistral"\. Available: anthropic, google, groq/);
   assert.match((await cli(dir, ['install', '--provider', 'google'])).stderr, /--provider goes with --review/);
   assert.match((await cli(tempDir(), ['install', '--review'])).stderr, /No \.github\/workflows\/reins\.yml: run `reins install` first/);
+});
+
+test('review --executor opencode: a finding a person closed leaves the open list for good, even when found again', async () => {
+  const { dir, env } = reviewRepo();
+  mkdirSync(path.join(dir, '.reins/review'), { recursive: true });
+  writeFileSync(path.join(dir, '.reins/review/config.yml'), CONFIG);
+  const first = JSON.parse((await cli(dir, ['review', '--executor', 'opencode', '--base', 'main', '--json'], { env })).stdout);
+  const id = first.marker.open[0].id;
+  const scratch = tempDir();
+  writeFileSync(path.join(scratch, 'previous.md'), first.summary);
+  writeFileSync(path.join(scratch, 'dismissed.json'), JSON.stringify([{ id, reason: 'False positive: callers want 3' }, { id: 'unknown1', reason: 'not ours' }]));
+  const args = ['review', '--executor', 'opencode', '--base', 'main', '--json', '--previous', path.join(scratch, 'previous.md'), '--dismissed', path.join(scratch, 'dismissed.json')];
+
+  const quiet = JSON.parse((await cli(dir, args, { env })).stdout);
+  assert.equal(quiet.status, 'nothing');
+  assert.deepEqual(quiet.marker.open, []);
+  assert.deepEqual(quiet.marker.dismissed.map((d) => [d.id, d.reason]), [[id, 'False positive: callers want 3']]);
+  assert.match(quiet.summary, /<details><summary>Closed by a person \(1\)<\/summary>[\s\S]*y changed meaning: False positive: callers want 3/);
+  assert.deepEqual(quiet.inline.resolve, [], 'already resolved by the person');
+
+  writeFileSync(path.join(scratch, 'previous.md'), quiet.summary);
+  writeFileSync(path.join(dir, 'src/a.js'), 'const x = 1;\nconst y = 3;\nconst w = 5;\n');
+  const again = JSON.parse((await cli(dir, args.slice(0, -2), { env })).stdout);
+  assert.equal(again.findings.length, 0, 'found again by the model, still closed');
+  assert.deepEqual(again.inline.comments, []);
+  assert.equal(again.marker.dismissed.length, 1, 'kept in the marker without --dismissed');
+  assert.match((await cli(dir, ['review', '--dismissed', 'x.json'])).stderr, /go with --executor opencode/);
 });
