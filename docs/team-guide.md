@@ -218,11 +218,29 @@ An AI reviewer that knows the repo's notes and plan. It is off until someone tur
 
 **Labels.** `reins:skip-review` skips the review on one PR; `reins:full-review` reviews the whole PR again instead of the last push.
 
-**Tuning.** *"show minor findings too"*, *"review in Spanish"*, *"ignore src/generated"*, *"use a cheaper model"*: the agent edits `.reins/review/config.yml`.
+**Configuring the review.** Nobody edits these files by hand: say what you want to your agent, it edits the file, and the change goes in a PR like any other, so the team sees it and it applies to everyone.
+
+| You say | The agent changes | What happens |
+| --- | --- | --- |
+| *"add to our review checklist: API calls go through src/api, never fetch directly"* | `.reins/review/checklist.md` | The review also checks that, on every PR. The team's items are added to reins' base checklist, never instead of it |
+| *"the review should check accessibility: buttons with a label, images with alt"* | `.reins/review/checklist.md` | Same: one more item for the team |
+| *"use a stronger model to find problems"* | `models.find` in `.reins/review/config.yml` | Finds more, costs more (see below) |
+| *"switch the review to Google"* | the models and the key in the workflow step | The agent tells you which secret to create in GitHub |
+| *"show minor findings too"* · *"review in Spanish"* · *"ignore src/generated"* | `severities` · `language` · `ignore` | Next push |
+| *"don't let a review cost more than 50 cents"* | `max-cost-per-run` | The second pass is skipped once the first one spent that |
+
+What a review costs, measured on a 37-file PR of this repo (each push reviews only what changed):
+
+| Model that finds | Model that verifies | One push of 10–12 files |
+| --- | --- | --- |
+| `anthropic/claude-haiku-5-5` (default) | `anthropic/claude-haiku-5-5` | $0.01–0.03 |
+| `anthropic/claude-sonnet-5-5` | `anthropic/claude-haiku-5-5` | $0.24 |
+
+The base checklist and the questions the review asks (logic, contracts, outside input and permissions, unusual values, failure halfway, concurrency and order) are general and come with reins; updating reins improves them for every repo. What only applies to your repo goes in your checklist or in the module notes, which the review reads too.
 
 ## Customizing for the team
 
-To customize the review checklist, an agent or a skill, copy its file from `.reins/core/` into the matching team folder (`.reins/review/`, `.reins/agents/`, `.reins/skills/`) and edit it. The team's copy wins. Example: *"add to our review checklist: API calls go through src/api, never fetch directly"*.
+To customize an agent or a skill, copy its file from `.reins/core/` into the matching team folder (`.reins/agents/`, `.reins/skills/`) and edit it: the team's copy wins. The review checklist is different: the team's `.reins/review/checklist.md` holds only its own items, added to reins' base one (see *Configuring the review* above). Example: *"add to our review checklist: API calls go through src/api, never fetch directly"*.
 
 ## Cheat sheet
 

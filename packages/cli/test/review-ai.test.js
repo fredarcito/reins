@@ -12,6 +12,7 @@ import { extractJson, validateFindings } from '../src/review/passes.js';
 import { renderFindingsList, renderSummary, neutralize } from '../src/review/render.js';
 import { hunksOf, inlinePlan, placeAnchor } from '../src/review/inline.js';
 import { budgetDiff } from '../src/review/run.js';
+import { reviewChecklist } from '../src/commands/review.js';
 
 const CONFIG = 'models:\n  find: google/gemini-3.8-flash\n  verify: google/gemini-3.8-flash\nopencode: 1.1.31\n';
 
@@ -73,6 +74,17 @@ test('git paths: quoted names (octal UTF-8 bytes, C escapes) back to text; the r
   const chunks = splitDiff('diff --git "a/caf\\303\\251.js" "b/caf\\303\\251.js"\n+x\ndiff --git a/plain.js b/plain.js\n+y\n');
   assert.deepEqual([...chunks.keys()], ['café.js', 'plain.js']);
   assert.deepEqual(OPENCODE_CONFIG.permission.bash, { '*': 'deny', 'npx reins impact *': 'allow' }, 'reins notes new --force writes');
+});
+
+test('checklist: the team file adds to the base one; lines copied from the base are not listed twice', () => {
+  const base = '# Review checklist\n\n- [ ] Base item one.\n- [ ] Base item two.\n';
+  const dir = tempDir({ '.reins/core/review/checklist.md': base });
+  assert.equal(reviewChecklist(dir), base, 'no team file: the base');
+  mkdirSync(path.join(dir, '.reins/review'), { recursive: true });
+  writeFileSync(path.join(dir, '.reins/review/checklist.md'), '# Review checklist\n\n- [ ] Base item one.\n- [ ] API calls go through src/api.\n');
+  assert.equal(reviewChecklist(dir), `${base}\n## This team's checklist\n\n- [ ] API calls go through src/api.\n`);
+  writeFileSync(path.join(dir, '.reins/review/checklist.md'), base);
+  assert.equal(reviewChecklist(dir), base, 'a full copy of the base adds nothing');
 });
 
 test('opencode events: final text after the last tool call, tokens and cost summed, errors', () => {

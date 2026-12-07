@@ -1,7 +1,7 @@
 # Review checklist
 
-Used by the `reins-reviewer` agent and by `reins review`. Short and general on purpose: a team's own `.reins/review/checklist.md`
-replaces it, with what matters there (performance, accessibility, translations, its own rules).
+Used by the `reins-reviewer` agent and by `reins review`. Short and general on purpose. A team adds its own items in
+`.reins/review/checklist.md` (performance, accessibility, translations, its own rules): they are added to these, not instead.
 
 - [ ] `reins check` passes: no new violations, baseline didn't grow (or the PR says why).
 - [ ] Imports respect layers and domains; other domains are used through their public API.

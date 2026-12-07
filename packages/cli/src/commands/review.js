@@ -20,6 +20,25 @@ import { renderFindingsList } from '../review/render.js';
 
 export const CHECKLIST_FILE = '.reins/review/checklist.md';
 export const CORE_CHECKLIST_FILE = '.reins/core/review/checklist.md';
+
+/**
+ * The review checklist: reins' base one, then the team's own items from .reins/review/checklist.md. The team's file adds
+ * to the base instead of replacing it, so improvements to the base reach every repo; lines it copied from the base
+ * (an older full copy) are left out so nothing is listed twice.
+ * @param {string} root
+ */
+export function reviewChecklist(root) {
+  const base = readText(root, CORE_CHECKLIST_FILE) ?? readTemplate(CORE_CHECKLIST_FILE);
+  const team = readText(root, CHECKLIST_FILE);
+  if (!team?.trim()) return base;
+  const baseLines = new Set(base.split('\n').map((line) => line.trim()).filter(Boolean));
+  const extra = team
+    .split('\n')
+    .filter((line) => !baseLines.has(line.trim()) && !/^#\s/.test(line.trim()))
+    .join('\n')
+    .trim();
+  return extra ? `${base.trimEnd()}\n\n## This team's checklist\n\n${extra}\n` : base;
+}
 const DEFAULT_MAX_BYTES = 200_000;
 
 /**
@@ -58,7 +77,7 @@ export const help = `Usage: reins review [--base <ref>] [--max-bytes <n>] [--exe
        reins review --map [--base <ref>]
 
 Builds a review prompt with the diff of this branch (committed and uncommitted, untracked files included),
-${CHECKLIST_FILE} and the module notes of the touched paths, and prints it. Paste it into any agent, or pipe it.
+the review checklist (reins' base one plus the team's ${CHECKLIST_FILE}) and the module notes of the touched paths, and prints it. Paste it into any agent, or pipe it.
 The default executor calls no API. Executors available: ${Object.keys(EXECUTORS).join(', ')}.
 
 --executor opencode runs the AI review: opencode headless (read-only) with the models of ${CONFIG_FILE}, a find pass
@@ -166,7 +185,7 @@ export async function review(ctx) {
     out(`No changes compared to ${label}: nothing to review.`);
     return 0;
   }
-  const checklist = readText(root, CHECKLIST_FILE) ?? readText(root, CORE_CHECKLIST_FILE) ?? readTemplate(CORE_CHECKLIST_FILE);
+  const checklist = reviewChecklist(root);
   const notes = loadNotes(root)
     .notes.map((n) => ({ ...n, applies: files.filter((f) => notesFor(f, [n]).length) }))
     .filter((n) => n.applies.length);
