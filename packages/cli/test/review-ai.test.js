@@ -146,9 +146,13 @@ test('render: mentions neutralized, severities filtered, max-findings collapses,
     marker: { v: 1, sha: 'def', files: {}, open: [] },
   };
   const md = renderSummary(result);
-  assert.match(md, /^<!-- reins:review \{.*\} -->\n### <img src=\"https:\/\/raw\.githubusercontent\.com\/fredarcito\/reins\/[^\"]+\/docs\/assets\/reins-mascot\.svg\" width=\"50\" height=\"36\" alt=\"\"> reins review\n\n\*\*This push:\*\* 1 fixed · 1 still open · 2 new\n/);
+  assert.match(md, /^<!-- reins:review \{.*\} -->\n### <img src=\"https:\/\/raw\.githubusercontent\.com\/fredarcito\/reins\/[^\"]+\/docs\/assets\/reins-mascot\.svg\" width=\"50\" height=\"36\" alt=\"\"> reins review · 3 to fix\n\n\*\*This push:\*\* 1 fixed · 1 still open · 2 new\n/);
   assert.match(md, /> \[!CAUTION\]\n> \*\*Problem 1 @​team\*\*\n> \[`src\/a\.js:1`\]\(https:\/\/github\.com\/o\/r\/blob\/def\/src\/a\.js#L1\) · critical · found in abcdef1\n>\n> \*\*Why:\*\* w\n> \*\*Fix:\*\* f\n/);
   assert.match(md, /> \[!WARNING\]\n> \*\*Problem 2/, 'major is orange');
+  const title = (findings, extra = {}) => renderSummary({ ...result, findings, ...extra }).split('\n')[1].replace(/^.*> reins review · /, '');
+  assert.equal(title([finding(4, 'minor'), finding(7, 'major', { kind: 'maintainability' })]), 'nothing blocking · 2 to consider');
+  assert.equal(title([finding(5, 'major', { status: 'fixed', previous: true })]), 'all clear');
+  assert.equal(title([], { status: 'incomplete', message: 'timeout' }), 'not completed');
   assert.match(md, /<details><summary>More findings \(1\)<\/summary>/);
   assert.match(md, /<details><summary>Fixed by this push \(1\)<\/summary>/);
   assert.match(md, /Checked and rejected \(1\)[\s\S]*Problem 6 @\u200bteam: pre-existing/);
@@ -185,7 +189,7 @@ const findings = process.env.FAKE_MODE === 'fixed' && input.includes('## Candida
   : [{ file: 'src/a.js', line: 2, kind: 'bug', title: 'y changed meaning', trigger: 't', evidence: 'e' }];
 const text = process.env.FAKE_MODE === 'nojson' ? 'I found nothing worth saying.' : 'Review done.\\n\`\`\`json\\n' + JSON.stringify({ findings }) + '\\n\`\`\`';
 emit({ type: 'text', part: { text } });
-emit({ type: 'step_finish', part: { tokens: { input: 1000, output: 100, reasoning: 0, cache: { read: 0, write: 0 } }, cost: 0.01 } });
+emit({ type: 'step_finish', part: { tokens: { input: 1000, output: 100, reasoning: 0, cache: { read: 0, write: 0 } }, ...(process.env.FAKE_NOCOST ? {} : { cost: 0.01 }) } });
 `;
 
 function reviewRepo() {
@@ -232,7 +236,7 @@ test('review --executor opencode: two passes, then incremental: nothing new cost
   const first = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main'], { env: { ...env, GH_TOKEN: 'secret' } });
   assert.equal(first.code, 0, first.stderr);
   assert.match(first.stdout, /^<!-- reins:review /);
-  assert.match(first.stdout, /reins review\n\n\*\*1 finding\*\* in 2 reviewed files\n/);
+  assert.match(first.stdout, /reins review · 1 to fix\n\n\*\*1 finding\*\* in 2 reviewed files\n/);
   assert.match(first.stdout, /> \[!WARNING\]\n> \*\*y changed meaning\*\*\n> `src\/a\.js:2` · major · found in [0-9a-f]{7}/, 'no link outside GitHub Actions');
   assert.match(first.stdout, /Reviewed 2 of 3 files \(1 ignored\)/, 'the lockfile is ignored; the config counts as a file');
   assert.match(first.stdout, /google\/gemini-3\.8-flash find 1 step \+ google\/gemini-3\.8-flash verify 1 step · 2000 in \/ 200 out · \$0\.02/);
@@ -461,6 +465,16 @@ test('review --executor opencode: a non-ASCII file name, and a PR that only dele
   assert.equal(removal.code, 0, removal.stderr);
   assert.ok(calls().length > before, 'a deletion is reviewed, not reported as no findings without a pass');
   assert.match(calls()[before].input, /Deleted files \(names only; search the repository for what still imports[^\n]*\n- src\/b\.js/);
+});
+
+test('review --executor opencode: a provider that reports no cost is said, not taken as under max-cost-per-run', async () => {
+  const { dir, env, calls } = reviewRepo();
+  mkdirSync(path.join(dir, '.reins/review'), { recursive: true });
+  writeFileSync(path.join(dir, '.reins/review/config.yml'), `${CONFIG}max-cost-per-run: 0.5\n`);
+  const r = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main'], { env: { ...env, FAKE_NOCOST: '1' } });
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(calls().length, 2, 'the verify pass still runs');
+  assert.match(r.stdout, /> \[!NOTE\]\n> max-cost-per-run was not applied: google\/gemini-3\.8-flash reported no cost\./);
 });
 
 test('review --executor opencode: a finding a person closed leaves the open list for good, even when found again', async () => {

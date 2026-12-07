@@ -228,7 +228,7 @@ An AI reviewer that knows the repo's notes and plan. It is off until someone tur
 | *"switch the review to Google"* | the models and the key in the workflow step | The agent tells you which secret to create in GitHub |
 | *"comment minor findings on their line too"* · *"only critical ones on the line"* | `inline` (default `[critical, major]`) | Which findings also get a comment on their line; the rest stay in the summary |
 | *"show minor findings in full"* · *"review in Spanish"* · *"ignore src/generated"* | `severities` · `language` · `ignore` | Next push |
-| *"don't let a review cost more than 50 cents"* | `max-cost-per-run` | The second pass is skipped once the first one spent that |
+| *"don't let a review cost more than 50 cents"* | `max-cost-per-run` | The second pass is skipped once the first one spent that (a provider that reports no cost cannot be capped; the summary says so) |
 
 **What goes where.** On the code's lines, only what matters: critical and major findings, once each, resolved by themselves when fixed. Everything else is in the one summary comment: minor findings in a collapsed list at the end, so the PR does not fill up with comments. Two settings decide it, both in `.reins/review/config.yml`:
 
