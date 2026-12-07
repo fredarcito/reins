@@ -134,7 +134,7 @@ export function renderSummary(result) {
   const bugs = groups.full.filter((f) => f.kind === 'bug');
   const maintainability = groups.full.filter((f) => f.kind !== 'bug');
   const block = (f) => findingBlock(f, { where: location(f, linkBase), extra: f.found ? [`found in ${f.found.slice(0, 7)}`] : [] });
-  const lines = [renderMarker(result.marker), `### <img src="${MASCOT_URL}" width="50" height="36" alt=""> reins review · ${headline(result, groups)}`, '', status(result, groups), ''];
+  const lines = [renderMarker(result.marker), `### <img src="${MASCOT_URL}" width="48" height="36" alt=""> reins review · ${headline(result, groups)}`, '', status(result, groups), ''];
   if (result.message && result.status !== 'incomplete') lines.push('> [!NOTE]', `> ${flat(result.message)}`, '');
   for (const finding of bugs) lines.push(...block(finding));
   if (maintainability.length) lines.push('**Maintainability** (does not block)', '', ...maintainability.flatMap(block));

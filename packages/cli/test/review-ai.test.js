@@ -146,7 +146,7 @@ test('render: mentions neutralized, severities filtered, max-findings collapses,
     marker: { v: 1, sha: 'def', files: {}, open: [] },
   };
   const md = renderSummary(result);
-  assert.match(md, /^<!-- reins:review \{.*\} -->\n### <img src=\"https:\/\/raw\.githubusercontent\.com\/fredarcito\/reins\/[^\"]+\/docs\/assets\/reins-mascot\.svg\" width=\"50\" height=\"36\" alt=\"\"> reins review · 3 to fix\n\n\*\*This push:\*\* 1 fixed · 1 still open · 2 new\n/);
+  assert.match(md, /^<!-- reins:review \{.*\} -->\n### <img src=\"https:\/\/raw\.githubusercontent\.com\/fredarcito\/reins\/[^\"]+\/docs\/assets\/reins-mascot\.svg\" width=\"48\" height=\"36\" alt=\"\"> reins review · 3 to fix\n\n\*\*This push:\*\* 1 fixed · 1 still open · 2 new\n/);
   assert.match(md, /> \[!CAUTION\]\n> \*\*Problem 1 @​team\*\*\n> \[`src\/a\.js:1`\]\(https:\/\/github\.com\/o\/r\/blob\/def\/src\/a\.js#L1\) · critical · found in abcdef1\n>\n> \*\*Why:\*\* w\n> \*\*Fix:\*\* f\n/);
   assert.match(md, /> \[!WARNING\]\n> \*\*Problem 2/, 'major is orange');
   const title = (findings, extra = {}) => renderSummary({ ...result, findings, ...extra }).split('\n')[1].replace(/^.*> reins review · /, '');
