@@ -16,11 +16,11 @@ const STEP_START = '      # AI review (optional)';
 
 /**
  * Providers the review was tried with in phase 0: the model of each pass and the variable opencode reads.
- * The find pass decides what can be found at all, so it gets the stronger model where the provider has a tested one
- * (2026-12-07: Haiku alone missed a spoofable summary and a writing tool that a larger reviewer caught on the same PR).
+ * Cheap models by default (2026-12-07: Sonnet finding cost $0.24 for one incremental push of 12 files, Haiku $0.03;
+ * the config template names the stronger model as an option).
  */
 export const PROVIDERS = {
-  anthropic: { find: 'anthropic/claude-sonnet-5-5', verify: 'anthropic/claude-haiku-5-5', key: 'ANTHROPIC_API_KEY' },
+  anthropic: { find: 'anthropic/claude-haiku-5-5', verify: 'anthropic/claude-haiku-5-5', key: 'ANTHROPIC_API_KEY' },
   google: { find: 'google/gemini-3.8-flash', verify: 'google/gemini-3.8-flash', key: 'GOOGLE_GENERATIVE_AI_API_KEY' },
   groq: { find: 'groq/openai/gpt-oss-120b', verify: 'groq/openai/gpt-oss-120b', key: 'GROQ_API_KEY' },
 };

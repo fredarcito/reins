@@ -1,6 +1,7 @@
 # Review checklist
 
-Used by the `reins-reviewer` agent and by `reins review`. Short on purpose.
+Used by the `reins-reviewer` agent and by `reins review`. Short and general on purpose: a team's own `.reins/review/checklist.md`
+replaces it, with what matters there (performance, accessibility, translations, its own rules).
 
 - [ ] `reins check` passes: no new violations, baseline didn't grow (or the PR says why).
 - [ ] Imports respect layers and domains; other domains are used through their public API.
@@ -10,6 +11,7 @@ Used by the `reins-reviewer` agent and by `reins review`. Short on purpose.
 - [ ] Tests cover the new behavior, or the delivery says what wasn't tested.
 - [ ] Module notes updated if a durable decision or trap was found.
 - [ ] No commits, no `--no-verify`, no secrets in the diff.
-- [ ] Trust: every input the change reads from outside (request params, PR comments or titles, files a contributor controls, webhook payloads, other services' answers) is checked or limited before it decides anything; who can write it is named.
-- [ ] Permissions: a new tool, command, token or permission does only what it is for (a "read" command with a subcommand that writes, a token with more scope than the step needs).
-- [ ] Names and paths from outside (file names with spaces, quotes or non-ASCII characters; user-given paths) are handled as data, never parsed loosely or joined into a shell command.
+- [ ] Outside input and permissions: what a user, a request, a URL, an API answer or a file brings is checked before it decides anything; nothing new (endpoint, role, token, tool) can do more than it says.
+- [ ] Unusual values: empty, null, very long, duplicated, a number as text, another time zone or language (an empty list from the API, a 200-character name, a date shown a day off).
+- [ ] Failure halfway: a step that fails, times out or runs twice leaves no half-done state (data half saved, a double submit, a retry that charges twice).
+- [ ] Concurrency and order: two at once, or answers out of order (two requests on one record, a stale response over a newer one).

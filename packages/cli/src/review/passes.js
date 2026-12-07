@@ -56,6 +56,25 @@ const BAR = [
   'component you point to must exist (name it with its file).',
 ].join('\n');
 
+/**
+ * General questions the finding passes go through one at a time: a small model finds what it is asked to look for.
+ * Kept general on purpose (any stack, front or back end); what is specific to a repo goes in its checklist and notes.
+ */
+const LENSES = [
+  'Go through the change with each of these questions, one at a time:',
+  '1. Logic: does it do what it intends in every branch (a condition reversed, an off-by-one, the wrong variable, a case left out)?',
+  '2. Contracts: does everything that uses a changed function, type, endpoint, component prop or schema still work?',
+  '3. Outside input and permissions: who can write each value this code reads (a user, a request, a URL, an API answer, a',
+  '   file, a message)? Is it checked before it decides anything or reaches a query, a command or the page? Can something new',
+  '   (an endpoint, a role, a token, a tool) do more than it says?',
+  '4. Unusual values: what happens when a value is empty, null, very long, duplicated, a number as text, in another time zone,',
+  '   language or encoding?',
+  '5. Failure halfway: when a step fails, times out or runs twice, what state is left (data half saved, a charge without its',
+  '   order, a form submitted twice)?',
+  '6. Concurrency and order: two at once, or results arriving in another order (two requests on one record, a stale response',
+  '   shown over a newer one)?',
+].join('\n');
+
 const FINDING_FIELDS = '"file", "line" (a line in the new version of the file), "kind" ("bug" or "maintainability"), "title" (one line)';
 const ANCHOR_FIELDS = [
   '"anchor": the line of the new version, inside the diff, where the problem is triggered (for something missing, the changed line',
@@ -73,6 +92,8 @@ export function findInstructions(prefix, change) {
     'List everything in this change that may be wrong (bugs) or may make the code harder to maintain. Read the code',
     'around the change and the files it uses before deciding. Do not filter by certainty: a second reviewer will check',
     'each candidate in the code, so a missed problem costs more than a wrong candidate.',
+    '',
+    LENSES,
     '',
     `End your answer with one fenced \`\`\`json block: {"findings": [ ... ]}, each finding with ${FINDING_FIELDS},`,
     '"trigger" (the situation that makes it happen) and "evidence" (the code you read that shows it). An empty list if there is nothing.',
@@ -124,6 +145,7 @@ export function singleInstructions(prefix, change, open) {
     '',
     'Find the bugs in this change and what makes the code harder to maintain. Read the code around the change and the',
     'files it uses before deciding.',
+    LENSES,
     BAR,
     'Mark each finding "confirmed" (it happens with the code as it is) or "plausible" (it depends on something you cannot',
     'see, such as an API: say in "reason" what to check).',

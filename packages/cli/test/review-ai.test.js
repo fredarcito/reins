@@ -228,6 +228,7 @@ test('review --executor opencode: two passes, then incremental: nothing new cost
   assert.equal(calls().length, 2);
   assert.deepEqual([find.verify, verify.verify], [false, true]);
   assert.match(find.input, /```diff\n[\s\S]*\+const y = 3;/);
+  assert.match(find.input, /1\. Logic:[\s\S]*3\. Outside input and permissions:[\s\S]*6\. Concurrency and order:/, 'the find pass goes through the general questions');
   assert.doesNotMatch(find.input, /pnpm-lock/);
   assert.equal(find.env.project, '1', 'the repo opencode.json is never loaded');
   assert.equal(find.env.gh, undefined, 'no GitHub token reaches the model');

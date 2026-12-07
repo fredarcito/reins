@@ -5,7 +5,9 @@
 # GROQ_API_KEY, OPENAI_API_KEY...).
 
 models:                         # opencode model ids: <provider>/<model>
-  find: anthropic/claude-sonnet-5-5   # required: the first pass, which lists every candidate (what it misses, nothing finds)
+  find: anthropic/claude-haiku-5-5    # required: the first pass, which lists every candidate (what it misses, nothing finds).
+                                      # anthropic/claude-sonnet-5-5 finds more (trust and permission issues) at ~8x the cost:
+                                      # $0.24 vs $0.03 for one push of 12 files on reins' own PR (2026-12-07)
   verify: anthropic/claude-haiku-5-5  # optional: the second pass, which checks each candidate in the code; without it, one pass
   # fallback: groq/openai/gpt-oss-120b  # optional: re-runs a pass when the main model fails (no credit, rate limit, 5xx)
 opencode: 1.1.31                # required: the opencode version the CI step installs (pinned)
