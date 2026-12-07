@@ -23,6 +23,8 @@ concurrency:
 jobs:
   reins:
     runs-on: ubuntu-latest
+    outputs:
+      resolve: ${{ steps.ai-review.outputs.resolve }} # review threads of fixed findings, for reins-resolve below
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,7 +53,106 @@ jobs:
           id=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --paginate \
             --jq '.[] | select(.body | startswith("<!-- reins:pr-map -->")) | .id' | sed -n 1p)
           if [ -n "$id" ]; then
-            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/pr-map.md"
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/pr-map.md" > /dev/null
           else
             gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/pr-map.md"
           fi
+      # AI review (optional): runs only when .reins/review/config.yml exists and a provider key is set below.
+      # Set the secret of your provider and map it to its variable (opencode reads it). Skip one PR with the label
+      # reins:skip-review; review the whole PR again with reins:full-review. Each push reviews only what changed.
+      # It edits one summary comment, posts critical and major findings on their line (one review, never approve) and
+      # resolves the threads of findings fixed since the last push.
+      - name: AI review
+        id: ai-review
+        if: "!cancelled() && github.event_name == 'pull_request' && !github.event.pull_request.draft && hashFiles('.reins/review/config.yml') != '' && !contains(github.event.pull_request.labels.*.name, 'reins:skip-review')"
+        continue-on-error: true # never fails the job: check is the gate
+        timeout-minutes: 20
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.number }}
+          REPO: ${{ github.repository }}
+          FULL_REVIEW: ${{ contains(github.event.pull_request.labels.*.name, 'reins:full-review') }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }} # or GOOGLE_GENERATIVE_AI_API_KEY, OPENAI_API_KEY, GROQ_API_KEY...
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY$GOOGLE_GENERATIVE_AI_API_KEY$OPENAI_API_KEY$GROQ_API_KEY" ]; then
+            echo "No provider key (forks get no secrets): AI review skipped."; exit 0
+          fi
+          gh label create reins:skip-review --description "Skip the reins AI review" --color ededed 2>/dev/null || true
+          gh label create reins:full-review --description "reins AI review of the whole PR, not only the last push" --color ededed 2>/dev/null || true
+          # line numbers of inline comments are the PR head's, not the merge commit's that checkout made
+          git checkout -q "$HEAD_SHA"
+          version=$(sed -n 's/^opencode: *"\{0,1\}\([0-9][^" #]*\).*/\1/p' .reins/review/config.yml)
+          npm i -g "opencode-ai@$version"
+          id=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --paginate \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- reins:review "))) | .id' | sed -n 1p)
+          # only the workflow's own comment: anyone who can comment could post a marker that skips the review
+          set -- --executor opencode --base "origin/$BASE_REF" --json
+          if [ "$FULL_REVIEW" = "true" ]; then set -- "$@" --full; fi
+          if [ -n "$id" ]; then
+            gh api "repos/$REPO/issues/comments/$id" --jq .body > "$RUNNER_TEMP/review-previous.md"
+            set -- "$@" --previous "$RUNNER_TEMP/review-previous.md"
+            gh api graphql -F owner="${REPO%/*}" -F name="${REPO#*/}" -F pr="$PR_NUMBER" -f query='
+              query($owner: String!, $name: String!, $pr: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
+                reviewThreads(first: 100) { nodes { id isResolved resolvedBy { login } comments(first: 50) { nodes { body } } } } } } }' > "$RUNNER_TEMP/review-threads.json"
+            # threads of reins findings a person resolved: their last reply is the reason; the review stops raising them.
+            # Threads this workflow resolved (the finding was fixed) are not dismissals: a regression must show again.
+            jq '[.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved)
+              | select((.resolvedBy.login // "") | test("^github-actions") | not)
+              | select(.comments.nodes[0].body | test("<!-- reins:finding [0-9a-f]+ -->"))
+              | { id: (.comments.nodes[0].body | capture("<!-- reins:finding (?<id>[0-9a-f]+) -->").id),
+                  reason: (.comments.nodes | if length > 1 then .[-1].body else "" end) }]' \
+              "$RUNNER_TEMP/review-threads.json" > "$RUNNER_TEMP/review-dismissed.json"
+            set -- "$@" --dismissed "$RUNNER_TEMP/review-dismissed.json"
+          fi
+          status=0
+          npx reins review "$@" > "$RUNNER_TEMP/review.json" || status=$?
+          jq -er .summary "$RUNNER_TEMP/review.json" > "$RUNNER_TEMP/review.md" || exit $status
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/review.md" > /dev/null
+          else
+            gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/review.md"
+          fi
+          if [ "$(jq '.inline.comments | length' "$RUNNER_TEMP/review.json")" -gt 0 ]; then
+            jq --arg sha "$HEAD_SHA" '{commit_id: $sha, event: "COMMENT", comments: [.inline.comments[] | del(.id)]}' \
+              "$RUNNER_TEMP/review.json" > "$RUNNER_TEMP/review-inline.json"
+            if ! gh api "repos/$REPO/pulls/$PR_NUMBER/reviews" --input "$RUNNER_TEMP/review-inline.json" > /dev/null; then
+              # one bad line makes GitHub refuse the whole review: post them one by one, skip the ones it refuses
+              jq -c --arg sha "$HEAD_SHA" '.inline.comments[] | del(.id) + {commit_id: $sha}' "$RUNNER_TEMP/review.json" | while read -r comment; do
+                echo "$comment" | gh api "repos/$REPO/pulls/$PR_NUMBER/comments" --input - > /dev/null \
+                  || echo "::warning::reins: one inline comment not posted (it is in the summary comment)"
+              done
+            fi
+          fi
+          if [ "$(jq '.inline.resolve | length' "$RUNNER_TEMP/review.json")" -gt 0 ] && [ -f "$RUNNER_TEMP/review-threads.json" ]; then
+            # resolving a thread needs contents: write, which this job (it runs the PR's code) does not get: reins-resolve does it
+            threads=$(jq -r --slurpfile review "$RUNNER_TEMP/review.json" '
+              ($review[0].inline.resolve | map("<!-- reins:finding \(.) -->")) as $tags
+              | .data.repository.pullRequest.reviewThreads.nodes[]
+              | select(.isResolved | not)
+              | select(.comments.nodes[0].body as $body | any($tags[]; . as $tag | $body | contains($tag)))
+              | .id' "$RUNNER_TEMP/review-threads.json" | tr '\n' ' ')
+            echo "resolve=$threads" >> "$GITHUB_OUTPUT"
+          fi
+          exit $status
+
+  # AI review threads (optional): resolves the threads of findings the last push fixed. GitHub only lets a token with
+  # contents: write resolve a conversation, so it runs apart: no checkout and none of the PR's code, only API calls.
+  reins-resolve:
+    needs: reins
+    if: "!cancelled() && needs.reins.outputs.resolve != ''"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Resolve threads of fixed findings
+        env:
+          GH_TOKEN: ${{ github.token }}
+          THREADS: ${{ needs.reins.outputs.resolve }}
+        run: |
+          for thread in $THREADS; do
+            gh api graphql -F thread="$thread" -f query='mutation($thread: ID!) { resolveReviewThread(input: {threadId: $thread}) { thread { id } } }' > /dev/null \
+              || echo "::warning::reins: one review thread not resolved"
+          done

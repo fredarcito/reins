@@ -202,9 +202,53 @@ CI posts **one comment** per PR, updated on every push:
 
 A new cross-area import stands out instead of hiding in the diff. If nothing structural changed, it's one line. To skip it on a PR, add the label `reins:no-map`.
 
+## AI review of each PR (optional)
+
+An AI reviewer that knows the repo's notes and plan. It is off until someone turns it on, and it works with the provider the team already pays for (Anthropic, Google, Groq, or any other opencode supports).
+
+**Turning it on (once, one person).**
+
+1. Ask your agent: *"turn on the reins AI review with Google"* (or Anthropic, Groq). It runs `reins install --review`, which writes `.reins/review/config.yml` and adds one step to `.github/workflows/reins.yml` without touching the rest. If the workflow is missing permissions or the full git history, the agent adds them.
+2. In GitHub: **Settings → Secrets and variables → Actions → New repository secret**, with the name the agent gives you (`GOOGLE_GENERATIVE_AI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY`…) and the provider's API key. This is the one thing an agent can't do, and the key never goes in the repo.
+3. Commit and open a PR. That PR gets the first review.
+
+**On every PR.** Drafts are skipped. One comment, edited on every push, with what it found: bugs first, then maintainability, each with why and how to fix. The most serious ones also get a comment on their line, often with a fix you can apply in one click. Each one has a collapsed prompt you can paste into any coding agent; minor findings are listed collapsed at the end. Each push reviews only what changed since the last one, and a finding you fix gets its thread resolved on the next push. A review costs cents; a push with nothing new costs nothing.
+
+**Acting on it.** Tell your agent *"let's fix the PR comments"*. It lists what is pending, from the reviewer and from teammates, and fixes it. When a finding is wrong or can wait, say so (*"that one is a false positive"*, *"leave it for DEV-1234"*): the agent replies on the thread with your reason and resolves it.
+
+**Labels.** `reins:skip-review` skips the review on one PR; `reins:full-review` reviews the whole PR again instead of the last push.
+
+**Configuring the review.** Say what you want to your agent: it edits the file, and the change goes in a PR like any other, so the team sees it and it applies to everyone. You can also edit the two files by hand: `.reins/review/config.yml` (every option is there, commented) and `.reins/review/checklist.md` (one `- [ ]` line per item).
+
+| You say | The agent changes | What happens |
+| --- | --- | --- |
+| *"add to our review checklist: API calls go through src/api, never fetch directly"* | `.reins/review/checklist.md` | The review also checks that, on every PR. The team's items are added to reins' base checklist, never instead of it |
+| *"the review should check accessibility: buttons with a label, images with alt"* | `.reins/review/checklist.md` | Same: one more item for the team |
+| *"use a stronger model to find problems"* | `models.find` in `.reins/review/config.yml` | Finds more, costs more (see below) |
+| *"switch the review to Google"* | the models and the key in the workflow step | The agent tells you which secret to create in GitHub |
+| *"comment minor findings on their line too"* · *"only critical ones on the line"* | `inline` (default `[critical, major]`) | Which findings also get a comment on their line; the rest stay in the summary |
+| *"show minor findings in full"* · *"review in Spanish"* · *"ignore src/generated"* | `severities` · `language` · `ignore` | Next push |
+| *"don't let a review cost more than 50 cents"* | `max-cost-per-run` | The second pass is skipped once the first one spent that (a provider that reports no cost cannot be capped; the summary says so) |
+
+**What goes where.** On the code's lines, only what matters: critical and major findings, once each, resolved by themselves when fixed. Everything else is in the one summary comment: minor findings in a collapsed list at the end, so the PR does not fill up with comments. Two settings decide it, both in `.reins/review/config.yml`:
+
+```yaml
+severities: [critical, major]   # shown in full in the summary; other severities are listed collapsed
+inline: [critical, major]       # also get a comment on their line; [] for none
+```
+
+What a review costs, measured on a 37-file PR of this repo (each push reviews only what changed):
+
+| Model that finds | Model that verifies | One push of 10–12 files |
+| --- | --- | --- |
+| `anthropic/claude-haiku-5-5` (default) | `anthropic/claude-haiku-5-5` | $0.01–0.03 |
+| `anthropic/claude-sonnet-5-5` | `anthropic/claude-haiku-5-5` | $0.24 |
+
+The base checklist and the questions the review asks (logic, contracts, outside input and permissions, unusual values, failure halfway, concurrency and order) are general and come with reins; updating reins improves them for every repo. What only applies to your repo goes in your checklist or in the module notes, which the review reads too.
+
 ## Customizing for the team
 
-To customize the review checklist, an agent or a skill, copy its file from `.reins/core/` into the matching team folder (`.reins/review/`, `.reins/agents/`, `.reins/skills/`) and edit it. The team's copy wins. Example: *"add to our review checklist: API calls go through src/api, never fetch directly"*.
+To customize an agent or a skill, copy its file from `.reins/core/` into the matching team folder (`.reins/agents/`, `.reins/skills/`) and edit it: the team's copy wins. The review checklist is different: the team's `.reins/review/checklist.md` holds only its own items, added to reins' base one (see *Configuring the review* above). Example: *"add to our review checklist: API calls go through src/api, never fetch directly"*.
 
 ## Cheat sheet
 
@@ -214,6 +258,8 @@ To customize the review checklist, an agent or a skill, copy its file from `.rei
 | Resume a task in a new session | *"continue the coupon task"* |
 | See what a shared file affects | *"what uses `src/lib/money.js`?"* |
 | Review your changes | *"review my changes before I open the PR"* |
+| Work through the PR's comments | *"let's fix the PR comments"* · *"that one is a false positive"* |
+| Turn on the AI review of PRs | *"turn on the reins AI review with Google"* |
 | Close the task | `/reins-done` |
 | Fill in or refresh notes | `/reins-notes cart` · `/reins-notes review` |
 | Add a domain | *"add a domain `auth` with src/pages/signIn and src/pages/resetPassword"*, or `/reins-arch` |

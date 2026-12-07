@@ -1,0 +1,524 @@
+// AI review (reins review --executor opencode). No test runs the real opencode or touches the network:
+// pure parts are tested directly, the command against a fake `opencode` on the PATH that replays JSON events.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { cli, git, tempDir } from './helpers.js';
+import { parseReviewConfig } from '../src/review/config.js';
+import { hashFileDiff, parseMarker, planRange, renderMarker, splitDiff, unquoteGitPath } from '../src/review/marker.js';
+import { OPENCODE_CONFIG, parseEvents } from '../src/review/opencode.js';
+import { extractJson, validateFindings } from '../src/review/passes.js';
+import { renderFindingsList, renderSummary, neutralize } from '../src/review/render.js';
+import { hunksOf, inlinePlan, placeAnchor } from '../src/review/inline.js';
+import { budgetDiff } from '../src/review/run.js';
+import { reviewChecklist } from '../src/commands/review.js';
+
+const CONFIG = 'models:\n  find: google/gemini-3.8-flash\n  verify: google/gemini-3.8-flash\nopencode: 1.1.31\n';
+
+test('config: valid with defaults; every problem with its field path', () => {
+  const ok = parseReviewConfig(CONFIG);
+  assert.deepEqual(ok.errors, []);
+  assert.deepEqual(ok.config.models, { find: 'google/gemini-3.8-flash', verify: 'google/gemini-3.8-flash', fallback: null });
+  assert.deepEqual(ok.config.severities, ['critical', 'major']);
+  assert.equal(ok.config.maxFindings, 6);
+  const groq = parseReviewConfig('models: { find: groq/openai/gpt-oss-120b }\nopencode: "1.1.31"\n');
+  assert.equal(groq.config.models.find, 'groq/openai/gpt-oss-120b', 'model ids may hold more slashes');
+  const bad = parseReviewConfig('models:\n  verify: haiku\n  judge: x/y\nopencode: latest\nseverities: [blocker]\nmax-findings: 0\ncolor: red\n');
+  assert.equal(bad.config, null);
+  for (const expected of [/^color: unknown key/, /^models\.judge: unknown key/, /^models\.find: required/, /^models\.verify: must be an opencode model id/, /^opencode: must be an exact version/, /^severities: unknown "blocker"/, /^max-findings: must be a whole number/]) {
+    assert.ok(bad.errors.some((e) => expected.test(e)), `${expected} in ${bad.errors.join(' | ')}`);
+  }
+  assert.match(parseReviewConfig('a: [').errors[0], /not valid YAML/);
+});
+
+const DIFF = `diff --git a/src/a.js b/src/a.js
+index 111..222 100644
+--- a/src/a.js
++++ b/src/a.js
+@@ -1,3 +1,3 @@
+ const x = 1;
+-const y = 2;
++const y = 3;
+diff --git a/src/old.js b/src/old.js
+deleted file mode 100644
+--- a/src/old.js
++++ /dev/null
+@@ -1 +0,0 @@
+-gone
+`;
+
+test('marker: per-file split, hashes ignore context and index lines, round trip, range', () => {
+  const chunks = splitDiff(DIFF);
+  assert.deepEqual([...chunks.keys()], ['src/a.js', 'src/old.js']);
+  const moved = chunks.get('src/a.js').replace('index 111..222', 'index 333..444').replace('@@ -1,3 +1,3 @@\n const x = 1;', '@@ -10,3 +10,3 @@\n const x = 9;');
+  assert.equal(hashFileDiff(moved), hashFileDiff(chunks.get('src/a.js')), 'a base merge moves lines, the hash stays');
+  assert.notEqual(hashFileDiff(chunks.get('src/a.js').replace('+const y = 3;', '+const y = 4;')), hashFileDiff(chunks.get('src/a.js')));
+
+  const state = { v: 1, sha: 'abc', files: { 'src/a.js': 'h1' }, open: [{ id: 'f1', title: 'breaks --> the comment' }] };
+  const body = `${renderMarker(state)}\n### reins review`;
+  assert.doesNotMatch(renderMarker(state).slice(4, -3), /--/, 'no -- inside the HTML comment');
+  assert.deepEqual(parseMarker(body), { ...state, dismissed: [] });
+  assert.equal(parseMarker('no marker'), null);
+  assert.equal(parseMarker('<!-- reins:review {broken} -->'), null);
+
+  const hashes = { 'src/a.js': 'h1', 'src/b.js': 'h2' };
+  assert.deepEqual(planRange({ previous: null, hashes }), { incremental: false, review: ['src/a.js', 'src/b.js'], unchanged: [], since: null });
+  assert.deepEqual(planRange({ previous: state, hashes }), { incremental: true, review: ['src/b.js'], unchanged: ['src/a.js'], since: 'abc' });
+  assert.equal(planRange({ previous: state, hashes, full: true }).incremental, false);
+});
+
+test('git paths: quoted names (octal UTF-8 bytes, C escapes) back to text; the review bash allows only reins impact', () => {
+  assert.equal(unquoteGitPath('caf\\303\\251 \\303\\261.js'), 'café ñ.js');
+  assert.equal(unquoteGitPath('a\\"😀.js'), 'a"😀.js', 'an emoji stays whole');
+  assert.equal(unquoteGitPath('a\\"b\\tc\\\\d.js'), 'a"b\tc\\d.js');
+  const chunks = splitDiff('diff --git "a/caf\\303\\251.js" "b/caf\\303\\251.js"\n+x\ndiff --git a/plain.js b/plain.js\n+y\n');
+  assert.deepEqual([...chunks.keys()], ['café.js', 'plain.js']);
+  assert.deepEqual(OPENCODE_CONFIG.permission.bash, { '*': 'deny', 'npx reins impact *': 'allow' }, 'reins notes new --force writes');
+});
+
+test('checklist: the team file adds to the base one; lines copied from the base are not listed twice', () => {
+  const base = '# Review checklist\n\n- [ ] Base item one.\n- [ ] Base item two.\n';
+  const dir = tempDir({ '.reins/core/review/checklist.md': base });
+  assert.equal(reviewChecklist(dir), base, 'no team file: the base');
+  mkdirSync(path.join(dir, '.reins/review'), { recursive: true });
+  writeFileSync(path.join(dir, '.reins/review/checklist.md'), '# Review checklist\n\n- [ ] Base item one.\n- [ ] API calls go through src/api.\n');
+  assert.equal(reviewChecklist(dir), `${base}\n## This team's checklist\n\n- [ ] API calls go through src/api.\n`);
+  writeFileSync(path.join(dir, '.reins/review/checklist.md'), base);
+  assert.equal(reviewChecklist(dir), base, 'a full copy of the base adds nothing');
+  writeFileSync(path.join(dir, '.reins/review/checklist.md'), '\n  - [ ] Indented first item.\n');
+  assert.match(reviewChecklist(dir), /## This team's checklist\n\n {2}- \[ \] Indented first item\.\n$/);
+});
+
+test('opencode events: final text after the last tool call, tokens and cost summed, errors', () => {
+  const stream = [
+    { type: 'step_start', part: {} },
+    { type: 'text', part: { text: 'Let me read the file.' } },
+    { type: 'tool_use', part: { tool: 'read', state: { status: 'completed' } } },
+    { type: 'step_finish', part: { tokens: { input: 1000, output: 50, reasoning: 10, cache: { read: 500, write: 0 } }, cost: 0.01 } },
+    { type: 'step_start', part: {} },
+    { type: 'text', part: { text: 'Done.\n```json\n{"findings": []}\n```' } },
+    { type: 'step_finish', part: { tokens: { input: 200, output: 30, reasoning: 0, cache: { read: 1000, write: 0 } }, cost: 0.002 } },
+  ].map((e) => JSON.stringify(e)).join('\n');
+  const parsed = parseEvents(`noise\n${stream}\n`);
+  assert.match(parsed.text, /^Done\./);
+  assert.equal(parsed.steps, 2);
+  assert.deepEqual(parsed.tokens, { input: 1200, output: 80, reasoning: 10, cacheRead: 1500, cacheWrite: 0 });
+  assert.ok(Math.abs(parsed.cost - 0.012) < 1e-9);
+  assert.equal(parsed.error, null);
+  assert.equal(parseEvents(JSON.stringify({ type: 'error', error: { name: 'APIError', data: { message: 'prepayment credits are depleted' } } })).error, 'prepayment credits are depleted');
+});
+
+test('passes: last JSON block wins; findings validated, unknown files dropped, duplicates merged', () => {
+  assert.deepEqual(extractJson('```json\n{"findings":[1]}\n```\ntext\n```json\n{"findings":[]}\n```'), { findings: [] });
+  assert.equal(extractJson('no json here'), null);
+  assert.deepEqual(extractJson('```\n{"findings":[]}\n```'), { findings: [] });
+  const files = new Set(['src/a.js']);
+  const raw = [
+    { file: 'src/a.js', line: 3, kind: 'bug', title: 'Wrong total', status: 'confirmed', severity: 'critical', why: 'w', fix: 'f', extra: 'dropped' },
+    { file: './src/a.js', line: 4, title: 'wrong total', status: 'confirmed' },
+    { file: 'src/other.js', line: 1, title: 'not reviewed' },
+    { file: 'src/a.js', line: 9, title: 'Odd name', kind: 'maintainability', status: 'weird' },
+    'nonsense',
+  ];
+  const findings = validateFindings(raw, { files, stage: 'final', sha: 'abc1234' });
+  assert.equal(findings.length, 2);
+  assert.equal(findings[0].extra, undefined);
+  assert.equal(findings[0].found, 'abc1234');
+  assert.deepEqual([findings[1].status, findings[1].severity], ['confirmed', 'minor']);
+  const open = new Map([['f1', { id: 'f1', file: 'src/gone.js', line: 2, kind: 'bug', title: 'Old', found: 'old1234' }]]);
+  const rechecked = validateFindings([{ id: 'f1', status: 'fixed' }], { files, openIds: open, stage: 'final', sha: 'new' });
+  assert.deepEqual([rechecked[0].id, rechecked[0].status, rechecked[0].found, rechecked[0].previous], ['f1', 'fixed', 'old1234', true]);
+});
+
+test('render: mentions neutralized, severities filtered, max-findings collapses, incremental headline', () => {
+  assert.equal(neutralize('ask @octocat'), 'ask @\u200boctocat');
+  const finding = (n, severity, extra = {}) => ({ id: `f${n}`, file: 'src/a.js', line: n, kind: 'bug', title: `Problem ${n} @team`, severity, status: 'confirmed', why: 'w', fix: 'f', found: 'abcdef1234', ...extra });
+  const result = {
+    status: 'done',
+    incremental: true,
+    since: 'abcdef1234',
+    findings: [finding(1, 'critical'), finding(2, 'major', { previous: true }), finding(3, 'major'), finding(4, 'minor'), finding(5, 'major', { status: 'fixed', previous: true }), finding(6, 'major', { status: 'rejected', reason: 'pre-existing' })],
+    severities: ['critical', 'major'],
+    maxFindings: 2,
+    files: { reviewed: 1, total: 3, unchanged: 1, ignored: 1 },
+    notes: ['billing'],
+    passes: [{ stage: 'find', model: 'm/x', steps: 3, cost: 0.01, tokens: { input: 1000, output: 100, reasoning: 0, cacheRead: 20000, cacheWrite: 0 } }],
+    message: null,
+    linkBase: 'https://github.com/o/r/blob/def',
+    marker: { v: 1, sha: 'def', files: {}, open: [] },
+  };
+  const md = renderSummary(result);
+  assert.match(md, /^<!-- reins:review \{.*\} -->\n### <img src=\"https:\/\/raw\.githubusercontent\.com\/fredarcito\/reins\/[^\"]+\/docs\/assets\/reins-mascot\.svg\" width=\"48\" height=\"36\" alt=\"\"> reins review · 3 to fix\n\n\*\*This push:\*\* 1 fixed · 1 still open · 2 new · 1 minor\n/);
+  assert.match(md, /> \[!CAUTION\]\n> \*\*Problem 1 @​team\*\*\n> \[`src\/a\.js:1`\]\(https:\/\/github\.com\/o\/r\/blob\/def\/src\/a\.js#L1\) · critical · found in abcdef1\n>\n> \*\*Why:\*\* w\n> \*\*Fix:\*\* f\n/);
+  assert.match(md, /> \[!WARNING\]\n> \*\*Problem 2/, 'major is orange');
+  const title = (findings, extra = {}) => renderSummary({ ...result, findings, ...extra }).split('\n')[1].replace(/^.*> reins review · /, '');
+  assert.equal(title([finding(4, 'minor'), finding(7, 'major', { kind: 'maintainability' })]), 'nothing blocking · 2 to consider');
+  assert.equal(title([finding(5, 'major', { status: 'fixed', previous: true })]), 'all clear');
+  assert.equal(title([], { status: 'incomplete', message: 'timeout' }), 'not completed');
+  const line = (findings, extra = {}) => renderSummary({ ...result, findings, ...extra }).split('\n')[3];
+  assert.equal(line([finding(4, 'minor')]), '**This push:** 0 fixed · 0 still open · 0 new · 1 minor', 'agrees with the title and the list');
+  assert.equal(line([finding(4, 'minor')], { incremental: false }), '**Nothing blocking** in 1 reviewed file · 1 minor');
+  assert.equal(line([], { incremental: false }), '**No findings** in 1 reviewed file.');
+  assert.match(md, /<details><summary>More findings \(1\)<\/summary>/);
+  assert.match(md, /<details><summary>Fixed by this push \(1\)<\/summary>/);
+  assert.match(md, /Checked and rejected \(1\)[\s\S]*Problem 6 @\u200bteam: pre-existing/);
+  assert.match(md, /Reviewed 1 of 3 files \(1 unchanged since the last review, 1 ignored\) · notes: billing<br>/);
+  assert.match(md, /<details><summary>Minor findings \(1\)<\/summary>\n\n- \*\*minor\*\* \[`src\/a\.js:4`\]/, 'severities not shown are listed collapsed');
+  assert.match(md, /\*\*Fix:\*\* f\n\n<details><summary>Prompt for your coding agent<\/summary>\n\n```text\nIn `src\/a\.js` around line 1: Problem 1 @\u200bteam\n\nWhy: w\n\nSuggested fix: f\n\nCheck it against the current code first\./);
+  assert.match(md, /<sub>Reviewed 1 of 3 files[^\n]*<br>m\/x find 3 steps · 21k in \(20k cached\) \/ 100 out · \$0\.01<\/sub>\n$/);
+});
+
+test('diff budget: code before tests, whole files while they fit, the rest listed', () => {
+  const chunks = new Map([['src/a.test.js', 'T'.repeat(30)], ['src/a.js', 'A'.repeat(60)], ['src/b.js', 'B'.repeat(60)]]);
+  const { diff, omitted } = budgetDiff(['src/a.test.js', 'src/a.js', 'src/b.js'], chunks, 100);
+  assert.equal(diff, 'A'.repeat(60) + 'T'.repeat(30));
+  assert.deepEqual(omitted, ['src/b.js']);
+});
+
+// A fake opencode: logs each call, answers find with one candidate and verify by confirming it.
+// FAKE_MODE=error emits a provider error for the main model; FAKE_MODE=nojson answers without JSON.
+const FAKE = `#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+if (args[0] === '--version') { console.log('1.1.31'); process.exit(0); }
+const input = fs.readFileSync(0, 'utf8');
+const model = args[args.indexOf('-m') + 1];
+fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ model, verify: input.includes('## Candidates'), input, env: { project: process.env.OPENCODE_DISABLE_PROJECT_CONFIG, xdg: process.env.XDG_CONFIG_HOME, gh: process.env.GH_TOKEN } }) + '\\n');
+const emit = (e) => console.log(JSON.stringify(e));
+emit({ type: 'step_start', part: {} });
+if (process.env.FAKE_MODE === 'error' && model === 'google/gemini-3.8-flash') { emit({ type: 'error', error: { name: 'APIError', data: { message: 'credits depleted' } } }); process.exit(1); }
+const openIds = [...input.matchAll(/"id": "([0-9a-f]{8})"/g)].map((m) => m[1]);
+const findings = process.env.FAKE_MODE === 'fixed' && input.includes('## Candidates')
+  ? openIds.map((id) => ({ id, status: 'fixed' }))
+  : input.includes('## Candidates')
+  ? [{ file: 'src/a.js', line: 2, kind: 'bug', title: 'y changed meaning', status: 'confirmed', severity: 'major', why: 'callers expect 2', fix: 'keep 2', anchor: 2, suggestion: 'const y = 2;' }]
+  : [{ file: 'src/a.js', line: 2, kind: 'bug', title: 'y changed meaning', trigger: 't', evidence: 'e' }];
+const text = process.env.FAKE_MODE === 'nojson' ? 'I found nothing worth saying.' : 'Review done.\\n\`\`\`json\\n' + JSON.stringify({ findings }) + '\\n\`\`\`';
+emit({ type: 'text', part: { text } });
+emit({ type: 'step_finish', part: { tokens: { input: 1000, output: 100, reasoning: 0, cache: { read: 0, write: 0 } }, ...(process.env.FAKE_NOCOST ? {} : { cost: 0.01 }) } });
+`;
+
+function reviewRepo() {
+  const dir = tempDir({ 'src/a.js': 'const x = 1;\nconst y = 2;\n', 'src/b.js': 'export const b = 1;\n', 'pnpm-lock.yaml': 'lock: 1\n' });
+  git(dir, 'init', '-q', '-b', 'main');
+  git(dir, 'config', 'user.email', 't@t');
+  git(dir, 'config', 'user.name', 't');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-qm', 'init');
+  git(dir, 'checkout', '-qb', 'feat');
+  writeFileSync(path.join(dir, 'src/a.js'), 'const x = 1;\nconst y = 3;\n');
+  writeFileSync(path.join(dir, 'pnpm-lock.yaml'), 'lock: 2\n');
+  git(dir, 'commit', '-qam', 'change');
+  const bin = tempDir({ opencode: FAKE });
+  chmodSync(path.join(bin, 'opencode'), 0o755);
+  const log = path.join(bin, 'calls.jsonl');
+  const env = { PATH: `${bin}:${process.env.PATH}`, FAKE_LOG: log };
+  const calls = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+  return { dir, env, calls };
+}
+
+test('review --executor opencode: not configured, bad config, flags only with opencode', async () => {
+  const { dir, env } = reviewRepo();
+  const missing = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main'], { env });
+  assert.equal(missing.code, 2);
+  assert.match(missing.stderr, /AI review is not configured: copy \.reins\/core\/review\/config\.example\.yml to \.reins\/review\/config\.yml/);
+  assert.match((await cli(dir, ['review', '--full'])).stderr, /--previous, --dismissed, --full and --json go with --executor opencode/);
+  const configDir = path.join(dir, '.reins/review');
+  mkdirSync(configDir, { recursive: true });
+  writeFileSync(path.join(configDir, 'config.yml'), 'models: {}\n');
+  const bad = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main'], { env });
+  assert.equal(bad.code, 2);
+  assert.match(bad.stderr, /config\.yml is not valid:\n {2}- models\.find: required/);
+});
+
+test('review --executor opencode: two passes, then incremental: nothing new costs no call, a change re-checks open findings', async () => {
+  const { dir, env, calls } = reviewRepo();
+  const reviewDir = path.join(dir, '.reins/review');
+  mkdirSync(reviewDir, { recursive: true });
+  writeFileSync(path.join(reviewDir, 'config.yml'), CONFIG);
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-qm', 'config');
+
+  const first = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main'], { env: { ...env, GH_TOKEN: 'secret' } });
+  assert.equal(first.code, 0, first.stderr);
+  assert.match(first.stdout, /^<!-- reins:review /);
+  assert.match(first.stdout, /reins review · 1 to fix\n\n\*\*1 finding\*\* in 2 reviewed files\n/);
+  assert.match(first.stdout, /> \[!WARNING\]\n> \*\*y changed meaning\*\*\n> `src\/a\.js:2` · major · found in [0-9a-f]{7}/, 'no link outside GitHub Actions');
+  assert.match(first.stdout, /Reviewed 2 of 3 files \(1 ignored\)/, 'the lockfile is ignored; the config counts as a file');
+  assert.match(first.stdout, /google\/gemini-3\.8-flash find 1 step \+ google\/gemini-3\.8-flash verify 1 step · 2000 in \/ 200 out · \$0\.02/);
+  const [find, verify] = calls();
+  assert.equal(calls().length, 2);
+  assert.deepEqual([find.verify, verify.verify], [false, true]);
+  assert.match(find.input, /```diff\n[\s\S]*\+const y = 3;/);
+  assert.match(find.input, /1\. Logic:[\s\S]*3\. Outside input and permissions:[\s\S]*6\. Concurrency and order:/, 'the find pass goes through the general questions');
+  assert.doesNotMatch(find.input, /pnpm-lock/);
+  assert.equal(find.env.project, '1', 'the repo opencode.json is never loaded');
+  assert.equal(find.env.gh, undefined, 'no GitHub token reaches the model');
+  assert.ok(find.env.xdg && !existsSync(find.env.xdg), 'isolated config home, removed after the run');
+
+  const previous = path.join(tempDir(), 'previous.md'); // outside the repo: an untracked file would be part of the diff
+  writeFileSync(previous, first.stdout);
+  git(dir, 'checkout', '-q', 'main');
+  writeFileSync(path.join(dir, 'src/b.js'), 'export const b = 2;\n');
+  git(dir, 'commit', '-qam', 'main moves');
+  git(dir, 'checkout', '-q', 'feat');
+  git(dir, 'merge', '-q', '--no-edit', 'main');
+  const merged = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main', '--previous', previous], { env });
+  assert.equal(merged.code, 0, merged.stderr);
+  assert.match(merged.stdout, /\*\*Nothing new to review\*\* since [0-9a-f]{7}\./);
+  assert.equal(calls().length, 2, 'a base merge reviews nothing and calls no model');
+  assert.equal(parseMarker(merged.stdout).open.length, 1, 'open findings carried over');
+
+  writeFileSync(path.join(dir, 'src/a.js'), 'const x = 1;\nconst y = 2;\nconst z = 0;\n');
+  git(dir, 'commit', '-qam', 'fix y, add z');
+  writeFileSync(previous, merged.stdout);
+  const next = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main', '--previous', previous], { env });
+  assert.equal(next.code, 0, next.stderr);
+  assert.equal(calls().length, 4);
+  const recheck = calls()[2];
+  assert.match(recheck.input, /only what changed since the last review/);
+  assert.match(recheck.input, /```diff\n[\s\S]*\+const z = 0;/);
+  assert.match(calls()[3].input, /still open after the last review[\s\S]*"id": "[0-9a-f]{8}"/);
+  assert.match(next.stdout, /\*\*This push:\*\* 0 fixed · 1 still open · 0 new/);
+});
+
+test('review --executor opencode: fallback model on a provider error; no JSON twice is not a clean review', async () => {
+  const { dir, env, calls } = reviewRepo();
+  const reviewDir = path.join(dir, '.reins/review');
+  mkdirSync(reviewDir, { recursive: true });
+  writeFileSync(path.join(reviewDir, 'config.yml'), 'models:\n  find: google/gemini-3.8-flash\n  fallback: groq/openai/gpt-oss-120b\nopencode: 1.1.31\n');
+
+  const fallback = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main'], { env: { ...env, FAKE_MODE: 'error' } });
+  assert.equal(fallback.code, 0, fallback.stderr);
+  assert.deepEqual(calls().map((c) => c.model), ['google/gemini-3.8-flash', 'groq/openai/gpt-oss-120b']);
+  assert.match(fallback.stdout, /groq\/openai\/gpt-oss-120b find 1 step/);
+  assert.match(fallback.stdout, /y changed meaning/);
+
+  const nojson = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main', '--json'], { env: { ...env, FAKE_MODE: 'nojson' } });
+  assert.equal(nojson.code, 2);
+  const report = JSON.parse(nojson.stdout);
+  assert.equal(report.status, 'incomplete');
+  assert.match(report.message, /The review did not complete \(google\/gemini-3\.8-flash\): the answer had no valid JSON block, twice\. This is not a clean review\./);
+  assert.match(report.summary, /\*\*Not completed\.\*\* The review did not complete/);
+  assert.deepEqual(report.marker.files, {}, 'the next run reviews everything again');
+});
+
+test('review --executor opencode: opencode missing gives the pinned install line', async () => {
+  const { dir } = reviewRepo();
+  const reviewDir = path.join(dir, '.reins/review');
+  mkdirSync(reviewDir, { recursive: true });
+  writeFileSync(path.join(reviewDir, 'config.yml'), CONFIG);
+  const r = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main'], { env: { PATH: '/usr/bin:/bin' } });
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /opencode is not installed\. Install the version pinned in \.reins\/review\/config\.yml: npm i -g opencode-ai@1\.1\.31/);
+});
+
+test('inline: hunks of the new version, anchors inside them, suggestions only when small and well placed', () => {
+  const chunk = 'diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1,3 +1,4 @@\n a\n-b\n+B\n+C\n c\n@@ -20,2 +21,0 @@\n-x\n-y\n@@ -40 +40 @@\n-z\n+Z\n';
+  assert.deepEqual(hunksOf(chunk), [{ start: 1, end: 4 }, { start: 40, end: 40 }], 'a hunk that only deletes has no line to comment');
+  const hunks = hunksOf(chunk);
+  assert.deepEqual(placeAnchor({ anchor: 3, anchor_start: 2, suggestion: 'B2\nC2' }, hunks), { line: 3, startLine: 2, suggestion: 'B2\nC2' });
+  assert.equal(placeAnchor({ anchor: 10 }, hunks), null, 'outside every hunk: summary only');
+  assert.deepEqual(placeAnchor({ line: 3, suggestion: 'x' }, hunks), { line: 3, startLine: null, suggestion: null }, 'no anchor: its line when in the diff, without a suggestion');
+  assert.equal(placeAnchor({ line: 10 }, hunks), null, 'no anchor and its line outside the diff: summary only');
+  assert.deepEqual(placeAnchor({ anchor: 40, anchor_start: 3, suggestion: 'x' }, hunks), { line: 40, startLine: null, suggestion: null }, 'a range across hunks drops the range and the suggestion');
+  assert.equal(placeAnchor({ anchor: 2, suggestion: Array(11).fill('l').join('\n') }, hunks).suggestion, null, 'more than 10 lines');
+});
+
+test('inline: new findings posted once with their id; posted ones that are gone get resolved', () => {
+  const hunks = new Map([['src/a.js', [{ start: 1, end: 10 }]]]);
+  const base = { file: 'src/a.js', kind: 'bug', title: 'T', why: 'w @dev', fix: 'f', status: 'confirmed' };
+  const findings = [
+    { ...base, id: 'new1', severity: 'major', anchor: 2, suggestion: 'fixed();' },
+    { ...base, id: 'old1', severity: 'major', anchor: 3, posted: true },
+    { ...base, id: 'minor1', severity: 'minor', anchor: 4 },
+    { ...base, id: 'noanchor', severity: 'critical', anchor: null },
+    { ...base, id: 'gone1', severity: 'major', status: 'fixed', posted: true },
+    { ...base, id: 'down1', severity: 'minor', anchor: 5, posted: true },
+  ];
+  const previousOpen = [{ id: 'old1', posted: true }, { id: 'gone1', posted: true }, { id: 'quiet', posted: false }, { id: 'down1', posted: true }];
+  const plan = inlinePlan(findings, { inline: ['critical', 'major'], severities: ['critical', 'major', 'minor'], hunks, previousOpen });
+  assert.deepEqual(plan.comments.map((c) => [c.id, c.path, c.line, c.side]), [['new1', 'src/a.js', 2, 'RIGHT']]);
+  assert.match(plan.comments[0].body, /^> \[!WARNING\]\n> \*\*T\*\*\n> major · reins review\n>\n> \*\*Why:\*\* w @​dev\n> \*\*Fix:\*\* f\n\n```suggestion\nfixed\(\);\n```\n\n<details><summary>Prompt for your coding agent<\/summary>\n\n```text\nIn `src\/a\.js`: T\n[\s\S]*\n```\n\n<\/details>\n\n<!-- reins:finding new1 -->$/, 'suggestion first, then the agent prompt');
+  assert.equal(findings[0].posted, true);
+  assert.deepEqual(plan.resolve, ['gone1', 'down1'], 'fixed, and downgraded below the inline severities');
+});
+
+test('findings list for the coding agent', () => {
+  const state = { v: 1, sha: 'abcdef123', files: {}, open: [
+    { id: 'm1', file: 'src/b.js', line: 4, kind: 'maintainability', title: 'Use the constant', severity: 'minor', status: 'confirmed' },
+    { id: 'c1', file: 'src/a.js', line: 2, kind: 'bug', title: 'Total ignores credits', severity: 'critical', status: 'plausible', why: 'w', fix: 'f', reason: 'check the API', anchor: 2, suggestion: 'total -= credits;', posted: true },
+  ] };
+  const list = renderFindingsList(state);
+  assert.match(list, /^Open findings of the reins review of abcdef1 \(2\):\n\n1\. \*\*critical\*\* `src\/a\.js:2`\. Total ignores credits \(id c1, plausible, has a thread on its line\)\n {3}Why: w\n {3}Fix: f\n {3}To check: check the API\n {3}Suggested replacement for lines 2-2:\n {3}```\n {3}total -= credits;\n {3}```\n2\. \*\*minor\*\*/);
+  assert.equal(renderFindingsList({ ...state, open: [] }), 'No open findings in the reins review of abcdef1.');
+});
+
+test('review --executor opencode --json: inline comments, then their threads resolved when fixed; --findings', async () => {
+  const { dir, env } = reviewRepo();
+  mkdirSync(path.join(dir, '.reins/review'), { recursive: true });
+  writeFileSync(path.join(dir, '.reins/review/config.yml'), CONFIG);
+  const first = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main', '--json'], { env });
+  assert.equal(first.code, 0, first.stderr);
+  const report = JSON.parse(first.stdout);
+  assert.equal(report.inline.comments.length, 1);
+  assert.deepEqual([report.inline.comments[0].path, report.inline.comments[0].line], ['src/a.js', 2]);
+  assert.match(report.inline.comments[0].body, /```suggestion\nconst y = 2;\n```/);
+  assert.equal(report.marker.open[0].posted, true);
+
+  const previous = path.join(tempDir(), 'previous.md');
+  writeFileSync(previous, report.summary);
+  const list = await cli(dir, ['review', '--findings', previous]);
+  assert.equal(list.code, 0, list.stderr);
+  assert.match(list.stdout, /1\. \*\*major\*\* `src\/a\.js:2`\. y changed meaning \(id [0-9a-f]{8}, has a thread on its line\)/);
+  assert.match((await cli(dir, ['review', '--findings', path.join(dir, 'src/a.js')])).stderr, /no reins review marker in that file/);
+
+  writeFileSync(path.join(dir, 'src/a.js'), 'const x = 1;\nconst y = 4;\n');
+  const second = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main', '--json', '--previous', previous], { env: { ...env, FAKE_MODE: 'fixed' } });
+  assert.equal(second.code, 0, second.stderr);
+  const next = JSON.parse(second.stdout);
+  assert.deepEqual(next.inline, { comments: [], resolve: [report.marker.open[0].id] });
+  const full = JSON.parse((await cli(dir, ['review', '--executor', 'opencode', '--base', 'main', '--json', '--full', '--previous', previous], { env })).stdout);
+  assert.equal(full.incremental, false);
+  assert.deepEqual(full.inline.comments, [], '--full keeps the previous threads: nothing posted twice');
+  assert.match(next.summary, /\*\*This push:\*\* 1 fixed · 0 still open · 0 new/);
+});
+
+test('install --review: config for the provider and the step added to an existing workflow, nothing else changed', async () => {
+  const { parse } = await import('yaml');
+  const own = [
+    '# our own workflow',
+    'name: ci',
+    'on: [pull_request]',
+    'jobs:',
+    '  lint:',
+    '    runs-on: ubuntu-latest',
+    '    steps:',
+    '    - run: npm run lint',
+    '  reins:',
+    '    runs-on: ubuntu-latest',
+    '    steps:',
+    '    - uses: actions/checkout@v4',
+    '    - run: npx reins check   # the gate',
+    '',
+    '# trailing comment',
+    '',
+  ].join('\n');
+  const dir = tempDir({ '.github/workflows/reins.yml': own });
+  git(dir, 'init', '-q', '-b', 'main');
+  const r = await cli(dir, ['install', '--review', '--provider', 'google']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /wrote \.reins\/review\/config\.yml \(find: google\/gemini-3\.8-flash, verify: google\/gemini-3\.8-flash\)/);
+  assert.match(r.stdout, /added the "AI review" step/);
+  assert.match(r.stdout, /needs `pull-requests: write`/, 'no permissions: the default token may be read-only');
+  assert.match(r.stdout, /needs `with: \{ fetch-depth: 0 \}`/);
+  assert.match(r.stdout, /New repository secret named GOOGLE_GENERATIVE_AI_API_KEY/);
+
+  const config = readFileSync(path.join(dir, '.reins/review/config.yml'), 'utf8');
+  assert.deepEqual(parseReviewConfig(config).config.models, { find: 'google/gemini-3.8-flash', verify: 'google/gemini-3.8-flash', fallback: null });
+  assert.match(config, /^# AI review of pull requests \(reins review --executor opencode\): on in this repo while this file exists\.\n/, 'not "copy this file"');
+  const text = readFileSync(path.join(dir, '.github/workflows/reins.yml'), 'utf8');
+  const outputs = '    outputs:\n      resolve: ${{ steps.ai-review.outputs.resolve }} # review threads of fixed findings, for reins-resolve below\n';
+  const before = own.slice(0, own.indexOf('\n\n# trailing'));
+  const withOutputs = before.replace('    runs-on: ubuntu-latest\n    steps:\n    - uses:', `    runs-on: ubuntu-latest\n${outputs}    steps:\n    - uses:`);
+  assert.ok(text.startsWith(withOutputs), 'only the job outputs are added before the new step');
+  assert.match(text, /\n# trailing comment\n$/);
+  const wf = parse(text);
+  assert.equal(wf.jobs.lint.steps.length, 1);
+  const step = wf.jobs.reins.steps.at(-1);
+  assert.equal(step.name, 'AI review');
+  assert.equal(step.env.GOOGLE_GENERATIVE_AI_API_KEY, '${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}');
+  assert.equal(step.env.ANTHROPIC_API_KEY, undefined);
+  assert.match(step.run, /npx reins review "\$@"/);
+  assert.deepEqual(Object.keys(wf.jobs), ['lint', 'reins', 'reins-resolve'], 'the job that resolves threads comes last');
+  assert.equal(wf.jobs['reins-resolve'].needs, 'reins');
+  assert.equal(wf.jobs.reins.outputs.resolve, '${{ steps.ai-review.outputs.resolve }}');
+
+  const again = await cli(dir, ['install', '--review']);
+  assert.match(again.stdout, /config\.yml already exists \(kept\)/);
+  assert.match(again.stdout, /already has the "AI review" step \(kept\)/);
+  assert.doesNotMatch(again.stdout, /predates the reins-resolve job/);
+  writeFileSync(path.join(dir, '.github/workflows/reins.yml'), text.slice(0, text.indexOf('\n\n  # AI review threads')) + '\n');
+  assert.match((await cli(dir, ['install', '--review'])).stdout, /step predates the reins-resolve job that resolves the threads of fixed findings; delete the step/, 'an older step is told to update');
+  writeFileSync(path.join(dir, '.github/workflows/reins.yml'), text);
+  const groq = await cli(dir, ['install', '--review', '--provider', 'groq']);
+  assert.match(groq.stdout, /uses google\/gemini-3\.8-flash \(google\), not groq: the workflow step and the secret follow the config/, 'the kept config decides the provider');
+  assert.match(groq.stdout, /secret named GOOGLE_GENERATIVE_AI_API_KEY/);
+  assert.equal(readFileSync(path.join(dir, '.github/workflows/reins.yml'), 'utf8'), text);
+  writeFileSync(path.join(dir, '.github/workflows/reins.yml'), own); // the step removed, the google config kept
+  assert.equal((await cli(dir, ['install', '--review'])).code, 0);
+  const readded = parse(readFileSync(path.join(dir, '.github/workflows/reins.yml'), 'utf8')).jobs.reins.steps.at(-1);
+  assert.equal(readded.env.GOOGLE_GENERATIVE_AI_API_KEY, '${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}', 'the key of the kept config, not the default provider');
+  assert.equal(readded.env.ANTHROPIC_API_KEY, undefined);
+  writeFileSync(path.join(dir, '.github/workflows/reins.yml'), text);
+  assert.match((await cli(dir, ['install', '--review', '--provider', 'mistral'])).stderr, /Unknown provider "mistral"\. Available: anthropic, google, groq/);
+  assert.match((await cli(dir, ['install', '--provider', 'google'])).stderr, /--provider goes with --review/);
+  assert.match((await cli(tempDir(), ['install', '--review'])).stderr, /No \.github\/workflows\/reins\.yml: run `reins install` first/);
+});
+
+test('review --executor opencode: a non-ASCII file name, and a PR that only deletes a file still gets a pass', async () => {
+  const { dir, env, calls } = reviewRepo();
+  git(dir, 'checkout', '-q', 'main');
+  mkdirSync(path.join(dir, '.reins/review'), { recursive: true });
+  writeFileSync(path.join(dir, '.reins/review/config.yml'), CONFIG);
+  writeFileSync(path.join(dir, 'src/café.js'), 'export const c = 1;\n');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-qm', 'config and café');
+  git(dir, 'config', 'core.quotepath', 'true');
+
+  git(dir, 'checkout', '-qb', 'accent');
+  writeFileSync(path.join(dir, 'src/café.js'), 'export const c = 2;\n');
+  git(dir, 'commit', '-qam', 'change café');
+  const accent = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main'], { env });
+  assert.equal(accent.code, 0, accent.stderr);
+  assert.match(calls()[0].input, /Files to review \(1\):\n- src\/café\.js\n/);
+  assert.ok(parseMarker(accent.stdout).files['src/café.js'], 'hashed under its real name');
+
+  git(dir, 'checkout', '-q', 'main');
+  git(dir, 'checkout', '-qb', 'removal');
+  git(dir, 'rm', '-q', 'src/b.js');
+  git(dir, 'commit', '-qm', 'remove b');
+  const before = calls().length;
+  const removal = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main'], { env });
+  assert.equal(removal.code, 0, removal.stderr);
+  assert.ok(calls().length > before, 'a deletion is reviewed, not reported as no findings without a pass');
+  assert.match(calls()[before].input, /Deleted files \(names only; search the repository for what still imports[^\n]*\n- src\/b\.js/);
+});
+
+test('review --executor opencode: a provider that reports no cost is said, not taken as under max-cost-per-run', async () => {
+  const { dir, env, calls } = reviewRepo();
+  mkdirSync(path.join(dir, '.reins/review'), { recursive: true });
+  writeFileSync(path.join(dir, '.reins/review/config.yml'), `${CONFIG}max-cost-per-run: 0.5\n`);
+  const r = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main'], { env: { ...env, FAKE_NOCOST: '1' } });
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(calls().length, 2, 'the verify pass still runs');
+  assert.match(r.stdout, /> \[!NOTE\]\n> max-cost-per-run was not applied: google\/gemini-3\.8-flash reported no cost\./);
+});
+
+test('review --executor opencode: a finding a person closed leaves the open list for good, even when found again', async () => {
+  const { dir, env } = reviewRepo();
+  mkdirSync(path.join(dir, '.reins/review'), { recursive: true });
+  writeFileSync(path.join(dir, '.reins/review/config.yml'), CONFIG);
+  const first = JSON.parse((await cli(dir, ['review', '--executor', 'opencode', '--base', 'main', '--json'], { env })).stdout);
+  const id = first.marker.open[0].id;
+  const scratch = tempDir();
+  writeFileSync(path.join(scratch, 'previous.md'), first.summary);
+  writeFileSync(path.join(scratch, 'dismissed.json'), JSON.stringify([{ id, reason: 'False positive: callers want 3' }, { id: 'unknown1', reason: 'not ours' }]));
+  const args = ['review', '--executor', 'opencode', '--base', 'main', '--json', '--previous', path.join(scratch, 'previous.md'), '--dismissed', path.join(scratch, 'dismissed.json')];
+
+  const quiet = JSON.parse((await cli(dir, args, { env })).stdout);
+  assert.equal(quiet.status, 'nothing');
+  assert.deepEqual(quiet.marker.open, []);
+  assert.deepEqual(quiet.marker.dismissed.map((d) => [d.id, d.reason]), [[id, 'False positive: callers want 3']]);
+  assert.match(quiet.summary, /<details><summary>Closed by a person \(1\)<\/summary>[\s\S]*y changed meaning: False positive: callers want 3/);
+  assert.deepEqual(quiet.inline.resolve, [], 'already resolved by the person');
+
+  writeFileSync(path.join(scratch, 'previous.md'), quiet.summary);
+  writeFileSync(path.join(dir, 'src/a.js'), 'const x = 1;\nconst y = 3;\nconst w = 5;\n');
+  const again = JSON.parse((await cli(dir, args.slice(0, -2), { env })).stdout);
+  assert.equal(again.findings.length, 0, 'found again by the model, still closed');
+  assert.deepEqual(again.inline.comments, []);
+  assert.equal(again.marker.dismissed.length, 1, 'kept in the marker without --dismissed');
+  assert.match((await cli(dir, ['review', '--dismissed', 'x.json'])).stderr, /go with --executor opencode/);
+});

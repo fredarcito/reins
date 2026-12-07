@@ -1,6 +1,7 @@
 # Review checklist
 
-Used by the `reins-reviewer` agent and by `reins review`. Short on purpose.
+Used by the `reins-reviewer` agent and by `reins review`. Short and general on purpose. A team adds its own items in
+`.reins/review/checklist.md` (performance, accessibility, translations, its own rules): they are added to these, not instead.
 
 - [ ] `reins check` passes: no new violations, baseline didn't grow (or the PR says why).
 - [ ] Imports respect layers and domains; other domains are used through their public API.
@@ -10,3 +11,7 @@ Used by the `reins-reviewer` agent and by `reins review`. Short on purpose.
 - [ ] Tests cover the new behavior, or the delivery says what wasn't tested.
 - [ ] Module notes updated if a durable decision or trap was found.
 - [ ] No commits, no `--no-verify`, no secrets in the diff.
+- [ ] Outside input and permissions: what a user, a request, a URL, an API answer or a file brings is checked before it decides anything; nothing new (endpoint, role, token, tool) can do more than it says.
+- [ ] Unusual values: empty, null, very long, duplicated, a number as text, another time zone or language (an empty list from the API, a 200-character name, a date shown a day off).
+- [ ] Failure halfway: a step that fails, times out or runs twice leaves no half-done state (data half saved, a double submit, a retry that charges twice).
+- [ ] Concurrency and order: two at once, or answers out of order (two requests on one record, a stale response over a newer one).
