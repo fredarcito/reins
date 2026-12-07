@@ -23,6 +23,8 @@ concurrency:
 jobs:
   reins:
     runs-on: ubuntu-latest
+    outputs:
+      resolve: ${{ steps.ai-review.outputs.resolve }} # review threads of fixed findings, for reins-resolve below
     steps:
       - uses: actions/checkout@v4
         with:
@@ -61,6 +63,7 @@ jobs:
       # It edits one summary comment, posts critical and major findings on their line (one review, never approve) and
       # resolves the threads of findings fixed since the last push.
       - name: AI review
+        id: ai-review
         if: "!cancelled() && github.event_name == 'pull_request' && !github.event.pull_request.draft && hashFiles('.reins/review/config.yml') != '' && !contains(github.event.pull_request.labels.*.name, 'reins:skip-review')"
         continue-on-error: true # never fails the job: check is the gate
         timeout-minutes: 20
@@ -123,13 +126,33 @@ jobs:
             fi
           fi
           if [ "$(jq '.inline.resolve | length' "$RUNNER_TEMP/review.json")" -gt 0 ] && [ -f "$RUNNER_TEMP/review-threads.json" ]; then
-            jq -r --slurpfile review "$RUNNER_TEMP/review.json" '
+            # resolving a thread needs contents: write, which this job (it runs the PR's code) does not get: reins-resolve does it
+            threads=$(jq -r --slurpfile review "$RUNNER_TEMP/review.json" '
               ($review[0].inline.resolve | map("<!-- reins:finding \(.) -->")) as $tags
               | .data.repository.pullRequest.reviewThreads.nodes[]
               | select(.isResolved | not)
               | select(.comments.nodes[0].body as $body | any($tags[]; . as $tag | $body | contains($tag)))
-              | .id' "$RUNNER_TEMP/review-threads.json" | while read -r thread; do
-              gh api graphql -F thread="$thread" -f query='mutation($thread: ID!) { resolveReviewThread(input: {threadId: $thread}) { thread { id } } }' > /dev/null || true
-            done
+              | .id' "$RUNNER_TEMP/review-threads.json" | tr '\n' ' ')
+            echo "resolve=$threads" >> "$GITHUB_OUTPUT"
           fi
           exit $status
+
+  # AI review threads (optional): resolves the threads of findings the last push fixed. GitHub only lets a token with
+  # contents: write resolve a conversation, so it runs apart: no checkout and none of the PR's code, only API calls.
+  reins-resolve:
+    needs: reins
+    if: "!cancelled() && needs.reins.outputs.resolve != ''"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Resolve threads of fixed findings
+        env:
+          GH_TOKEN: ${{ github.token }}
+          THREADS: ${{ needs.reins.outputs.resolve }}
+        run: |
+          for thread in $THREADS; do
+            gh api graphql -F thread="$thread" -f query='mutation($thread: ID!) { resolveReviewThread(input: {threadId: $thread}) { thread { id } } }' > /dev/null \
+              || echo "::warning::reins: one review thread not resolved"
+          done

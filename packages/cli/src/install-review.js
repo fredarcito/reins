@@ -13,6 +13,9 @@ export const WORKFLOW_FILE = '.github/workflows/reins.yml';
 export const REVIEW_STEP_NAME = 'AI review';
 const TEMPLATE_KEY = 'ANTHROPIC_API_KEY';
 const STEP_START = '      # AI review (optional)';
+const JOB_START = '  # AI review threads (optional)';
+export const RESOLVE_JOB = 'reins-resolve';
+const OUTPUT_LINE = 'resolve: ${{ steps.ai-review.outputs.resolve }} # review threads of fixed findings, for reins-resolve below';
 
 /**
  * Providers the review was tried with in phase 0: the model of each pass and the variable opencode reads.
@@ -25,19 +28,32 @@ export const PROVIDERS = {
   groq: { find: 'groq/openai/gpt-oss-120b', verify: 'groq/openai/gpt-oss-120b', key: 'GROQ_API_KEY' },
 };
 
-/** The AI review step of the workflow template, with the provider's key, re-indented so its `-` sits at `dashColumn`. */
-export function reviewStepText(provider, dashColumn = 6) {
-  const template = readTemplate(WORKFLOW_FILE);
-  const at = template.indexOf(STEP_START);
-  if (at === -1) throw new Error('the workflow template has no AI review step');
-  const { key } = PROVIDERS[provider];
-  const step = template.slice(at).replaceAll(`${TEMPLATE_KEY}: \${{ secrets.${TEMPLATE_KEY} }}`, `${key}: \${{ secrets.${key} }}`);
-  const shift = dashColumn - 6;
-  return step
-    .replace(/\n+$/, '')
+/** Moves every non-empty line `shift` columns (left when negative, never past its own indentation). */
+const reindent = (text, shift) =>
+  text
     .split('\n')
     .map((line) => (!line ? line : shift >= 0 ? ' '.repeat(shift) + line : line.slice(Math.min(-shift, line.length - line.trimStart().length))))
     .join('\n');
+
+function templateParts() {
+  const template = readTemplate(WORKFLOW_FILE);
+  const step = template.indexOf(STEP_START);
+  const job = template.indexOf(JOB_START);
+  if (step === -1 || job === -1 || job < step) throw new Error('the workflow template has no AI review step and job');
+  return { step: template.slice(step, job).replace(/\n+$/, ''), job: template.slice(job).replace(/\n+$/, '') };
+}
+
+/** The AI review step of the workflow template, with the provider's key, re-indented so its `-` sits at `dashColumn`. */
+export function reviewStepText(provider, dashColumn = 6) {
+  const { key } = PROVIDERS[provider];
+  const step = templateParts().step.replaceAll(`${TEMPLATE_KEY}: \${{ secrets.${TEMPLATE_KEY} }}`, `${key}: \${{ secrets.${key} }}`);
+  return reindent(step, dashColumn - 6);
+}
+
+/** The job that resolves the review's threads, for a review step in job `jobKey`, its key at `keyColumn`. */
+export function resolveJobText(jobKey, keyColumn = 2) {
+  const job = templateParts().job.replaceAll('needs: reins', `needs: ${jobKey}`).replaceAll('needs.reins.', `needs.${jobKey}.`);
+  return reindent(job, keyColumn - 2);
 }
 
 /**
@@ -61,17 +77,50 @@ export function addReviewStep(text, provider) {
     const { key } = PROVIDERS[provider];
     const env = existing.get('env')?.toJSON?.() ?? {};
     if (!(key in env)) notes.push(`${WORKFLOW_FILE}: the "${REVIEW_STEP_NAME}" step does not map ${key}; for ${provider}, change its provider key line to \`${key}: \${{ secrets.${key} }}\`.`);
+    if (!jobs.items.some((j) => String(j.key) === RESOLVE_JOB)) {
+      notes.push(`${WORKFLOW_FILE}: the "${REVIEW_STEP_NAME}" step predates the ${RESOLVE_JOB} job that resolves the threads of fixed findings; delete the step (from its "# AI review (optional)" comment) and run this again.`);
+    }
     return { text: null, notes };
   }
 
+  const lineStartOf = (offset) => text.lastIndexOf('\n', offset - 1) + 1;
+  const lineEndAfter = (offset) => {
+    const newline = text.indexOf('\n', offset - 1);
+    return newline === -1 ? text.length : newline;
+  };
+  // the step, after the job's last step
   const first = steps.items[0];
-  const lineStart = text.lastIndexOf('\n', first.range[0] - 1) + 1;
-  const dashColumn = text.slice(lineStart, first.range[0]).indexOf('-');
-  const last = steps.items.at(-1);
-  const newline = text.indexOf('\n', last.range[1] - 1);
-  const insertAt = newline === -1 ? text.length : newline;
+  const dashColumn = text.slice(lineStartOf(first.range[0]), first.range[0]).indexOf('-');
+  const stepAt = lineEndAfter(steps.items.at(-1).range[1]);
   const step = reviewStepText(provider, dashColumn === -1 ? 6 : dashColumn);
-  const updated = `${text.slice(0, insertAt)}\n${step}${newline === -1 ? '\n' : ''}${text.slice(insertAt)}`;
+  // the job's `outputs`, which hand the threads to resolve to the next job: a new key before `steps`, or one more line
+  const keyColumn = (pair) => text.slice(lineStartOf(pair.key.range[0]), pair.key.range[0]).length;
+  const stepsPair = job.value.items.find((pair) => String(pair.key) === 'steps');
+  const outputsPair = job.value.items.find((pair) => String(pair.key) === 'outputs');
+  const fieldColumn = keyColumn(stepsPair);
+  const outputsAt = outputsPair ? lineEndAfter(outputsPair.key.range[1]) : lineStartOf(stepsPair.key.range[0]);
+  const outputs = outputsPair
+    ? `\n${' '.repeat(fieldColumn + 2)}${OUTPUT_LINE}`
+    : `${' '.repeat(fieldColumn)}outputs:\n${' '.repeat(fieldColumn + 2)}${OUTPUT_LINE}\n`;
+  // the job that resolves the threads, after the last job
+  const jobAt = lineEndAfter(jobs.items.at(-1).value.range[1]);
+  const resolveJob = resolveJobText(String(job.key), keyColumn(job));
+  // three insertions, applied from the start of the file; at the same offset, in this order
+  const inserts = [
+    { at: outputsAt, text: outputs },
+    { at: stepAt, text: `\n${step}` },
+    { at: jobAt, text: `\n\n${resolveJob}` },
+  ]
+    .map((insert, order) => ({ ...insert, order }))
+    .sort((a, b) => a.at - b.at || a.order - b.order);
+  let updated = '';
+  let from = 0;
+  for (const insert of inserts) {
+    updated += text.slice(from, insert.at) + insert.text;
+    from = insert.at;
+  }
+  updated += text.slice(from);
+  if (!updated.endsWith('\n')) updated += '\n';
 
   const permissions = doc.get('permissions')?.toJSON?.() ?? doc.get('permissions');
   // without a permissions key the token gets the repo's default, read-only in many organizations
@@ -140,7 +189,7 @@ export function installReview(root, { provider: requested, dryRun = false } = {}
   if (added.text === null) actions.push(`CI workflow: ${WORKFLOW_FILE} already has the "${REVIEW_STEP_NAME}" step (kept)`);
   else {
     write(WORKFLOW_FILE, added.text);
-    actions.push(`CI workflow: ${dryRun ? 'would add' : 'added'} the "${REVIEW_STEP_NAME}" step to ${WORKFLOW_FILE} (nothing else changed)`);
+    actions.push(`CI workflow: ${dryRun ? 'would add' : 'added'} the "${REVIEW_STEP_NAME}" step, its job's \`outputs\` and the ${RESOLVE_JOB} job to ${WORKFLOW_FILE} (nothing else changed)`);
   }
   notes.push(...added.notes);
   notes.push(`In GitHub: Settings → Secrets and variables → Actions → New repository secret named ${PROVIDERS[provider].key}, with the provider's API key. Without it the step skips; the key never goes in the repo.`);

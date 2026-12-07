@@ -419,7 +419,10 @@ test('install --review: config for the provider and the step added to an existin
   assert.deepEqual(parseReviewConfig(config).config.models, { find: 'google/gemini-3.8-flash', verify: 'google/gemini-3.8-flash', fallback: null });
   assert.match(config, /^# AI review of pull requests \(reins review --executor opencode\): on in this repo while this file exists\.\n/, 'not "copy this file"');
   const text = readFileSync(path.join(dir, '.github/workflows/reins.yml'), 'utf8');
-  assert.ok(text.startsWith(own.slice(0, own.indexOf('\n\n# trailing'))), 'the file before the new step is unchanged');
+  const outputs = '    outputs:\n      resolve: ${{ steps.ai-review.outputs.resolve }} # review threads of fixed findings, for reins-resolve below\n';
+  const before = own.slice(0, own.indexOf('\n\n# trailing'));
+  const withOutputs = before.replace('    runs-on: ubuntu-latest\n    steps:\n    - uses:', `    runs-on: ubuntu-latest\n${outputs}    steps:\n    - uses:`);
+  assert.ok(text.startsWith(withOutputs), 'only the job outputs are added before the new step');
   assert.match(text, /\n# trailing comment\n$/);
   const wf = parse(text);
   assert.equal(wf.jobs.lint.steps.length, 1);
@@ -428,10 +431,17 @@ test('install --review: config for the provider and the step added to an existin
   assert.equal(step.env.GOOGLE_GENERATIVE_AI_API_KEY, '${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}');
   assert.equal(step.env.ANTHROPIC_API_KEY, undefined);
   assert.match(step.run, /npx reins review "\$@"/);
+  assert.deepEqual(Object.keys(wf.jobs), ['lint', 'reins', 'reins-resolve'], 'the job that resolves threads comes last');
+  assert.equal(wf.jobs['reins-resolve'].needs, 'reins');
+  assert.equal(wf.jobs.reins.outputs.resolve, '${{ steps.ai-review.outputs.resolve }}');
 
   const again = await cli(dir, ['install', '--review']);
   assert.match(again.stdout, /config\.yml already exists \(kept\)/);
   assert.match(again.stdout, /already has the "AI review" step \(kept\)/);
+  assert.doesNotMatch(again.stdout, /predates the reins-resolve job/);
+  writeFileSync(path.join(dir, '.github/workflows/reins.yml'), text.slice(0, text.indexOf('\n\n  # AI review threads')) + '\n');
+  assert.match((await cli(dir, ['install', '--review'])).stdout, /step predates the reins-resolve job that resolves the threads of fixed findings; delete the step/, 'an older step is told to update');
+  writeFileSync(path.join(dir, '.github/workflows/reins.yml'), text);
   const groq = await cli(dir, ['install', '--review', '--provider', 'groq']);
   assert.match(groq.stdout, /uses google\/gemini-3\.8-flash \(google\), not groq: the workflow step and the secret follow the config/, 'the kept config decides the provider');
   assert.match(groq.stdout, /secret named GOOGLE_GENERATIVE_AI_API_KEY/);

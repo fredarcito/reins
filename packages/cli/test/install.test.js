@@ -56,7 +56,17 @@ test('husky repo: sources, .gitignore, script, hook, CI workflow and sync, in on
   assert.match(aiReview.if, /reins:skip-review/);
   assert.match(aiReview.run, /npx reins review "\$@"/);
   assert.match(aiReview.run, /git checkout -q "\$HEAD_SHA"/, 'inline comments use the PR head lines');
-  assert.match(aiReview.run, /resolveReviewThread/);
+  assert.doesNotMatch(aiReview.run, /resolveReviewThread/, 'this job runs the PR code: it never gets the token that resolves');
+  assert.match(aiReview.run, /echo "resolve=\$threads" >> "\$GITHUB_OUTPUT"/);
+  assert.equal(aiReview.id, 'ai-review');
+  assert.equal(wf.jobs.reins.outputs.resolve, '${{ steps.ai-review.outputs.resolve }}');
+  const resolver = wf.jobs['reins-resolve'];
+  assert.equal(resolver.needs, 'reins');
+  assert.deepEqual(resolver.permissions, { contents: 'write', 'pull-requests': 'write' }, 'resolving a conversation needs contents: write');
+  assert.ok(resolver.steps.every((s) => !s.uses), 'no checkout, no PR code: only API calls');
+  assert.match(resolver.steps[0].run, /resolveReviewThread/);
+  assert.equal(resolver.steps[0].env.THREADS, '${{ needs.reins.outputs.resolve }}');
+  assert.doesNotMatch(resolver.steps[0].run, /\$\{\{/);
   assert.match(aiReview.run, /resolvedBy \{ login \}/, 'reads who resolved each thread');
   assert.match(aiReview.run, /test\("\^github-actions"\) \| not/, 'threads the workflow resolved are not dismissals');
   assert.equal(aiReview.env.HEAD_SHA, '${{ github.event.pull_request.head.sha }}');
