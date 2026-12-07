@@ -16,6 +16,7 @@ import { ARCHITECTURE_FILE, CliError } from '../context.js';
 import { readText } from '../project.js';
 import { templatesDir, readTemplate } from '../templates.js';
 import { pkg as cliPkg } from '../scope.js';
+import { installReview, PROVIDERS } from '../install-review.js';
 import { migrateLegacyRules, NOTES_BLOCK_RE, NOTES_BLOCK_SECTION, RULES_BLOCK_RE, RULES_BLOCK_SECTION, sync as runSync } from '../sync/index.js';
 
 export const options = {
@@ -25,9 +26,12 @@ export const options = {
   'skip-ci': { type: 'boolean' },
   claude: { type: 'boolean' },
   'skip-claude': { type: 'boolean' },
+  review: { type: 'boolean' },
+  provider: { type: 'string' },
 };
 
 export const help = `Usage: reins install [--dry-run] [--force] [--skip-hook] [--skip-ci] [--claude | --skip-claude]
+       reins install --review [--provider anthropic|google|groq] [--dry-run]
 
 Wires reins into this repo without overwriting user-owned files:
   - .reins/ starter sources (pre-commit script, doctor.yml)
@@ -37,7 +41,12 @@ Wires reins into this repo without overwriting user-owned files:
   - .github/workflows/reins.yml running only \`reins check\` (--force overwrites it)
   - the reins rules and module notes blocks at the end of an existing AGENTS.md that has none
   - reins sync (.reins/core/, AGENTS.md; Claude Code files by default, disabled with --skip-claude and re-enabled with --claude)
-It never installs packages. Run \`reins init\` afterwards if there is no architecture.yml yet.`;
+It never installs packages. Run \`reins init\` afterwards if there is no architecture.yml yet.
+
+--review turns on the AI review of pull requests in a repo that already has the reins workflow: writes
+.reins/review/config.yml with the provider's model (default anthropic; available: ${Object.keys(PROVIDERS).join(', ')}) and adds the
+"AI review" step to .github/workflows/reins.yml without touching the rest of the file. Then add the provider's key as a
+repo secret in GitHub (the output names it).`;
 
 export const HOOK_LINE = 'sh .reins/hooks/pre-commit.sh';
 export const GITIGNORE_LINES = ['.reins/backlog/', '.reins/progress/', '.reins/tmp/', '.reins/init-report.md']; // tmp: the PR map's base worktree
@@ -247,7 +256,8 @@ export function installInto(root, opts = {}) {
 export async function install(ctx) {
   const { root, values, out } = ctx;
   if (values.claude && values['skip-claude']) throw new CliError('Use either --claude or --skip-claude, not both.');
-  const r = installInto(root, { dryRun: values['dry-run'], force: values.force, skipHook: values['skip-hook'], skipCi: values['skip-ci'], claude: values.claude, skipClaude: values['skip-claude'] });
+  if (values.provider && !values.review) throw new CliError('--provider goes with --review.');
+  const r = values.review ? installReview(root, { provider: values.provider, dryRun: values['dry-run'] }) : installInto(root, { dryRun: values['dry-run'], force: values.force, skipHook: values['skip-hook'], skipCi: values['skip-ci'], claude: values.claude, skipClaude: values['skip-claude'] });
   out(values['dry-run'] ? 'reins install (dry run, nothing written):' : 'reins install:');
   for (const a of r.actions) out(`  - ${a}`);
   if (r.notes.length) {

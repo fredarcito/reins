@@ -1,0 +1,92 @@
+// Inline comments of the AI review: which findings get a comment on their line, where, and which threads to resolve.
+// The CLI knows nothing of GitHub: it returns the comments and ids; the workflow posts and resolves them.
+import { neutralize } from './render.js';
+
+export const FINDING_TAG = (id) => `<!-- reins:finding ${id} -->`;
+const MAX_SUGGESTION_LINES = 10;
+
+/**
+ * The hunks of a file's diff as ranges of lines of the new version (context and added lines): the lines GitHub
+ * accepts a review comment on (side RIGHT).
+ * @param {string} chunk one file's diff
+ * @returns {{ start: number, end: number }[]}
+ */
+export function hunksOf(chunk) {
+  const hunks = [];
+  let line = 0;
+  let current = null;
+  for (const text of chunk.split('\n')) {
+    const header = text.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/);
+    if (header) {
+      line = Number(header[1]);
+      current = Number(header[2] ?? 1) > 0 ? { start: line, end: line - 1 } : null;
+      if (current) hunks.push(current);
+      continue;
+    }
+    if (!current) continue;
+    if (text.startsWith('+') || text.startsWith(' ')) {
+      current.end = line;
+      line++;
+    }
+  }
+  return hunks.filter((h) => h.end >= h.start);
+}
+
+/**
+ * Where a finding can be commented: its anchor inside a hunk, with anchor_start in the same hunk for a range.
+ * A suggestion is kept only when its range is valid and it has at most 10 lines.
+ * @returns {{ line: number, startLine: number | null, suggestion: string | null } | null}
+ */
+export function placeAnchor(finding, hunks) {
+  const line = finding.anchor;
+  const hunk = line ? hunks.find((h) => line >= h.start && line <= h.end) : null;
+  if (!hunk) return null;
+  const start = finding.anchor_start;
+  const startValid = start && start < line && start >= hunk.start;
+  let suggestion = typeof finding.suggestion === 'string' ? finding.suggestion : null;
+  if (suggestion !== null && (suggestion.split('\n').length > MAX_SUGGESTION_LINES || (start && start !== line && !startValid) || suggestion.includes('```'))) suggestion = null;
+  return { line, startLine: startValid ? start : null, suggestion };
+}
+
+/** Body of an inline comment: severity, title, why, fix, the one-click suggestion and the hidden id. */
+export function commentBody(finding, suggestion) {
+  const plausible = finding.status === 'plausible' && finding.reason ? `\n\nPlausible: ${neutralize(finding.reason)}` : '';
+  return [
+    `**${finding.severity}** ${neutralize(finding.title)}${plausible}`,
+    '',
+    [finding.why && `Why: ${neutralize(finding.why)}`, finding.fix && `Fix: ${neutralize(finding.fix)}`].filter(Boolean).join('\n\n'),
+    ...(suggestion !== null ? ['', '```suggestion', suggestion, '```'] : []),
+    '',
+    `<sub>reins review</sub> ${FINDING_TAG(finding.id)}`,
+  ].join('\n');
+}
+
+/**
+ * New comments and threads to resolve. A finding is commented once: while it stays open its thread stays (GitHub
+ * moves it or marks it outdated); when it is fixed, rejected or gone, its thread is resolved.
+ * @param {object[]} findings the review's findings (active ones have status confirmed or plausible)
+ * @param {{ inline: string[], severities: string[], hunks: Map<string, { start: number, end: number }[]>, previousOpen: object[] }} options
+ * @returns {{ comments: { path: string, line: number, start_line?: number, side: 'RIGHT', start_side?: 'RIGHT', body: string, id: string }[], resolve: string[] }}
+ */
+export function inlinePlan(findings, { inline, severities, hunks, previousOpen }) {
+  const comments = [];
+  const active = new Set();
+  for (const finding of findings) {
+    if (finding.status !== 'confirmed' && finding.status !== 'plausible') continue;
+    active.add(finding.id);
+    if (finding.posted || !inline.includes(finding.severity) || !severities.includes(finding.severity)) continue;
+    const place = placeAnchor(finding, hunks.get(finding.file) ?? []);
+    if (!place) continue;
+    finding.posted = true;
+    comments.push({
+      path: finding.file,
+      line: place.line,
+      ...(place.startLine ? { start_line: place.startLine, start_side: 'RIGHT' } : {}),
+      side: 'RIGHT',
+      body: commentBody(finding, place.suggestion),
+      id: finding.id,
+    });
+  }
+  const resolve = previousOpen.filter((f) => f.posted && !active.has(f.id)).map((f) => f.id);
+  return { comments, resolve };
+}

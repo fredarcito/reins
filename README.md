@@ -255,7 +255,7 @@ Your agent runs these for you. You mostly talk to it; this is what it uses. `npx
 | `reins triage "<why>"` | Before exploring: the likely areas of the task and their module notes (word matching; nothing recorded) |
 | `reins triage "<why>" --files <paths>` | Measures the task level from the files the agent expects to touch, and records it |
 | `reins progress` · `reins audit` | The task notebook and the audit backlog, edited one line at a time |
-| `reins review` | A review prompt with the diff, checklist and notes (`--map` for the PR architecture map) |
+| `reins review` | A review prompt with the diff, checklist and notes (`--map` for the PR architecture map; `--executor opencode` for the AI review of PRs, any provider; turned on with `reins install --review`) |
 
 → Options, output formats, doctor rules and notebook format: [docs/commands.md](docs/commands.md)
 

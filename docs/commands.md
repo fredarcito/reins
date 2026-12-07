@@ -289,4 +289,22 @@ flowchart LR
 | `progress next <text>` | The "Next step" line |
 | `progress close [--notes-ok <why>]` | Closes the task once the person confirms it: refuses while an item is open or the doctor flags a module note. Appends a `status:closed` line to `triage.log`; a task without a notebook (only its triage line) closes the same way |
 
-**`reins review`**: prints a review prompt (instructions, changed files, checklist, notes of the touched paths, diff including uncommitted and untracked files) for any agent. It calls no API; `--executor` is the extension point for a future runner.
+**`reins review`**: prints a review prompt (instructions, changed files, checklist, notes of the touched paths, diff including uncommitted and untracked files) for any agent. It calls no API.
+
+**`reins review --executor opencode`** (experimental, 2026-12-07): the AI review of a pull request, off until `.reins/review/config.yml` exists. `reins install --review [--provider anthropic|google|groq]` writes it and adds the workflow step to an existing `reins.yml` (only that step, as text; it says what the workflow lacks: permissions, `fetch-depth: 0`) and names the repo secret to add. How a team turns it on: [team guide](team-guide.md#ai-review-of-each-pr-optional). reins builds the instructions and runs [opencode](https://opencode.ai) headless, so any provider opencode supports works; reins never calls a provider itself.
+
+| Flag | What it does |
+| --- | --- |
+| `--base <ref>` | Branch to compare with (the PR's base in CI) |
+| `--previous <file>` | Body of the last summary comment: only files whose PR diff changed since then are reviewed, and the findings still open are re-checked. A base-branch merge or a rebase reviews nothing and calls no model |
+| `--full` | Review the whole PR again |
+| `--json` | Findings, usage, marker, the summary and the inline comments (plus the ids of threads to resolve) as JSON instead of Markdown |
+| `--findings <file>` | Lists the open findings of a saved summary comment for the coding agent (`--json` too); needs no config |
+
+- **Two passes:** `models.find` lists every candidate (no certainty filter), `models.verify` checks each one in the code and marks it confirmed, plausible or rejected. Without `models.verify`, one pass. `models.fallback` re-runs a pass when the provider fails.
+- **Read-only:** opencode gets an isolated config (no global config, no MCP servers, the repo's own `opencode.json` ignored); it can read, search and list files and run only `npx reins impact` and `npx reins notes`.
+- **Output:** the summary comment, starting with the marker `<!-- reins:review {…} -->` (reviewed SHA, a hash per file of its PR diff, open findings). `@` mentions are neutralized. Severities not in `severities` are counted; above `max-findings` the rest are listed collapsed.
+- **Exit code:** 0 when the review ran (with or without findings), 2 when it is not configured, opencode is missing, or the review did not complete (the comment says why; never "no findings").
+- **Inline comments:** findings whose severity is in `inline` (default critical and major) and whose `anchor` falls on a line of the PR diff get a comment on that line, once, with a one-click `suggestion` block when the fix is local and at most 10 lines. Each carries `<!-- reins:finding <id> -->`. When a later push fixes a finding (or the verify pass rejects it), its id is listed to resolve. A finding without a valid anchor stays in the summary only.
+- **CI:** the workflow template's "AI review" step runs it on non-draft PRs when the config exists and a provider key is set. It checks out the PR head (inline lines are the head's), installs the pinned opencode version, passes the previous comment, edits it in place, posts the inline comments as one review (`COMMENT`, never approve) and resolves the threads of fixed findings. Labels: `reins:skip-review`, `reins:full-review`.
+- **Back to the coding agent:** the `pr-feedback` skill lists the PR's unresolved threads (reins and teammates) with `gh`, fixes them, or replies with the person's reason and resolves the thread. People say it in plain words; they learn no command.

@@ -1,24 +1,40 @@
-// reins review: builds a review prompt (diff + checklist + notes) and prints it, so any agent can use it.
-// It never calls an API. Executors are the extension point: today only "print" exists; a future executor
-// (an API call, a local model) receives the same prompt.
+// reins review: collects the change (diff + checklist + notes) and hands it to an executor.
+// "print" (default) prints a prompt any agent can use and calls nothing. "opencode" runs the AI review through
+// opencode headless when .reins/review/config.yml exists (review/run.js); reins itself never calls a provider.
 import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import { notesFor } from '@agentreins/core';
 import { CliError, isGitRepo } from '../context.js';
 import { loadNotes, readText } from '../project.js';
 import { readTemplate } from '../templates.js';
 import { comparison } from '../base.js';
 import { buildPrMap } from '../pr-map.js';
+import { reviewWithOpencode } from '../review/run.js';
+import { CONFIG_FILE } from '../review/config.js';
+import { parseMarker } from '../review/marker.js';
+import { renderFindingsList } from '../review/render.js';
 
 export const CHECKLIST_FILE = '.reins/review/checklist.md';
 export const CORE_CHECKLIST_FILE = '.reins/core/review/checklist.md';
 const DEFAULT_MAX_BYTES = 200_000;
 
 /**
- * Executors receive the prompt and do something with it. Register new ones here.
- * @type {Record<string, { description: string, run: (prompt: string, ctx: { out: (s: string) => void }) => Promise<number> | number }>}
+ * Executors receive the collected change and do something with it. Register new ones here.
+ * @typedef {{ base: string, label: string, files: string[], diff: string, checklist: string,
+ *   notes: { file: string, body: string, applies: string[] }[] }} Collected
+ * @type {Record<string, { description: string, run: (collected: Collected, ctx: any) => Promise<number> | number }>}
  */
 export const EXECUTORS = {
-  print: { description: 'Print the prompt (default)', run: (prompt, { out }) => (out(prompt), 0) },
+  print: {
+    description: 'Print the prompt (default)',
+    run: (c, { out, values }) => {
+      const maxBytes = values['max-bytes'] === undefined ? DEFAULT_MAX_BYTES : Number(values['max-bytes']);
+      out(buildReviewPrompt({ diff: c.diff, files: c.files, checklist: c.checklist, notes: c.notes, base: c.label, maxBytes }));
+      return 0;
+    },
+  },
+  opencode: { description: `AI review through opencode, two passes, incremental (needs ${CONFIG_FILE})`, run: (c, ctx) => reviewWithOpencode(ctx, c) },
 };
 
 export const options = {
@@ -26,14 +42,29 @@ export const options = {
   executor: { type: 'string' },
   'max-bytes': { type: 'string' },
   map: { type: 'boolean' },
+  previous: { type: 'string' },
+  full: { type: 'boolean' },
+  json: { type: 'boolean' },
+  findings: { type: 'string' },
 };
 
 export const help = `Usage: reins review [--base <ref>] [--max-bytes <n>] [--executor print]
+       reins review --executor opencode [--base <ref>] [--previous <file>] [--full] [--json]
+       reins review --findings <file> [--json]
        reins review --map [--base <ref>]
 
 Builds a review prompt with the diff of this branch (committed and uncommitted, untracked files included),
 ${CHECKLIST_FILE} and the module notes of the touched paths, and prints it. Paste it into any agent, or pipe it.
-It does not call any API. Executors available: ${Object.keys(EXECUTORS).join(', ')}.
+The default executor calls no API. Executors available: ${Object.keys(EXECUTORS).join(', ')}.
+
+--executor opencode runs the AI review: opencode headless (read-only) with the models of ${CONFIG_FILE}, a find pass
+and a verify pass, and prints the summary comment (Markdown, starting with its marker; --json for the findings and usage).
+--previous <file> is the body of the last summary comment: only files whose diff changed since then are reviewed and the
+findings still open are re-checked. --full reviews everything. Exit 2 when it is not configured, opencode is missing or
+the review did not complete (the comment says why). With --json the output also carries the inline comments to post
+(one GitHub review) and the ids of the findings whose threads can be resolved.
+
+--findings <file> reads a summary comment saved to a file and lists its open findings for the coding agent (--json: as JSON).
 
 --map prints instead the architecture map comment of this branch (what CI posts on pull requests): new and removed
 dependencies between domains, violations, reach. It compares with the merge base through a temporary git worktree.
@@ -75,8 +106,17 @@ export function buildReviewPrompt(d) {
 /** @param {{ root: string, values: Record<string, any>, out: (s: string) => void, env?: NodeJS.ProcessEnv }} ctx */
 export async function review(ctx) {
   const { root, values, out } = ctx;
+  if (values.findings !== undefined) {
+    const file = path.resolve(ctx.cwd ?? root, values.findings);
+    if (!existsSync(file)) throw new CliError(`--findings: file not found: ${values.findings}`);
+    const state = parseMarker(readFileSync(file, 'utf8'));
+    if (!state) throw new CliError('--findings: no reins review marker in that file (save the body of the "reins review" comment).');
+    out(values.json ? JSON.stringify(state.open, null, 2) : renderFindingsList(state));
+    return 0;
+  }
   const executor = EXECUTORS[values.executor ?? 'print'];
   if (!executor) throw new CliError(`Unknown executor "${values.executor}". Available: ${Object.keys(EXECUTORS).join(', ')}.`);
+  if ((values.previous || values.full || values.json) && values.executor !== 'opencode') throw new CliError('--previous, --full and --json go with --executor opencode.');
   const maxBytes = values['max-bytes'] === undefined ? DEFAULT_MAX_BYTES : Number(values['max-bytes']);
   if (!Number.isInteger(maxBytes) || maxBytes < 1000) throw new CliError('--max-bytes must be a whole number ≥ 1000.');
   if (!isGitRepo(root)) throw new CliError('reins review needs a git repository.');
@@ -121,7 +161,8 @@ export async function review(ctx) {
     return 0;
   }
   const checklist = readText(root, CHECKLIST_FILE) ?? readText(root, CORE_CHECKLIST_FILE) ?? readTemplate(CORE_CHECKLIST_FILE);
-  const all = loadNotes(root).notes;
-  const notes = all.filter((n) => files.some((f) => notesFor(f, [n]).length));
-  return executor.run(buildReviewPrompt({ diff, files, checklist, notes, base: label, maxBytes }), { out });
+  const notes = loadNotes(root)
+    .notes.map((n) => ({ ...n, applies: files.filter((f) => notesFor(f, [n]).length) }))
+    .filter((n) => n.applies.length);
+  return executor.run({ base, label, files, diff, checklist, notes }, ctx);
 }

@@ -55,3 +55,71 @@ jobs:
           else
             gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/pr-map.md"
           fi
+      # AI review (optional): runs only when .reins/review/config.yml exists and a provider key is set below.
+      # Set the secret of your provider and map it to its variable (opencode reads it). Skip one PR with the label
+      # reins:skip-review; review the whole PR again with reins:full-review. Each push reviews only what changed.
+      # It edits one summary comment, posts critical and major findings on their line (one review, never approve) and
+      # resolves the threads of findings fixed since the last push.
+      - name: AI review
+        if: "!cancelled() && github.event_name == 'pull_request' && !github.event.pull_request.draft && hashFiles('.reins/review/config.yml') != '' && !contains(github.event.pull_request.labels.*.name, 'reins:skip-review')"
+        continue-on-error: true # never fails the job: check is the gate
+        timeout-minutes: 20
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.number }}
+          REPO: ${{ github.repository }}
+          FULL_REVIEW: ${{ contains(github.event.pull_request.labels.*.name, 'reins:full-review') }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }} # or GOOGLE_GENERATIVE_AI_API_KEY, OPENAI_API_KEY, GROQ_API_KEY...
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY$GOOGLE_GENERATIVE_AI_API_KEY$OPENAI_API_KEY$GROQ_API_KEY" ]; then
+            echo "No provider key (forks get no secrets): AI review skipped."; exit 0
+          fi
+          gh label create reins:skip-review --description "Skip the reins AI review" --color ededed 2>/dev/null || true
+          gh label create reins:full-review --description "reins AI review of the whole PR, not only the last push" --color ededed 2>/dev/null || true
+          # line numbers of inline comments are the PR head's, not the merge commit's that checkout made
+          git checkout -q "$HEAD_SHA"
+          version=$(sed -n 's/^opencode: *"\{0,1\}\([0-9][^" #]*\).*/\1/p' .reins/review/config.yml)
+          npm i -g "opencode-ai@$version"
+          id=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --paginate \
+            --jq '.[] | select(.body | startswith("<!-- reins:review ")) | .id' | sed -n 1p)
+          set -- --executor opencode --base "origin/$BASE_REF" --json
+          if [ "$FULL_REVIEW" = "true" ]; then set -- "$@" --full; fi
+          if [ -n "$id" ]; then
+            gh api "repos/$REPO/issues/comments/$id" --jq .body > "$RUNNER_TEMP/review-previous.md"
+            set -- "$@" --previous "$RUNNER_TEMP/review-previous.md"
+          fi
+          status=0
+          npx reins review "$@" > "$RUNNER_TEMP/review.json" || status=$?
+          jq -er .summary "$RUNNER_TEMP/review.json" > "$RUNNER_TEMP/review.md" || exit $status
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/review.md"
+          else
+            gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/review.md"
+          fi
+          if [ "$(jq '.inline.comments | length' "$RUNNER_TEMP/review.json")" -gt 0 ]; then
+            jq --arg sha "$HEAD_SHA" '{commit_id: $sha, event: "COMMENT", comments: [.inline.comments[] | del(.id)]}' \
+              "$RUNNER_TEMP/review.json" > "$RUNNER_TEMP/review-inline.json"
+            if ! gh api "repos/$REPO/pulls/$PR_NUMBER/reviews" --input "$RUNNER_TEMP/review-inline.json" > /dev/null; then
+              # one bad line makes GitHub refuse the whole review: post them one by one, skip the ones it refuses
+              jq -c --arg sha "$HEAD_SHA" '.inline.comments[] | del(.id) + {commit_id: $sha}' "$RUNNER_TEMP/review.json" | while read -r comment; do
+                echo "$comment" | gh api "repos/$REPO/pulls/$PR_NUMBER/comments" --input - > /dev/null \
+                  || echo "::warning::reins: one inline comment not posted (it is in the summary comment)"
+              done
+            fi
+          fi
+          if [ "$(jq '.inline.resolve | length' "$RUNNER_TEMP/review.json")" -gt 0 ]; then
+            gh api graphql -F owner="${REPO%/*}" -F name="${REPO#*/}" -F pr="$PR_NUMBER" -f query='
+              query($owner: String!, $name: String!, $pr: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
+                reviewThreads(first: 100) { nodes { id isResolved comments(first: 1) { nodes { body } } } } } } }' > "$RUNNER_TEMP/review-threads.json"
+            jq -r --slurpfile review "$RUNNER_TEMP/review.json" '
+              ($review[0].inline.resolve | map("<!-- reins:finding \(.) -->")) as $tags
+              | .data.repository.pullRequest.reviewThreads.nodes[]
+              | select(.isResolved | not)
+              | select(.comments.nodes[0].body as $body | any($tags[]; . as $tag | $body | contains($tag)))
+              | .id' "$RUNNER_TEMP/review-threads.json" | while read -r thread; do
+              gh api graphql -F thread="$thread" -f query='mutation($thread: ID!) { resolveReviewThread(input: {threadId: $thread}) { thread { id } } }' > /dev/null || true
+            done
+          fi
+          exit $status

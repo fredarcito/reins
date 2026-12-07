@@ -8,13 +8,15 @@
     ".reins/core/policies/progress.md": "ae9c79777f26b8909130edf08ba24b44633c195714aa07250eeedc1b15c12504",
     ".reins/core/policies/triage.md": "0dfc7c82dbc14352f31145cb0b8775ff55d7f14112d54f6858869d0ef23ba709",
     ".reins/core/review/checklist.md": "8e6f13f1be6c85d635cc63ad22637d830b1e13e0b90104d4bbab860f66ac1767",
-    ".reins/core/rules.md": "ddaa331dcbfc3217c0ca2c5c821b0e917ed83b3e51462713dd57a628bf31a0bb",
+    ".reins/core/review/config.example.yml": "f00f905152bcfba644af99a414df3cef892fbb4d2d3ac6221fe021425e525dcc",
+    ".reins/core/rules.md": "350e45f4adad4fc2f71df199efd7d77858eb80352b548ed74b41dc5c622b9862",
     ".reins/core/skills/agent/SKILL.md": "908857fcf8b727413fb172218cce7e763ab38b65b4d7ebff697d7e9629a66542",
     ".reins/core/skills/arch/SKILL.md": "a65add4561adb138fe1822fad71d27191137bf925bb53dcbb14da15475366b93",
     ".reins/core/skills/audit/SKILL.md": "4c62f319df2f19c18f58d4ba9a2870f85c699a3f859f3d3085787b6c52580e68",
     ".reins/core/skills/backlog/SKILL.md": "9affee7b8c3ee2eb14b3aface0cdd03900a06319a176955c53987c2a80fc04c2",
     ".reins/core/skills/done/SKILL.md": "83261be65fe9af66639432d44cbfcc2b6a8cfe794b96efdb826cd1e03c187767",
     ".reins/core/skills/notes/SKILL.md": "2ec9d6e9073cecf356e6d485bd4b6c432626065161a84927413f0908b18c997b",
+    ".reins/core/skills/pr-feedback/SKILL.md": "bebab846248cf801d0800ae510b46cad332a3cfafaa168975241032c57535847",
     ".reins/core/templates/progress-cold/decisions.md": "216234331c4326d541ada778463170816dc4cef786bb3afb4cfc7b29934bb55b",
     ".reins/core/templates/progress-cold/delivery.md": "fba6dd4789b25c2141b9afc04a7ced80685f11edd52c7d59c4241ac65366f96a",
     ".reins/core/templates/progress-cold/verification.md": "51efde62c6ba83581a96cdaf6a62ae6697ae5b25caa50b7a72ace569a3c115a7",
@@ -30,11 +32,12 @@
     ".claude/skills/reins-backlog/SKILL.md": "9637f24e567c40641b67e0aedb2a25505aac03514d9c9168df08f86113de11aa",
     ".claude/skills/reins-done/SKILL.md": "58bae508fcf4c5cf917a8d5292158aab7cc6770c1e75f567b5fcd3dda71d6c2f",
     ".claude/skills/reins-notes/SKILL.md": "2e992bc2301b3849cd6439797bf14d6c62d5c8a70644cadae7d6cb987c807b3b",
+    ".claude/skills/reins-pr-feedback/SKILL.md": "391860de5966394a9686be1239a412711d1d1850ba44a5a6063518833ccfcc7d",
     ".claude/agents/reins-explorer.md": "aad14f84393ea97b91a1387952ee3e420fe64aed696f524d1873ea5b0f2185ce",
     ".claude/agents/reins-reviewer.md": "4675c8fa40679bb18cde972a189cf7a66fcaf250a4ed48d25311fb07d63525bc"
   },
   "blocks": {
-    "AGENTS.md#rules": "ddaa331dcbfc3217c0ca2c5c821b0e917ed83b3e51462713dd57a628bf31a0bb",
+    "AGENTS.md#rules": "350e45f4adad4fc2f71df199efd7d77858eb80352b548ed74b41dc5c622b9862",
     "AGENTS.md#notes": "b08e7cf5e183b4c655fc5f74962e6fad0a4c38a06a79f5dbbcc057846cf8d017"
   },
   "adapters": {

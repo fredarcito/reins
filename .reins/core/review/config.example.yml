@@ -1,0 +1,19 @@
+# AI review of pull requests (reins review --executor opencode). Optional and off by default.
+# To turn it on: copy this file to .reins/review/config.yml, pick the models and add the provider's key as a repo secret.
+# reins builds the instructions and runs opencode headless, read-only; opencode talks to the provider.
+# Credentials never go here: opencode reads the provider's usual variable (ANTHROPIC_API_KEY, GOOGLE_GENERATIVE_AI_API_KEY,
+# GROQ_API_KEY, OPENAI_API_KEY...).
+
+models:                         # opencode model ids: <provider>/<model>
+  find: anthropic/claude-haiku-5-5    # required: the first pass, which lists every candidate
+  verify: anthropic/claude-haiku-5-5  # optional: the second pass, which checks each candidate in the code; without it, one pass
+  # fallback: groq/openai/gpt-oss-120b  # optional: re-runs a pass when the main model fails (no credit, rate limit, 5xx)
+opencode: 1.1.31                # required: the opencode version the CI step installs (pinned)
+# max-cost-per-run: 1.00        # optional, USD: the verify pass is skipped when the find pass already spent this
+# timeout-minutes: 8            # optional, per pass
+# severities: [critical, major] # optional, default: add minor to see them
+# inline: [critical, major]     # optional, default: these also get a comment on their line ([] for none)
+# max-findings: 6               # optional, default 6: shown in full; the rest are listed collapsed
+# ignore:                       # optional globs on top of the defaults (lockfiles, *.min.*, dist/, build/, *.snap)
+#   - "src/generated/**"
+# language: en                  # optional: language of the review text

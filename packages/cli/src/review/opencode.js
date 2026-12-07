@@ -1,0 +1,133 @@
+// Runs one review pass through opencode headless (`opencode run --format json`) and reads its JSON events.
+// reins never talks to a provider: opencode does, with the person's or CI's credentials.
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+/** Read-only: the model reads and searches the repo; bash only for reins' own read commands. */
+export const OPENCODE_CONFIG = {
+  $schema: 'https://opencode.ai/config.json',
+  autoupdate: false,
+  share: 'disabled',
+  mcp: {},
+  tools: { write: false, edit: false, patch: false, webfetch: false, todowrite: false, todoread: false, task: false },
+  permission: {
+    edit: 'deny',
+    webfetch: 'deny',
+    external_directory: 'deny',
+    bash: { '*': 'deny', 'npx reins impact *': 'allow', 'npx reins notes *': 'allow' },
+  },
+};
+
+/** The short message on the command line; the instructions go through stdin (opencode appends piped stdin to it). */
+export const RUN_MESSAGE = 'Follow the review instructions below.';
+
+/**
+ * Environment for opencode: an isolated config home (no global config, no MCP servers), the repo's own
+ * opencode.json and .opencode/ ignored (a pull request must not widen the permissions), no Claude Code files,
+ * no GitHub tokens (the workflow posts; the model only reads).
+ * @param {NodeJS.ProcessEnv} env
+ * @param {string} configHome
+ */
+export function opencodeEnv(env, configHome) {
+  const { GH_TOKEN, GITHUB_TOKEN, ACTIONS_RUNTIME_TOKEN, ACTIONS_ID_TOKEN_REQUEST_TOKEN, ...rest } = env; // the model never needs GitHub
+  return {
+    ...rest,
+    XDG_CONFIG_HOME: configHome,
+    OPENCODE_CONFIG_CONTENT: JSON.stringify(OPENCODE_CONFIG),
+    OPENCODE_DISABLE_PROJECT_CONFIG: '1',
+    OPENCODE_DISABLE_CLAUDE_CODE: '1',
+    OPENCODE_DISABLE_AUTOUPDATE: '1',
+    OPENCODE_DISABLE_SHARE: '1',
+  };
+}
+
+/**
+ * @typedef {{ input: number, output: number, reasoning: number, cacheRead: number, cacheWrite: number }} Tokens
+ * @typedef {{ text: string, tokens: Tokens, cost: number, steps: number, error: string | null }} PassEvents
+ */
+
+/**
+ * Reads opencode's JSON event stream (one JSON object per line). The answer is the text after the last tool call.
+ * @param {string} stdout
+ * @returns {PassEvents}
+ */
+export function parseEvents(stdout) {
+  const tokens = { input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 };
+  let texts = [];
+  let cost = 0;
+  let steps = 0;
+  let error = null;
+  for (const line of stdout.split('\n')) {
+    if (!line.trim().startsWith('{')) continue;
+    let event;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const part = event.part ?? {};
+    if (event.type === 'tool_use') texts = [];
+    else if (event.type === 'text' && typeof part.text === 'string') texts.push(part.text);
+    else if (event.type === 'step_start') steps++;
+    else if (event.type === 'step_finish') {
+      const used = part.tokens ?? {};
+      tokens.input += Number(used.input) || 0;
+      tokens.output += Number(used.output) || 0;
+      tokens.reasoning += Number(used.reasoning) || 0;
+      tokens.cacheRead += Number(used.cache?.read) || 0;
+      tokens.cacheWrite += Number(used.cache?.write) || 0;
+      cost += Number(part.cost) || 0;
+    } else if (event.type === 'error') {
+      error = String(event.error?.data?.message ?? event.error?.message ?? event.error?.name ?? 'unknown error');
+    }
+  }
+  return { text: texts.join('\n').trim(), tokens, cost, steps, error };
+}
+
+/**
+ * @typedef {PassEvents & { model: string, ok: boolean, providerError: boolean, missing: boolean }} PassRun
+ */
+
+/**
+ * Runs `opencode run` once. Never throws for a failed run: `ok` is false and `error` says why.
+ * `providerError` marks failures a fallback model may fix (an error event: credit, rate limit, 5xx).
+ * @param {{ root: string, model: string, instructions: string, timeoutMinutes: number, env: NodeJS.ProcessEnv }} options
+ * @returns {PassRun}
+ */
+export function runPass({ root, model, instructions, timeoutMinutes, env }) {
+  const configHome = mkdtempSync(path.join(tmpdir(), 'reins-opencode-'));
+  try {
+    mkdirSync(path.join(configHome, 'opencode'), { recursive: true });
+    writeFileSync(path.join(configHome, 'opencode', 'opencode.json'), JSON.stringify(OPENCODE_CONFIG, null, 2));
+    const result = spawnSync('opencode', ['run', '-m', model, '--format', 'json', RUN_MESSAGE], {
+      cwd: root,
+      input: instructions,
+      env: opencodeEnv(env, configHome),
+      encoding: 'utf8',
+      timeout: Math.round(timeoutMinutes * 60_000),
+      maxBuffer: 256 * 1024 * 1024,
+    });
+    const events = parseEvents(result.stdout ?? '');
+    const base = { ...events, model, providerError: false, missing: false };
+    if (result.error?.code === 'ENOENT') return { ...base, ok: false, missing: true, error: 'opencode is not installed (not found on the PATH)' };
+    if (result.error?.code === 'ETIMEDOUT' || result.signal === 'SIGTERM') return { ...base, ok: false, error: `stopped after the ${timeoutMinutes}-minute timeout` };
+    if (result.error) return { ...base, ok: false, error: result.error.message };
+    if (events.error) return { ...base, ok: false, providerError: true };
+    if (result.status !== 0) {
+      const detail = (result.stderr ?? '').trim().split('\n').filter(Boolean).slice(-1)[0];
+      return { ...base, ok: false, error: `opencode exited with code ${result.status}${detail ? `: ${detail}` : ''}` };
+    }
+    if (!events.text) return { ...base, ok: false, error: 'opencode returned no answer' };
+    return { ...base, ok: true };
+  } finally {
+    rmSync(configHome, { recursive: true, force: true });
+  }
+}
+
+/** @returns {boolean} whether `opencode` runs on this PATH */
+export function opencodeInstalled(env) {
+  const result = spawnSync('opencode', ['--version'], { env, encoding: 'utf8', timeout: 30_000 });
+  return !result.error && result.status === 0;
+}

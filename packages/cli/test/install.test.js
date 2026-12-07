@@ -38,7 +38,7 @@ test('husky repo: sources, .gitignore, script, hook, CI workflow and sync, in on
   const runs = wf.jobs.reins.steps.map((s) => s.run ?? s.uses);
   assert.deepEqual(runs.slice(0, 4), ['actions/checkout@v4', 'actions/setup-node@v4', 'npm ci', 'npx reins check']);
   assert.deepEqual(wf.permissions, { contents: 'read', 'pull-requests': 'write', issues: 'write' });
-  const map = wf.jobs.reins.steps.at(-1);
+  const map = wf.jobs.reins.steps.at(-2);
   assert.equal(map.name, 'Architecture map comment');
   assert.equal(map['continue-on-error'], true);
   assert.match(map.if, /reins:no-map/);
@@ -48,6 +48,17 @@ test('husky repo: sources, .gitignore, script, hook, CI workflow and sync, in on
   assert.match(map.if, /!cancelled\(\)/);
   assert.doesNotMatch(map.if, /always\(\)/);
   assert.match(wf.concurrency.group, /pull_request\.number/);
+  const aiReview = wf.jobs.reins.steps.at(-1);
+  assert.equal(aiReview.name, 'AI review');
+  assert.equal(aiReview['continue-on-error'], true);
+  assert.match(aiReview.if, /hashFiles\('\.reins\/review\/config\.yml'\) != ''/);
+  assert.match(aiReview.if, /!github\.event\.pull_request\.draft/);
+  assert.match(aiReview.if, /reins:skip-review/);
+  assert.match(aiReview.run, /npx reins review "\$@"/);
+  assert.match(aiReview.run, /git checkout -q "\$HEAD_SHA"/, 'inline comments use the PR head lines');
+  assert.match(aiReview.run, /resolveReviewThread/);
+  assert.equal(aiReview.env.HEAD_SHA, '${{ github.event.pull_request.head.sha }}');
+  assert.doesNotMatch(aiReview.run, /\$\{\{/, 'untrusted values go through env');
   assert.equal(wf.jobs.reins.steps[0].with['fetch-depth'], 0);
 
   assert.match(r.stdout, /No \.reins\/architecture\.yml yet: run `npx reins init`/);

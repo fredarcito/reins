@@ -1,0 +1,191 @@
+// `reins review --executor opencode`: the AI review. Collects the change, picks what is new since the last review,
+// runs the passes through opencode and renders the summary comment. Plan: docs/proposals/ai-review.md, section 4.
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { matchesAny } from '@agentreins/core';
+import { CliError } from '../context.js';
+import { CONFIG_FILE, CONFIG_TEMPLATE, loadReviewConfig } from './config.js';
+import { hashFileDiff, parseMarker, planRange, splitDiff } from './marker.js';
+import { opencodeInstalled, runPass } from './opencode.js';
+import { extractJson, findInstructions, singleInstructions, stablePrefix, validateFindings, verifyInstructions } from './passes.js';
+import { renderJson, renderSummary } from './render.js';
+import { hunksOf, inlinePlan } from './inline.js';
+
+export const DEFAULT_IGNORE = [
+  '**/package-lock.json', '**/pnpm-lock.yaml', '**/yarn.lock', '**/bun.lockb', '**/Gemfile.lock', '**/Cargo.lock',
+  '**/composer.lock', '**/poetry.lock', '**/*.min.*', '**/dist/**', '**/build/**', '**/*.snap',
+];
+export const DIFF_BUDGET = 40_000;
+const LATER = /(^|\/)(test|tests|spec|__tests__|docs?)\/|\.(test|spec)\.[^/]+$|\.md$/; // tests and docs go after the code
+
+const git = (root, args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
+const tryGit = (root, args) => {
+  try {
+    return git(root, args);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Code first, tests and docs after; whole files while they fit in the budget, the rest listed to be read from the repo.
+ * @param {string[]} files
+ * @param {Map<string, string>} chunks
+ */
+export function budgetDiff(files, chunks, budget = DIFF_BUDGET) {
+  const ordered = [...files].sort((a, b) => Number(LATER.test(a)) - Number(LATER.test(b)) || a.localeCompare(b));
+  let diff = '';
+  const omitted = [];
+  for (const file of ordered) {
+    const chunk = chunks.get(file) ?? '';
+    const room = budget - Buffer.byteLength(diff);
+    if (Buffer.byteLength(chunk) <= room) diff += chunk;
+    else if (!diff && room > 0) diff += `${Buffer.from(chunk).subarray(0, room).toString()}\n… [${file}: diff cut for size; read the file]\n`;
+    else omitted.push(file);
+  }
+  return { diff, omitted };
+}
+
+/** Runs a pass; on a provider failure, once more with the fallback model; on an answer without JSON, once more. */
+function runStage(stage, instructions, { root, config, env }, usage) {
+  const attempt = (model) => {
+    const run = runPass({ root, model, instructions, timeoutMinutes: config.timeoutMinutes, env });
+    usage.push({ stage, model, steps: run.steps, tokens: run.tokens, cost: run.cost });
+    return run;
+  };
+  let run = attempt(config.models[stage === 'verify' ? 'verify' : 'find']);
+  if (run.missing) return { run, json: null };
+  if (!run.ok && run.providerError && config.models.fallback) run = attempt(config.models.fallback);
+  if (!run.ok) return { run, json: null };
+  let json = extractJson(run.text);
+  if (!json) {
+    run = attempt(run.model);
+    json = run.ok ? extractJson(run.text) : null;
+    if (run.ok && !json) run = { ...run, ok: false, error: 'the answer had no valid JSON block, twice' };
+  }
+  return { run, json };
+}
+
+/** What the marker keeps of an open finding: enough to list it for the agent and to re-check it next push. */
+const keep = ({ id, file, line, kind, title, severity, status, why, fix, reason, found, anchor, anchor_start, suggestion, posted }) =>
+  ({ id, file, line, kind, title, severity, status, why, fix, reason, found, anchor, anchor_start, suggestion, ...(posted ? { posted } : {}) });
+
+/**
+ * @param {{ root: string, values: Record<string, any>, out: (s: string) => void, err?: (s: string) => void, env: NodeJS.ProcessEnv }} ctx
+ * @param {{ base: string, label: string, files: string[], diff: string, checklist: string, notes: { file: string, body: string }[] }} collected
+ */
+export async function reviewWithOpencode(ctx, collected) {
+  const { root, values, out, env } = ctx;
+  const loaded = loadReviewConfig(root);
+  if (!loaded) throw new CliError(`AI review is not configured: copy ${CONFIG_TEMPLATE} to ${CONFIG_FILE} and set the models.`);
+  if (loaded.errors.length) throw new CliError(`${CONFIG_FILE} is not valid:\n${loaded.errors.map((e) => `  - ${e}`).join('\n')}`);
+  const config = /** @type {import('./config.js').ReviewConfig} */ (loaded.config);
+
+  let previous = null;
+  // --full reviews every file again, but the previous marker still says which threads exist (not posted twice, resolved when fixed)
+  if (values.previous) {
+    const file = path.resolve(ctx.cwd ?? root, values.previous);
+    if (!existsSync(file)) throw new CliError(`--previous: file not found: ${values.previous}`);
+    previous = parseMarker(readFileSync(file, 'utf8'));
+  }
+  const head = git(root, ['rev-parse', 'HEAD']).trim();
+
+  const chunks = splitDiff(collected.diff);
+  const ignoreGlobs = [...DEFAULT_IGNORE, ...config.ignore];
+  const ignored = collected.files.filter((f) => matchesAny(f, ignoreGlobs));
+  const hashes = {};
+  for (const file of collected.files) if (!ignored.includes(file) && chunks.has(file)) hashes[file] = hashFileDiff(chunks.get(file));
+  const plan = planRange({ previous, hashes, full: values.full });
+  const deleted = plan.review.filter((f) => /^deleted file mode /m.test(chunks.get(f) ?? ''));
+  const toRead = plan.review.filter((f) => !deleted.includes(f));
+  const reviewedSet = new Set(plan.review);
+  const previousOpen = previous?.open ?? [];
+  const recheck = previousOpen.filter((f) => reviewedSet.has(f.file) || !hashes[f.file]);
+  const carried = previousOpen.filter((f) => !recheck.includes(f)).map((f) => ({ ...f, previous: true }));
+
+  const usage = [];
+  const result = {
+    status: 'done',
+    incremental: plan.incremental,
+    since: plan.since,
+    findings: carried,
+    severities: config.severities,
+    maxFindings: config.maxFindings,
+    files: { reviewed: plan.review.length, total: collected.files.length, unchanged: plan.unchanged.length, ignored: ignored.length },
+    notes: [],
+    passes: usage,
+    message: null,
+    inline: { comments: [], resolve: [] },
+    marker: { v: 1, sha: head, files: hashes, open: carried.map(keep) },
+  };
+  const finish = () => {
+    out(values.json ? renderJson(result) : renderSummary(result).trimEnd());
+    return result.status === 'incomplete' ? 2 : 0;
+  };
+
+  if (!toRead.length && !recheck.length) {
+    result.status = plan.review.length ? 'done' : 'nothing';
+    return finish();
+  }
+  if (!opencodeInstalled(env)) throw new CliError(`opencode is not installed. Install the version pinned in ${CONFIG_FILE}: npm i -g opencode-ai@${config.opencode}`);
+
+  // The change shown to the model: since the last review when that commit is still in the history, else the PR diff.
+  let shown = chunks;
+  let shownSince = null;
+  if (plan.since && toRead.length && tryGit(root, ['merge-base', '--is-ancestor', plan.since, 'HEAD']) !== null) {
+    const since = splitDiff(git(root, ['diff', plan.since, '--', ...toRead]));
+    shown = new Map(toRead.map((f) => [f, since.get(f) ?? chunks.get(f) ?? '']));
+    shownSince = plan.since;
+  }
+  const { diff, omitted } = budgetDiff(toRead, shown);
+  const notes = collected.notes.filter((n) => n.applies.some((f) => reviewedSet.has(f)));
+  result.notes = notes.map((n) => path.basename(n.file, '.md'));
+  const prefix = stablePrefix({ checklist: collected.checklist, notes, language: config.language });
+  const change = { files: toRead, diff, omitted, deleted, since: shownSince, base: collected.label };
+  const files = new Set(plan.review);
+  const openIds = new Map(previousOpen.map((f) => [f.id, f]));
+  const stage = { root, config, env };
+  const spent = () => usage.reduce((total, p) => total + p.cost, 0);
+  const fail = (what, run, partial = []) => {
+    result.status = 'incomplete';
+    result.message = `The ${what} did not complete (${run.model}): ${run.error}. ${partial.length ? 'Below: what it found, not verified.' : 'This is not a clean review.'}`;
+    result.findings = [...carried, ...recheck.map((f) => ({ ...f, previous: true })), ...partial];
+    // Keep the previous marker: the next run reviews these files again.
+    result.marker = previous ?? { v: 1, sha: '', files: {}, open: [] };
+    return finish();
+  };
+
+  let final;
+  if (!config.models.verify) {
+    const { run, json } = runStage('find', singleInstructions(prefix, change, recheck), stage, usage);
+    if (!json) return fail('review', run);
+    final = validateFindings(json.findings, { files, openIds, stage: 'final', sha: head });
+  } else {
+    let candidates = [];
+    if (toRead.length) {
+      const { run, json } = runStage('find', findInstructions(prefix, change), stage, usage);
+      if (!json) return fail('find pass', run);
+      candidates = validateFindings(json.findings, { files, stage: 'find', sha: head });
+    }
+    if (!candidates.length && !recheck.length) final = [];
+    else if (config.maxCostPerRun !== null && spent() >= config.maxCostPerRun) {
+      result.message = `Not verified: the find pass already spent $${spent().toFixed(2)} of max-cost-per-run ($${config.maxCostPerRun.toFixed(2)}).`;
+      final = candidates.map((c) => ({ ...c, status: 'plausible', severity: c.kind === 'bug' ? 'major' : 'minor', why: c.trigger, fix: '', reason: 'not verified (cost cap)', found: head }));
+      final.push(...recheck.map((f) => ({ ...f, previous: true })));
+    } else {
+      const { run, json } = runStage('verify', verifyInstructions(prefix, change, candidates, recheck), stage, usage);
+      const unverified = candidates.map((c) => ({ ...c, status: 'plausible', severity: c.kind === 'bug' ? 'major' : 'minor', why: c.trigger, fix: '', reason: 'not verified', found: head }));
+      if (!json) return fail('verify pass', run, unverified);
+      final = validateFindings(json.findings, { files, openIds, stage: 'final', sha: head });
+    }
+  }
+  // Open findings the model did not mention stay open.
+  const answered = new Set(final.map((f) => f.id));
+  final.push(...recheck.filter((f) => !answered.has(f.id)).map((f) => ({ ...f, previous: true })));
+  result.findings = [...carried, ...final];
+  const hunks = new Map([...chunks].map(([file, chunk]) => [file, hunksOf(chunk)]));
+  result.inline = inlinePlan(result.findings, { inline: config.inline, severities: config.severities, hunks, previousOpen });
+  result.marker.open = result.findings.filter((f) => f.status === 'confirmed' || f.status === 'plausible').map(keep);
+  return finish();
+}
