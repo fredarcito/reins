@@ -140,7 +140,9 @@ test('render: mentions neutralized, severities filtered, max-findings collapses,
   assert.match(md, /<details><summary>More findings \(1\)<\/summary>/);
   assert.match(md, /<details><summary>Fixed by this push \(1\)<\/summary>/);
   assert.match(md, /Checked and rejected \(1\)[\s\S]*Problem 6 @\u200bteam: pre-existing/);
-  assert.match(md, /Reviewed 1 of 3 files \(1 unchanged since the last review, 1 ignored\) · notes: billing · 1 minor not shown/);
+  assert.match(md, /Reviewed 1 of 3 files \(1 unchanged since the last review, 1 ignored\) · notes: billing<br>/);
+  assert.match(md, /<details><summary>Minor findings \(1\)<\/summary>\n\n- \*\*minor\*\* \[`src\/a\.js:4`\]/, 'severities not shown are listed collapsed');
+  assert.match(md, /\*\*Fix:\*\* f\n\n<details><summary>Prompt for your coding agent<\/summary>\n\n```text\nIn `src\/a\.js` around line 1: Problem 1 @\u200bteam\n\nWhy: w\n\nSuggested fix: f\n\nCheck it against the current code first\./);
   assert.match(md, /<sub>Reviewed 1 of 3 files[^\n]*<br>m\/x find 3 steps · 21k in \(20k cached\) \/ 100 out · \$0\.01<\/sub>\n$/);
 });
 
@@ -311,7 +313,7 @@ test('inline: new findings posted once with their id; posted ones that are gone 
   const previousOpen = [{ id: 'old1', posted: true }, { id: 'gone1', posted: true }, { id: 'quiet', posted: false }];
   const plan = inlinePlan(findings, { inline: ['critical', 'major'], severities: ['critical', 'major', 'minor'], hunks, previousOpen });
   assert.deepEqual(plan.comments.map((c) => [c.id, c.path, c.line, c.side]), [['new1', 'src/a.js', 2, 'RIGHT']]);
-  assert.equal(plan.comments[0].body, '> [!WARNING]\n> **T**\n> major · reins review\n>\n> **Why:** w @​dev\n> **Fix:** f\n\n```suggestion\nfixed();\n```\n\n<!-- reins:finding new1 -->');
+  assert.match(plan.comments[0].body, /^> \[!WARNING\]\n> \*\*T\*\*\n> major · reins review\n>\n> \*\*Why:\*\* w @​dev\n> \*\*Fix:\*\* f\n\n```suggestion\nfixed\(\);\n```\n\n<details><summary>Prompt for your coding agent<\/summary>\n\n```text\nIn `src\/a\.js`: T\n[\s\S]*\n```\n\n<\/details>\n\n<!-- reins:finding new1 -->$/, 'suggestion first, then the agent prompt');
   assert.equal(findings[0].posted, true);
   assert.deepEqual(plan.resolve, ['gone1']);
 });
@@ -380,7 +382,7 @@ test('install --review: config for the provider and the step added to an existin
   git(dir, 'init', '-q', '-b', 'main');
   const r = await cli(dir, ['install', '--review', '--provider', 'google']);
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /wrote \.reins\/review\/config\.yml \(google\/gemini-3\.8-flash, two passes\)/);
+  assert.match(r.stdout, /wrote \.reins\/review\/config\.yml \(find: google\/gemini-3\.8-flash, verify: google\/gemini-3\.8-flash\)/);
   assert.match(r.stdout, /added the "AI review" step/);
   assert.match(r.stdout, /needs `pull-requests: write`/, 'no permissions: the default token may be read-only');
   assert.match(r.stdout, /needs `with: \{ fetch-depth: 0 \}`/);

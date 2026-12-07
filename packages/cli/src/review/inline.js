@@ -1,6 +1,6 @@
 // Inline comments of the AI review: which findings get a comment on their line, where, and which threads to resolve.
 // The CLI knows nothing of GitHub: it returns the comments and ids; the workflow posts and resolves them.
-import { findingBlock } from './render.js';
+import { agentPrompt, findingBlock } from './render.js';
 
 export const FINDING_TAG = (id) => `<!-- reins:finding ${id} -->`;
 const MAX_SUGGESTION_LINES = 10;
@@ -48,11 +48,12 @@ export function placeAnchor(finding, hunks) {
   return { line, startLine: startValid ? start : null, suggestion };
 }
 
-/** Body of an inline comment: the finding's alert block, the one-click suggestion and the hidden id. */
+/** Body of an inline comment: the finding's alert block, the one-click suggestion, the agent prompt and the hidden id. */
 export function commentBody(finding, suggestion) {
   return [
-    ...findingBlock(finding, { extra: ['reins review'] }),
+    ...findingBlock(finding, { extra: ['reins review'], prompt: false }),
     ...(suggestion !== null ? ['```suggestion', suggestion, '```', ''] : []),
+    ...agentPrompt(finding),
     FINDING_TAG(finding.id),
   ].join('\n');
 }

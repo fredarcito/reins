@@ -49,24 +49,40 @@ export function location(finding, linkBase) {
 }
 
 /**
- * One finding as a GitHub alert block (shared by the summary and the inline comments).
+ * A collapsed prompt to paste into a coding agent: where, what, why, the fix, and to check it before changing code.
  * @param {object} finding
- * @param {{ where?: string | null, extra?: string[] }} [options] where: the location line (none inline: the comment sits on it)
  */
-export function findingBlock(finding, { where = null, extra = [] } = {}) {
+export function agentPrompt(finding) {
+  const text = [
+    `In \`${finding.file}\`${finding.line ? ` around line ${finding.line}` : ''}: ${flat(finding.title)}`,
+    finding.why && `Why: ${flat(finding.why)}`,
+    finding.fix && `Suggested fix: ${flat(finding.fix)}`,
+    finding.status === 'plausible' && `Not certain: ${flat(finding.reason || 'it depends on something the review could not see')}`,
+    'Check it against the current code first. If it still applies, make the smallest change that fixes it and run the related tests. If it does not, say why and leave the code as it is.',
+  ].filter(Boolean).join('\n\n');
+  const fence = text.includes('```') ? '~~~~' : '```';
+  return ['<details><summary>Prompt for your coding agent</summary>', '', `${fence}text`, text, fence, '', '</details>', ''];
+}
+
+/**
+ * One finding as a GitHub alert block (shared by the summary and the inline comments), then its agent prompt.
+ * @param {object} finding
+ * @param {{ where?: string | null, extra?: string[], prompt?: boolean }} [options] where: the location line (none inline: the comment sits on it)
+ */
+export function findingBlock(finding, { where = null, extra = [], prompt = true } = {}) {
   const meta = [where, finding.severity, finding.status === 'plausible' ? 'plausible' : null, ...extra].filter(Boolean).join(' · ');
   const body = [
     finding.why && `**Why:** ${flat(finding.why)}`,
     finding.fix && `**Fix:** ${flat(finding.fix)}`,
     finding.status === 'plausible' && `**To check:** ${flat(finding.reason || 'it depends on something the review could not see')}`,
   ].filter(Boolean);
-  return [`> [!${alertOf(finding)}]`, `> **${flat(finding.title)}**`, `> ${meta}`, ...(body.length ? ['>', ...body.map((line) => `> ${line}`)] : []), ''];
+  return [`> [!${alertOf(finding)}]`, `> **${flat(finding.title)}**`, `> ${meta}`, ...(body.length ? ['>', ...body.map((line) => `> ${line}`)] : []), '', ...(prompt ? agentPrompt(finding) : [])];
 }
 
 function status(result, groups) {
   if (result.status === 'incomplete') return `**Not completed.** ${neutralize(result.message ?? '')}`.trim();
   if (result.status === 'nothing') return `**Nothing new to review**${result.since ? ` since ${result.since.slice(0, 7)}` : ''}.`;
-  const shown = [...groups.full, ...groups.collapsed]; // severities not shown are counted in the footer only
+  const shown = [...groups.full, ...groups.collapsed]; // severities outside `severities` are listed collapsed, not counted here
   if (result.incremental) {
     const stillOpen = shown.filter((f) => f.previous).length;
     return `**This push:** ${groups.fixed.length} fixed · ${stillOpen} still open · ${shown.length - stillOpen} new`;
@@ -109,6 +125,8 @@ export function renderSummary(result) {
   for (const finding of bugs) lines.push(...block(finding));
   if (maintainability.length) lines.push('**Maintainability** (does not block)', '', ...maintainability.flatMap(block));
   lines.push(...details(`More findings (${groups.collapsed.length})`, groups.collapsed.map((f) => oneLine(f, linkBase))));
+  const hiddenSeverities = [...new Set(groups.hidden.map((f) => f.severity))].join('/');
+  lines.push(...details(`${hiddenSeverities.charAt(0).toUpperCase()}${hiddenSeverities.slice(1)} findings (${groups.hidden.length})`, groups.hidden.map((f) => oneLine(f, linkBase))));
   lines.push(...details(`Fixed by this push (${groups.fixed.length})`, groups.fixed.map((f) => oneLine(f, linkBase))));
   const dismissed = result.dismissed ?? [];
   lines.push(...details(`Closed by a person (${dismissed.length})`, dismissed.map((d) => `- \`${d.file ?? '?'}\` ${flat(d.title ?? d.id)}${d.reason ? `: ${flat(d.reason)}` : ''}`)));
@@ -118,7 +136,6 @@ export function renderSummary(result) {
   const footer = [
     `Reviewed ${reviewed} of ${total} file${total === 1 ? '' : 's'}${skipped ? ` (${skipped})` : ''}`,
     result.notes.length && `notes: ${result.notes.join(', ')}`,
-    groups.hidden.length && `${groups.hidden.length} ${[...new Set(groups.hidden.map((f) => f.severity))].join('/')} not shown`,
   ].filter(Boolean);
   const usage = usageLine(result.passes);
   lines.push(`<sub>${[footer.join(' · '), usage].filter(Boolean).join('<br>')}</sub>`);

@@ -5,7 +5,7 @@
 # GROQ_API_KEY, OPENAI_API_KEY...).
 
 models:                         # opencode model ids: <provider>/<model>
-  find: anthropic/claude-haiku-5-5    # required: the first pass, which lists every candidate
+  find: anthropic/claude-sonnet-5-5   # required: the first pass, which lists every candidate (what it misses, nothing finds)
   verify: anthropic/claude-haiku-5-5  # optional: the second pass, which checks each candidate in the code; without it, one pass
   # fallback: groq/openai/gpt-oss-120b  # optional: re-runs a pass when the main model fails (no credit, rate limit, 5xx)
 opencode: 1.1.31                # required: the opencode version the CI step installs (pinned)

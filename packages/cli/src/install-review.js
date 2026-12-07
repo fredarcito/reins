@@ -11,15 +11,18 @@ import { CONFIG_FILE, CONFIG_TEMPLATE, loadReviewConfig } from './review/config.
 
 export const WORKFLOW_FILE = '.github/workflows/reins.yml';
 export const REVIEW_STEP_NAME = 'AI review';
-const TEMPLATE_MODEL = 'anthropic/claude-haiku-5-5';
 const TEMPLATE_KEY = 'ANTHROPIC_API_KEY';
 const STEP_START = '      # AI review (optional)';
 
-/** Providers the review was tried with in phase 0, with the model of both passes and the variable opencode reads. */
+/**
+ * Providers the review was tried with in phase 0: the model of each pass and the variable opencode reads.
+ * The find pass decides what can be found at all, so it gets the stronger model where the provider has a tested one
+ * (2026-12-07: Haiku alone missed a spoofable summary and a writing tool that a larger reviewer caught on the same PR).
+ */
 export const PROVIDERS = {
-  anthropic: { model: 'anthropic/claude-haiku-5-5', key: 'ANTHROPIC_API_KEY' },
-  google: { model: 'google/gemini-3.8-flash', key: 'GOOGLE_GENERATIVE_AI_API_KEY' },
-  groq: { model: 'groq/openai/gpt-oss-120b', key: 'GROQ_API_KEY' },
+  anthropic: { find: 'anthropic/claude-sonnet-5-5', verify: 'anthropic/claude-haiku-5-5', key: 'ANTHROPIC_API_KEY' },
+  google: { find: 'google/gemini-3.8-flash', verify: 'google/gemini-3.8-flash', key: 'GOOGLE_GENERATIVE_AI_API_KEY' },
+  groq: { find: 'groq/openai/gpt-oss-120b', verify: 'groq/openai/gpt-oss-120b', key: 'GROQ_API_KEY' },
 };
 
 /** The AI review step of the workflow template, with the provider's key, re-indented so its `-` sits at `dashColumn`. */
@@ -87,7 +90,10 @@ export const providerOfModel = (model) => Object.keys(PROVIDERS).find((name) => 
 
 /** The config template with the provider's model in both passes. */
 export function reviewConfigText(provider) {
-  return readTemplate(CONFIG_TEMPLATE).replaceAll(TEMPLATE_MODEL, PROVIDERS[provider].model);
+  const { find, verify } = PROVIDERS[provider];
+  return readTemplate(CONFIG_TEMPLATE)
+    .replace(/^( {2}find: )\S+/m, (_, field) => field + find)
+    .replace(/^( {2}verify: )\S+/m, (_, field) => field + verify);
 }
 
 /**
@@ -114,14 +120,14 @@ export function installReview(root, { provider: requested, dryRun = false } = {}
     const model = loadReviewConfig(root)?.config?.models?.find;
     const kept = providerOfModel(model);
     if (kept && kept !== provider) {
-      if (requested) notes.push(`${CONFIG_FILE} uses ${model} (${kept}), not ${requested}: the workflow step and the secret follow the config. To switch to ${requested}, set its models there (e.g. ${PROVIDERS[requested].model}) and run this again.`);
+      if (requested) notes.push(`${CONFIG_FILE} uses ${model} (${kept}), not ${requested}: the workflow step and the secret follow the config. To switch to ${requested}, set its models there (e.g. find: ${PROVIDERS[requested].find}) and run this again.`);
       provider = kept;
     } else if (model && !kept) {
       notes.push(`${CONFIG_FILE} uses ${model}: map that provider's key in the "${REVIEW_STEP_NAME}" step (it has ${PROVIDERS[provider].key}).`);
     }
   } else {
     write(CONFIG_FILE, reviewConfigText(provider));
-    actions.push(`AI review config: ${dryRun ? 'would write' : 'wrote'} ${CONFIG_FILE} (${PROVIDERS[provider].model}, two passes)`);
+    actions.push(`AI review config: ${dryRun ? 'would write' : 'wrote'} ${CONFIG_FILE} (find: ${PROVIDERS[provider].find}, verify: ${PROVIDERS[provider].verify})`);
   }
 
   const added = addReviewStep(workflow, provider);
