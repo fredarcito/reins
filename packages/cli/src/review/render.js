@@ -32,10 +32,10 @@ export function classify(result) {
 }
 
 /**
- * The reins rider (8-bit, two gallop frames, outlined so it reads on light and dark themes), next to the title.
- * Source: docs/assets/reins-mascot.py. TODO before merging feat/ai-review: point to main.
+ * The reins rider (8-bit, a four-frame gallop, outlined so it reads on light and dark themes), next to the title.
+ * Source: docs/assets/reins-mascot.py, served from the main branch.
  */
-export const MASCOT_URL = 'https://raw.githubusercontent.com/fredarcito/reins/feat/ai-review/docs/assets/reins-mascot.svg';
+export const MASCOT_URL = 'https://raw.githubusercontent.com/fredarcito/reins/main/docs/assets/reins-mascot.svg';
 
 /** GitHub alert per finding: red for critical, orange for major, blue for minor, green for maintainability. */
 const ALERT = { critical: 'CAUTION', major: 'WARNING', minor: 'NOTE' };
