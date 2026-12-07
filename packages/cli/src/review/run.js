@@ -191,17 +191,17 @@ export async function reviewWithOpencode(ctx, collected) {
       if (!json) return fail('find pass', run);
       candidates = validateFindings(json.findings, { files, stage: 'find', sha: head });
     }
-    // a provider that reports no cost leaves nothing to compare with the cap: say so instead of implying it held
-    const usedTokens = usage.some((p) => p.tokens.input + p.tokens.output + p.tokens.cacheRead > 0);
-    if (config.maxCostPerRun !== null && usedTokens && spent() === 0) {
-      result.message = `max-cost-per-run was not applied: ${[...new Set(usage.map((p) => p.model))].join(', ')} reported no cost.`;
-    }
     if (!candidates.length && !recheck.length) final = [];
     else if (config.maxCostPerRun !== null && spent() >= config.maxCostPerRun) {
       result.message = `Not verified: the find pass already spent $${spent().toFixed(2)} of max-cost-per-run ($${config.maxCostPerRun.toFixed(2)}).`;
       final = candidates.map((c) => ({ ...c, status: 'plausible', severity: c.kind === 'bug' ? 'major' : 'minor', why: c.trigger, fix: '', reason: 'not verified (cost cap)', found: head }));
       final.push(...recheck.map((f) => ({ ...f, previous: true })));
     } else {
+      // a provider that reports no cost leaves nothing to compare with the cap: say so instead of implying it held
+      const usedTokens = usage.some((p) => p.tokens.input + p.tokens.output + p.tokens.cacheRead > 0);
+      if (config.maxCostPerRun !== null && usedTokens && spent() === 0) {
+        result.message = `max-cost-per-run was not applied: ${[...new Set(usage.map((p) => p.model))].join(', ')} reported no cost.`;
+      }
       const { run, json } = runStage('verify', verifyInstructions(prefix, change, candidates, recheck), stage, usage);
       const unverified = candidates.map((c) => ({ ...c, status: 'plausible', severity: c.kind === 'bug' ? 'major' : 'minor', why: c.trigger, fix: '', reason: 'not verified', found: head }));
       if (!json) return fail('verify pass', run, unverified);

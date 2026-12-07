@@ -1,5 +1,5 @@
-# AI review of pull requests (reins review --executor opencode). Optional and off by default.
-# To turn it on: copy this file to .reins/review/config.yml, pick the models and add the provider's key as a repo secret.
+# AI review of pull requests (reins review --executor opencode): on in this repo while this file exists.
+# Change the models and options below; the provider's key is a repo secret, mapped in the workflow's "AI review" step.
 # reins builds the instructions and runs opencode headless, read-only; opencode talks to the provider.
 # Credentials never go here: opencode reads the provider's usual variable (ANTHROPIC_API_KEY, GOOGLE_GENERATIVE_AI_API_KEY,
 # GROQ_API_KEY, OPENAI_API_KEY...).

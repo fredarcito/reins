@@ -96,13 +96,16 @@ function headline(result, groups) {
 function status(result, groups) {
   if (result.status === 'incomplete') return `**Not completed.** ${neutralize(result.message ?? '')}`.trim();
   if (result.status === 'nothing') return `**Nothing new to review**${result.since ? ` since ${result.since.slice(0, 7)}` : ''}.`;
-  const shown = [...groups.full, ...groups.collapsed]; // severities outside `severities` are listed collapsed, not counted here
+  const shown = [...groups.full, ...groups.collapsed];
+  // severities outside `severities` (minor by default) are counted apart, so the line agrees with the title and the list
+  const others = groups.hidden.length ? ` · ${groups.hidden.length} ${[...new Set(groups.hidden.map((f) => f.severity))].join('/')}` : '';
   if (result.incremental) {
     const stillOpen = shown.filter((f) => f.previous).length;
-    return `**This push:** ${groups.fixed.length} fixed · ${stillOpen} still open · ${shown.length - stillOpen} new`;
+    return `**This push:** ${groups.fixed.length} fixed · ${stillOpen} still open · ${shown.length - stillOpen} new${others}`;
   }
   const files = `${result.files.reviewed} reviewed file${result.files.reviewed === 1 ? '' : 's'}`;
-  return shown.length ? `**${shown.length} finding${shown.length === 1 ? '' : 's'}** in ${files}` : `**No findings** in ${files}.`;
+  if (shown.length) return `**${shown.length} finding${shown.length === 1 ? '' : 's'}** in ${files}${others}`;
+  return others ? `**Nothing blocking** in ${files}${others}` : `**No findings** in ${files}.`;
 }
 
 const oneLine = (finding, linkBase, extra = '') => `- **${finding.severity ?? finding.kind}** ${location(finding, linkBase)} ${flat(finding.title)}${extra}`;

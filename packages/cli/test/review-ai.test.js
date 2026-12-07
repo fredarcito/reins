@@ -70,6 +70,7 @@ test('marker: per-file split, hashes ignore context and index lines, round trip,
 
 test('git paths: quoted names (octal UTF-8 bytes, C escapes) back to text; the review bash allows only reins impact', () => {
   assert.equal(unquoteGitPath('caf\\303\\251 \\303\\261.js'), 'café ñ.js');
+  assert.equal(unquoteGitPath('a\\"😀.js'), 'a"😀.js', 'an emoji stays whole');
   assert.equal(unquoteGitPath('a\\"b\\tc\\\\d.js'), 'a"b\tc\\d.js');
   const chunks = splitDiff('diff --git "a/caf\\303\\251.js" "b/caf\\303\\251.js"\n+x\ndiff --git a/plain.js b/plain.js\n+y\n');
   assert.deepEqual([...chunks.keys()], ['café.js', 'plain.js']);
@@ -85,6 +86,8 @@ test('checklist: the team file adds to the base one; lines copied from the base 
   assert.equal(reviewChecklist(dir), `${base}\n## This team's checklist\n\n- [ ] API calls go through src/api.\n`);
   writeFileSync(path.join(dir, '.reins/review/checklist.md'), base);
   assert.equal(reviewChecklist(dir), base, 'a full copy of the base adds nothing');
+  writeFileSync(path.join(dir, '.reins/review/checklist.md'), '\n  - [ ] Indented first item.\n');
+  assert.match(reviewChecklist(dir), /## This team's checklist\n\n {2}- \[ \] Indented first item\.\n$/);
 });
 
 test('opencode events: final text after the last tool call, tokens and cost summed, errors', () => {
@@ -146,13 +149,17 @@ test('render: mentions neutralized, severities filtered, max-findings collapses,
     marker: { v: 1, sha: 'def', files: {}, open: [] },
   };
   const md = renderSummary(result);
-  assert.match(md, /^<!-- reins:review \{.*\} -->\n### <img src=\"https:\/\/raw\.githubusercontent\.com\/fredarcito\/reins\/[^\"]+\/docs\/assets\/reins-mascot\.svg\" width=\"48\" height=\"36\" alt=\"\"> reins review · 3 to fix\n\n\*\*This push:\*\* 1 fixed · 1 still open · 2 new\n/);
+  assert.match(md, /^<!-- reins:review \{.*\} -->\n### <img src=\"https:\/\/raw\.githubusercontent\.com\/fredarcito\/reins\/[^\"]+\/docs\/assets\/reins-mascot\.svg\" width=\"48\" height=\"36\" alt=\"\"> reins review · 3 to fix\n\n\*\*This push:\*\* 1 fixed · 1 still open · 2 new · 1 minor\n/);
   assert.match(md, /> \[!CAUTION\]\n> \*\*Problem 1 @​team\*\*\n> \[`src\/a\.js:1`\]\(https:\/\/github\.com\/o\/r\/blob\/def\/src\/a\.js#L1\) · critical · found in abcdef1\n>\n> \*\*Why:\*\* w\n> \*\*Fix:\*\* f\n/);
   assert.match(md, /> \[!WARNING\]\n> \*\*Problem 2/, 'major is orange');
   const title = (findings, extra = {}) => renderSummary({ ...result, findings, ...extra }).split('\n')[1].replace(/^.*> reins review · /, '');
   assert.equal(title([finding(4, 'minor'), finding(7, 'major', { kind: 'maintainability' })]), 'nothing blocking · 2 to consider');
   assert.equal(title([finding(5, 'major', { status: 'fixed', previous: true })]), 'all clear');
   assert.equal(title([], { status: 'incomplete', message: 'timeout' }), 'not completed');
+  const line = (findings, extra = {}) => renderSummary({ ...result, findings, ...extra }).split('\n')[3];
+  assert.equal(line([finding(4, 'minor')]), '**This push:** 0 fixed · 0 still open · 0 new · 1 minor', 'agrees with the title and the list');
+  assert.equal(line([finding(4, 'minor')], { incremental: false }), '**Nothing blocking** in 1 reviewed file · 1 minor');
+  assert.equal(line([], { incremental: false }), '**No findings** in 1 reviewed file.');
   assert.match(md, /<details><summary>More findings \(1\)<\/summary>/);
   assert.match(md, /<details><summary>Fixed by this push \(1\)<\/summary>/);
   assert.match(md, /Checked and rejected \(1\)[\s\S]*Problem 6 @\u200bteam: pre-existing/);
@@ -328,13 +335,14 @@ test('inline: new findings posted once with their id; posted ones that are gone 
     { ...base, id: 'minor1', severity: 'minor', anchor: 4 },
     { ...base, id: 'noanchor', severity: 'critical', anchor: null },
     { ...base, id: 'gone1', severity: 'major', status: 'fixed', posted: true },
+    { ...base, id: 'down1', severity: 'minor', anchor: 5, posted: true },
   ];
-  const previousOpen = [{ id: 'old1', posted: true }, { id: 'gone1', posted: true }, { id: 'quiet', posted: false }];
+  const previousOpen = [{ id: 'old1', posted: true }, { id: 'gone1', posted: true }, { id: 'quiet', posted: false }, { id: 'down1', posted: true }];
   const plan = inlinePlan(findings, { inline: ['critical', 'major'], severities: ['critical', 'major', 'minor'], hunks, previousOpen });
   assert.deepEqual(plan.comments.map((c) => [c.id, c.path, c.line, c.side]), [['new1', 'src/a.js', 2, 'RIGHT']]);
   assert.match(plan.comments[0].body, /^> \[!WARNING\]\n> \*\*T\*\*\n> major · reins review\n>\n> \*\*Why:\*\* w @​dev\n> \*\*Fix:\*\* f\n\n```suggestion\nfixed\(\);\n```\n\n<details><summary>Prompt for your coding agent<\/summary>\n\n```text\nIn `src\/a\.js`: T\n[\s\S]*\n```\n\n<\/details>\n\n<!-- reins:finding new1 -->$/, 'suggestion first, then the agent prompt');
   assert.equal(findings[0].posted, true);
-  assert.deepEqual(plan.resolve, ['gone1']);
+  assert.deepEqual(plan.resolve, ['gone1', 'down1'], 'fixed, and downgraded below the inline severities');
 });
 
 test('findings list for the coding agent', () => {
@@ -409,6 +417,7 @@ test('install --review: config for the provider and the step added to an existin
 
   const config = readFileSync(path.join(dir, '.reins/review/config.yml'), 'utf8');
   assert.deepEqual(parseReviewConfig(config).config.models, { find: 'google/gemini-3.8-flash', verify: 'google/gemini-3.8-flash', fallback: null });
+  assert.match(config, /^# AI review of pull requests \(reins review --executor opencode\): on in this repo while this file exists\.\n/, 'not "copy this file"');
   const text = readFileSync(path.join(dir, '.github/workflows/reins.yml'), 'utf8');
   assert.ok(text.startsWith(own.slice(0, own.indexOf('\n\n# trailing'))), 'the file before the new step is unchanged');
   assert.match(text, /\n# trailing comment\n$/);

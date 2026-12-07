@@ -36,7 +36,7 @@ export function reviewChecklist(root) {
     .split('\n')
     .filter((line) => !baseLines.has(line.trim()) && !/^#\s/.test(line.trim()))
     .join('\n')
-    .trim();
+    .replace(/^\n+|\s+$/g, ''); // blank lines around it, never the first item's indentation
   return extra ? `${base.trimEnd()}\n\n## This team's checklist\n\n${extra}\n` : base;
 }
 const DEFAULT_MAX_BYTES = 200_000;

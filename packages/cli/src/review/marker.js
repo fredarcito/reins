@@ -48,18 +48,19 @@ const C_ESCAPES = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, '\\':
  */
 export function unquoteGitPath(text) {
   const bytes = [];
-  for (let index = 0; index < text.length; index++) {
-    const char = text[index];
+  const chars = Array.from(text); // by code point: an emoji stays whole
+  for (let index = 0; index < chars.length; index++) {
+    const char = chars[index];
     if (char !== '\\') {
       bytes.push(...Buffer.from(char));
       continue;
     }
-    const octal = text.slice(index + 1, index + 4).match(/^[0-7]{3}/);
+    const octal = chars.slice(index + 1, index + 4).join('').match(/^[0-7]{3}/);
     if (octal) {
       bytes.push(parseInt(octal[0], 8));
       index += 3;
     } else {
-      const next = text[++index];
+      const next = chars[++index];
       bytes.push(C_ESCAPES[next] ?? next.charCodeAt(0));
     }
   }

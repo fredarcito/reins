@@ -88,10 +88,16 @@ export function addReviewStep(text, provider) {
 /** The provider of an opencode model id (`google/gemini-…` → google), when reins knows its key. */
 export const providerOfModel = (model) => Object.keys(PROVIDERS).find((name) => String(model ?? '').startsWith(`${name}/`)) ?? null;
 
-/** The config template with the provider's model in both passes. */
+const TEMPLATE_HEADER = /^# AI review of pull requests \(reins review --executor opencode\)\. Optional and off by default\.\n# To turn it on: copy this file to .*\n/;
+
+/** The template's first lines tell how to turn the review on; the written config says it is on. */
+export const activeConfigHeader = (text) =>
+  text.replace(TEMPLATE_HEADER, '# AI review of pull requests (reins review --executor opencode): on in this repo while this file exists.\n# Change the models and options below; the provider\'s key is a repo secret, mapped in the workflow\'s "AI review" step.\n');
+
+/** The config template with the provider's models. */
 export function reviewConfigText(provider) {
   const { find, verify } = PROVIDERS[provider];
-  return readTemplate(CONFIG_TEMPLATE)
+  return activeConfigHeader(readTemplate(CONFIG_TEMPLATE))
     .replace(/^( {2}find: )\S+/m, (_, field) => field + find)
     .replace(/^( {2}verify: )\S+/m, (_, field) => field + verify);
 }

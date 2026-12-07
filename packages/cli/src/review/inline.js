@@ -63,18 +63,19 @@ export function commentBody(finding, suggestion) {
 
 /**
  * New comments and threads to resolve. A finding is commented once: while it stays open its thread stays (GitHub
- * moves it or marks it outdated); when it is fixed, rejected or gone, its thread is resolved.
+ * moves it or marks it outdated); when it is fixed, rejected, gone or downgraded below `inline`, its thread is resolved.
  * @param {object[]} findings the review's findings (active ones have status confirmed or plausible)
  * @param {{ inline: string[], severities: string[], hunks: Map<string, { start: number, end: number }[]>, previousOpen: object[] }} options
  * @returns {{ comments: { path: string, line: number, start_line?: number, side: 'RIGHT', start_side?: 'RIGHT', body: string, id: string }[], resolve: string[] }}
  */
 export function inlinePlan(findings, { inline, severities, hunks, previousOpen }) {
+  const onLine = (finding) => inline.includes(finding.severity) && severities.includes(finding.severity);
   const comments = [];
-  const active = new Set();
+  const active = new Map();
   for (const finding of findings) {
     if (finding.status !== 'confirmed' && finding.status !== 'plausible') continue;
-    active.add(finding.id);
-    if (finding.posted || !inline.includes(finding.severity) || !severities.includes(finding.severity)) continue;
+    active.set(finding.id, finding);
+    if (finding.posted || !onLine(finding)) continue;
     const place = placeAnchor(finding, hunks.get(finding.file) ?? []);
     if (!place) continue;
     finding.posted = true;
@@ -87,6 +88,8 @@ export function inlinePlan(findings, { inline, severities, hunks, previousOpen }
       id: finding.id,
     });
   }
-  const resolve = previousOpen.filter((f) => f.posted && !active.has(f.id)).map((f) => f.id);
+  // a thread closes when its finding is fixed, rejected or gone, or no longer important enough for a line (only what
+  // matters stays on the code; the finding itself stays in the summary)
+  const resolve = previousOpen.filter((f) => f.posted && (!active.has(f.id) || !onLine(active.get(f.id)))).map((f) => f.id);
   return { comments, resolve };
 }
