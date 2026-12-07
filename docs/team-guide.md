@@ -218,7 +218,7 @@ An AI reviewer that knows the repo's notes and plan. It is off until someone tur
 
 **Labels.** `reins:skip-review` skips the review on one PR; `reins:full-review` reviews the whole PR again instead of the last push.
 
-**Configuring the review.** Nobody edits these files by hand: say what you want to your agent, it edits the file, and the change goes in a PR like any other, so the team sees it and it applies to everyone.
+**Configuring the review.** Say what you want to your agent: it edits the file, and the change goes in a PR like any other, so the team sees it and it applies to everyone. You can also edit the two files by hand: `.reins/review/config.yml` (every option is there, commented) and `.reins/review/checklist.md` (one `- [ ]` line per item).
 
 | You say | The agent changes | What happens |
 | --- | --- | --- |
@@ -226,8 +226,16 @@ An AI reviewer that knows the repo's notes and plan. It is off until someone tur
 | *"the review should check accessibility: buttons with a label, images with alt"* | `.reins/review/checklist.md` | Same: one more item for the team |
 | *"use a stronger model to find problems"* | `models.find` in `.reins/review/config.yml` | Finds more, costs more (see below) |
 | *"switch the review to Google"* | the models and the key in the workflow step | The agent tells you which secret to create in GitHub |
-| *"show minor findings too"* · *"review in Spanish"* · *"ignore src/generated"* | `severities` · `language` · `ignore` | Next push |
+| *"comment minor findings on their line too"* · *"only critical ones on the line"* | `inline` (default `[critical, major]`) | Which findings also get a comment on their line; the rest stay in the summary |
+| *"show minor findings in full"* · *"review in Spanish"* · *"ignore src/generated"* | `severities` · `language` · `ignore` | Next push |
 | *"don't let a review cost more than 50 cents"* | `max-cost-per-run` | The second pass is skipped once the first one spent that |
+
+**What goes where.** On the code's lines, only what matters: critical and major findings, once each, resolved by themselves when fixed. Everything else is in the one summary comment: minor findings in a collapsed list at the end, so the PR does not fill up with comments. Two settings decide it, both in `.reins/review/config.yml`:
+
+```yaml
+severities: [critical, major]   # shown in full in the summary; other severities are listed collapsed
+inline: [critical, major]       # also get a comment on their line; [] for none
+```
 
 What a review costs, measured on a 37-file PR of this repo (each push reviews only what changed):
 

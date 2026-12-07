@@ -13,8 +13,8 @@ models:                         # opencode model ids: <provider>/<model>
 opencode: 1.1.31                # required: the opencode version the CI step installs (pinned)
 # max-cost-per-run: 1.00        # optional, USD: the verify pass is skipped when the find pass already spent this
 # timeout-minutes: 8            # optional, per pass
-# severities: [critical, major] # optional, default: add minor to see them
-# inline: [critical, major]     # optional, default: these also get a comment on their line ([] for none)
+# severities: [critical, major] # optional, default: shown in full in the summary; the rest are listed collapsed
+# inline: [critical, major]     # optional, default: only these get a comment on their line, so the PR stays quiet ([] for none)
 # max-findings: 6               # optional, default 6: shown in full; the rest are listed collapsed
 # ignore:                       # optional globs on top of the defaults (lockfiles, *.min.*, dist/, build/, *.snap)
 #   - "src/generated/**"

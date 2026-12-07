@@ -33,17 +33,20 @@ export function hunksOf(chunk) {
 }
 
 /**
- * Where a finding can be commented: its anchor inside a hunk, with anchor_start in the same hunk for a range.
+ * Where a finding can be commented: its anchor inside a hunk, with anchor_start in the same hunk for a range. Without an
+ * anchor (small models often leave it out), its line when that line is in the diff; then no suggestion, whose range
+ * the anchor defines.
  * A suggestion is kept only when its range is valid and it has at most 10 lines.
  * @returns {{ line: number, startLine: number | null, suggestion: string | null } | null}
  */
 export function placeAnchor(finding, hunks) {
-  const line = finding.anchor;
+  const anchored = Boolean(finding.anchor);
+  const line = finding.anchor || finding.line;
   const hunk = line ? hunks.find((h) => line >= h.start && line <= h.end) : null;
   if (!hunk) return null;
-  const start = finding.anchor_start;
+  const start = anchored ? finding.anchor_start : null;
   const startValid = start && start < line && start >= hunk.start;
-  let suggestion = typeof finding.suggestion === 'string' ? finding.suggestion : null;
+  let suggestion = anchored && typeof finding.suggestion === 'string' ? finding.suggestion : null;
   if (suggestion !== null && (suggestion.split('\n').length > MAX_SUGGESTION_LINES || (start && start !== line && !startValid) || suggestion.includes('```'))) suggestion = null;
   return { line, startLine: startValid ? start : null, suggestion };
 }

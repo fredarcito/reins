@@ -309,6 +309,8 @@ test('inline: hunks of the new version, anchors inside them, suggestions only wh
   const hunks = hunksOf(chunk);
   assert.deepEqual(placeAnchor({ anchor: 3, anchor_start: 2, suggestion: 'B2\nC2' }, hunks), { line: 3, startLine: 2, suggestion: 'B2\nC2' });
   assert.equal(placeAnchor({ anchor: 10 }, hunks), null, 'outside every hunk: summary only');
+  assert.deepEqual(placeAnchor({ line: 3, suggestion: 'x' }, hunks), { line: 3, startLine: null, suggestion: null }, 'no anchor: its line when in the diff, without a suggestion');
+  assert.equal(placeAnchor({ line: 10 }, hunks), null, 'no anchor and its line outside the diff: summary only');
   assert.deepEqual(placeAnchor({ anchor: 40, anchor_start: 3, suggestion: 'x' }, hunks), { line: 40, startLine: null, suggestion: null }, 'a range across hunks drops the range and the suggestion');
   assert.equal(placeAnchor({ anchor: 2, suggestion: Array(11).fill('l').join('\n') }, hunks).suggestion, null, 'more than 10 lines');
 });
