@@ -4,8 +4,10 @@
 import { createHash } from 'node:crypto';
 import { SEVERITY_ORDER } from './config.js';
 
-export const KINDS = ['bug', 'maintainability'];
+export const KINDS = ['bug', 'security', 'performance', 'maintainability'];
 export const STATUSES = ['confirmed', 'plausible', 'rejected', 'fixed'];
+/** change: this change introduced or broke it; touched: it was already there, in lines this change moves or rewrites. */
+export const ORIGINS = ['change', 'touched'];
 const TEXT_LIMIT = 1200;
 
 /**
@@ -51,9 +53,33 @@ function changeSection(change) {
 }
 
 const BAR = [
-  'The bar for a finding: a situation that can happen with the code as it is, introduced or broken by this change.',
-  'Code the change did not touch and does not break is out of scope. For maintainability, the constant, helper, hook or',
-  'component you point to must exist (name it with its file).',
+  'The bar for a finding: a situation that can happen with the code as it is, in lines this change adds, moves or rewrites,',
+  'or elsewhere when this change breaks it. Code the change did not touch and does not break is out of scope. For',
+  'maintainability, the constant, helper, hook or component you point to must exist (name it with its file). A performance',
+  'finding stands only when you can say where the data comes from and why it can be large or frequent (a list from the API',
+  'with no limit, every keystroke, every page): "this could be slow" without that is rejected.',
+].join('\n');
+
+/**
+ * What each severity means. Without it a small model rated bugs a user sees (a banner hidden, a menu item never active)
+ * as minor, which the summary collapses: found but not seen (bench of 2026-12-08, 7 of 18 caught bugs).
+ */
+const SEVERITY = [
+  '"severity", judged by what a user or the system ends up with, not by how small the code change is:',
+  '- "critical": data lost or corrupted, a security hole someone can use (script injection, an open redirect, a secret in',
+  '  the browser, another account\'s data), money or permissions wrong, or a main flow down for everyone;',
+  '- "major": someone can hit it in normal use and gets something wrong: a crash, wrong or missing data, an error shown or',
+  '  stored as if it were data, a control or message shown, hidden or active when it should not be, a request with wrong',
+  '  values, a page or request that gets slow as the data grows (one request per item, one per keystroke). A bug whose',
+  '  effect a user can see is at least major;',
+  '- "minor": no visible effect in normal use (a rare case with a harmless result, a log, a missing test) and maintainability.',
+].join('\n');
+
+/** Problems already there in lines the change moves or rewrites: reported apart, never blocking, never rejected for that. */
+const ORIGIN = [
+  '"origin": "change" when this change introduced the problem or breaks it; "touched" when the same problem was already',
+  'there before and this change only moves or rewrites those lines. Do not reject a problem only because it predates the',
+  'change when it sits in lines the change moves or rewrites: mark it "touched" (it is shown apart and does not block).',
 ].join('\n');
 
 /**
@@ -64,18 +90,22 @@ const LENSES = [
   'Go through the change with each of these questions, one at a time:',
   '1. Logic: does it do what it intends in every branch (a condition reversed, an off-by-one, the wrong variable, a case left out)?',
   '2. Contracts: does everything that uses a changed function, type, endpoint, component prop or schema still work?',
-  '3. Outside input and permissions: who can write each value this code reads (a user, a request, a URL, an API answer, a',
-  '   file, a message)? Is it checked before it decides anything or reaches a query, a command or the page? Can something new',
-  '   (an endpoint, a role, a token, a tool) do more than it says?',
+  '3. Security: who can write each value this code reads (a user, a request, a URL, an API answer, a file, a message)? Is',
+  '   it checked before it decides anything or reaches HTML, a query, a command, a redirect or a file path? Is a secret, token',
+  '   or personal data put in code, logs, URLs or the browser? Does a new route, endpoint or action skip the sign-in or',
+  '   permission check the others have, or let one account see or change another\'s data?',
   '4. Unusual values: what happens when a value is empty, null, very long, duplicated, a number as text, in another time zone,',
   '   language or encoding?',
   '5. Failure halfway: when a step fails, times out or runs twice, what state is left (data half saved, a charge without its',
   '   order, a form submitted twice)?',
   '6. Concurrency and order: two at once, or results arriving in another order (two requests on one record, a stale response',
   '   shown over a newer one)?',
+  '7. Cost as data grows: a request or query inside a loop (one per item), work repeated on every keystroke, render or',
+  '   scroll, a loop over a list inside a loop over another, a whole list loaded with no limit or page, a new query that',
+  '   filters or sorts on a field, heavy work on the main thread or inside a request?',
 ].join('\n');
 
-const FINDING_FIELDS = '"file", "line" (a line in the new version of the file), "kind" ("bug" or "maintainability"), "title" (one line)';
+const FINDING_FIELDS = '"file", "line" (a line in the new version of the file), "kind" ("bug", "security", "performance" or "maintainability"), "title" (one line)';
 const ANCHOR_FIELDS = [
   '"anchor": the line of the new version, inside the diff, where the problem is triggered (for something missing, the changed line',
   'that needs it); "anchor_start" when the problem spans several lines (first line, same hunk); "suggestion": only when the fix is',
@@ -91,7 +121,8 @@ export function findInstructions(prefix, change) {
     '',
     'List everything in this change that may be wrong (bugs) or may make the code harder to maintain. Read the code',
     'around the change and the files it uses before deciding. Do not filter by certainty: a second reviewer will check',
-    'each candidate in the code, so a missed problem costs more than a wrong candidate.',
+    'each candidate in the code, so a missed problem costs more than a wrong candidate. Problems in lines the change moves or',
+    'rewrites count, even when the same code was there before.',
     '',
     LENSES,
     '',
@@ -122,8 +153,11 @@ export function verifyInstructions(prefix, change, candidates, open) {
     'Add nothing of your own, unless checking a candidate shows a real bug next to it.',
     ...openSection(open),
     '',
+    SEVERITY,
+    ORIGIN,
+    '',
     `End your answer with one fenced \`\`\`json block: {"findings": [ ... ]}, one entry per candidate and per open finding, each with`,
-    `${FINDING_FIELDS}, "status", "severity" ("critical", "major" or "minor"), "why" (what goes wrong and when), "fix", "reason",`,
+    `${FINDING_FIELDS}, "status", "severity", "origin", "why" (what goes wrong and when), "fix", "reason",`,
     'and "id" for the open findings (keep it).',
     ANCHOR_FIELDS,
     '',
@@ -151,8 +185,11 @@ export function singleInstructions(prefix, change, open) {
     'see, such as an API: say in "reason" what to check).',
     ...openSection(open),
     '',
+    SEVERITY,
+    ORIGIN,
+    '',
     `End your answer with one fenced \`\`\`json block: {"findings": [ ... ]}, each finding with ${FINDING_FIELDS}, "status",`,
-    '"severity" ("critical", "major" or "minor"), "why" (what goes wrong and when), "fix", "reason", and "id" for the open findings',
+    '"severity", "origin", "why" (what goes wrong and when), "fix", "reason", and "id" for the open findings',
     '(keep it). An empty list if there is nothing.',
     ANCHOR_FIELDS,
     '',
@@ -246,6 +283,7 @@ export function validateFindings(raw, { files, openIds = new Map(), stage, sha }
       Object.assign(finding, {
         status: STATUSES.includes(item.status) ? item.status : 'confirmed',
         severity: SEVERITY_ORDER.includes(item.severity) ? item.severity : kind === 'maintainability' ? 'minor' : 'major',
+        origin: ORIGINS.includes(item.origin) ? item.origin : previous?.origin ?? 'change',
         why: clip(item.why),
         fix: clip(item.fix),
         reason: clip(item.reason),

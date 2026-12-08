@@ -6,7 +6,9 @@ import { renderMarker } from './marker.js';
 export const neutralize = (text) => String(text ?? '').replace(/@(?=[\w-])/g, '@​');
 
 const OPEN = new Set(['confirmed', 'plausible']);
-const rank = (finding) => SEVERITY_ORDER.indexOf(finding.severity) * 2 + (finding.kind === 'bug' ? 0 : 1);
+/** Problems (bug, security, performance) block; maintainability never does. */
+export const blocks = (finding) => finding.kind !== 'maintainability';
+const rank = (finding) => SEVERITY_ORDER.indexOf(finding.severity) * 2 + (blocks(finding) ? 0 : 1);
 const where = (finding) => `\`${finding.file}${finding.line ? `:${finding.line}` : ''}\``; // plain, for the agent's list
 
 /**
@@ -20,12 +22,15 @@ const where = (finding) => `\`${finding.file}${finding.line ? `:${finding.line}`
 /** Splits the findings for display. */
 export function classify(result) {
   const active = result.findings.filter((f) => OPEN.has(f.status)).sort((a, b) => rank(a) - rank(b));
-  const shown = active.filter((f) => result.severities.includes(f.severity));
+  const visible = (f) => result.severities.includes(f.severity);
+  const shown = active.filter((f) => visible(f) && f.origin !== 'touched');
   return {
     active,
     full: shown.slice(0, result.maxFindings),
     collapsed: shown.slice(result.maxFindings),
-    hidden: active.filter((f) => !result.severities.includes(f.severity)),
+    // already there before this change, in lines it moves or rewrites: listed apart, never blocking
+    touched: active.filter((f) => visible(f) && f.origin === 'touched'),
+    hidden: active.filter((f) => !visible(f)),
     fixed: result.findings.filter((f) => f.status === 'fixed'),
     rejected: result.findings.filter((f) => f.status === 'rejected'),
   };
@@ -39,7 +44,7 @@ export const MASCOT_URL = 'https://raw.githubusercontent.com/fredarcito/reins/ma
 
 /** GitHub alert per finding: red for critical, orange for major, blue for minor, green for maintainability. */
 const ALERT = { critical: 'CAUTION', major: 'WARNING', minor: 'NOTE' };
-const alertOf = (finding) => (finding.kind === 'bug' ? ALERT[finding.severity] ?? 'NOTE' : 'TIP');
+const alertOf = (finding) => (blocks(finding) ? ALERT[finding.severity] ?? 'NOTE' : 'TIP');
 const flat = (text) => neutralize(text).replace(/\s*\n\s*/g, ' ').trim();
 
 /** `file:line`, linked to the reviewed commit when the repo is known (CI). */
@@ -70,7 +75,8 @@ export function agentPrompt(finding) {
  * @param {{ where?: string | null, extra?: string[], prompt?: boolean }} [options] where: the location line (none inline: the comment sits on it)
  */
 export function findingBlock(finding, { where = null, extra = [], prompt = true } = {}) {
-  const meta = [where, finding.severity, finding.status === 'plausible' ? 'plausible' : null, ...extra].filter(Boolean).join(' · ');
+  const kind = finding.kind === 'security' || finding.kind === 'performance' ? finding.kind : null; // a bug needs no label
+  const meta = [where, finding.severity, kind, finding.status === 'plausible' ? 'plausible' : null, ...extra].filter(Boolean).join(' · ');
   const body = [
     finding.why && `**Why:** ${flat(finding.why)}`,
     finding.fix && `**Fix:** ${flat(finding.fix)}`,
@@ -86,8 +92,8 @@ export function findingBlock(finding, { where = null, extra = [], prompt = true 
 function headline(result, groups) {
   if (result.status === 'incomplete') return 'not completed';
   const shown = [...groups.full, ...groups.collapsed];
-  const bugs = shown.filter((f) => f.kind === 'bug').length;
-  const others = shown.length - bugs + groups.hidden.length;
+  const bugs = shown.filter(blocks).length;
+  const others = shown.length - bugs + groups.touched.length + groups.hidden.length;
   if (bugs) return `${bugs} to fix`;
   if (others) return `nothing blocking · ${others} to consider`;
   return 'all clear';
@@ -98,7 +104,8 @@ function status(result, groups) {
   if (result.status === 'nothing') return `**Nothing new to review**${result.since ? ` since ${result.since.slice(0, 7)}` : ''}.`;
   const shown = [...groups.full, ...groups.collapsed];
   // severities outside `severities` (minor by default) are counted apart, so the line agrees with the title and the list
-  const others = groups.hidden.length ? ` · ${groups.hidden.length} ${[...new Set(groups.hidden.map((f) => f.severity))].join('/')}` : '';
+  const touched = groups.touched.length ? ` · ${groups.touched.length} already there` : '';
+  const others = `${touched}${groups.hidden.length ? ` · ${groups.hidden.length} ${[...new Set(groups.hidden.map((f) => f.severity))].join('/')}` : ''}`;
   if (result.incremental) {
     const stillOpen = shown.filter((f) => f.previous).length;
     return `**This push:** ${groups.fixed.length} fixed · ${stillOpen} still open · ${shown.length - stillOpen} new${others}`;
@@ -134,13 +141,17 @@ export function usageLine(passes) {
 export function renderSummary(result) {
   const groups = classify(result);
   const linkBase = result.linkBase ?? null;
-  const bugs = groups.full.filter((f) => f.kind === 'bug');
-  const maintainability = groups.full.filter((f) => f.kind !== 'bug');
+  const bugs = groups.full.filter(blocks);
+  const maintainability = groups.full.filter((f) => !blocks(f));
   const block = (f) => findingBlock(f, { where: location(f, linkBase), extra: f.found ? [`found in ${f.found.slice(0, 7)}`] : [] });
   const lines = [renderMarker(result.marker), `### <img src="${MASCOT_URL}" width="48" height="36" alt=""> reins review · ${headline(result, groups)}`, '', status(result, groups), ''];
   if (result.message && result.status !== 'incomplete') lines.push('> [!NOTE]', `> ${flat(result.message)}`, '');
   for (const finding of bugs) lines.push(...block(finding));
   if (maintainability.length) lines.push('**Maintainability** (does not block)', '', ...maintainability.flatMap(block));
+  if (groups.touched.length) {
+    lines.push('**Already there, in code this change touched** (does not block: fix it while you are here)', '');
+    lines.push(...groups.touched.flatMap((f) => findingBlock(f, { where: location(f, linkBase), extra: ['already there'] })));
+  }
   lines.push(...details(`More findings (${groups.collapsed.length})`, groups.collapsed.map((f) => oneLine(f, linkBase))));
   const hiddenSeverities = [...new Set(groups.hidden.map((f) => f.severity))].join('/');
   lines.push(...details(`${hiddenSeverities.charAt(0).toUpperCase()}${hiddenSeverities.slice(1)} findings (${groups.hidden.length})`, groups.hidden.map((f) => oneLine(f, linkBase))));
@@ -169,6 +180,7 @@ export function renderJson(result) {
       since: result.since,
       message: result.message,
       findings: [...groups.full, ...groups.collapsed],
+      touched: groups.touched,
       hidden: groups.hidden,
       fixed: groups.fixed,
       rejected: groups.rejected,
@@ -193,7 +205,7 @@ export function renderFindingsList(state) {
   if (!open.length) return `No open findings in the reins review${state.sha ? ` of ${state.sha.slice(0, 7)}` : ''}.`;
   const lines = [`Open findings of the reins review of ${state.sha.slice(0, 7)} (${open.length}):`, ''];
   open.forEach((f, index) => {
-    lines.push(`${index + 1}. **${f.severity}** ${where(f)}. ${f.title} (id ${f.id}${f.status === 'plausible' ? ', plausible' : ''}${f.posted ? ', has a thread on its line' : ''})`);
+    lines.push(`${index + 1}. **${f.severity}** ${where(f)}. ${f.title} (id ${f.id}${f.status === 'plausible' ? ', plausible' : ''}${f.origin === 'touched' ? ', already there before this pull request' : ''}${f.posted ? ', has a thread on its line' : ''})`);
     if (f.why) lines.push(`   Why: ${f.why}`);
     if (f.fix) lines.push(`   Fix: ${f.fix}`);
     if (f.status === 'plausible' && f.reason) lines.push(`   To check: ${f.reason}`);

@@ -69,8 +69,8 @@ function runStage(stage, instructions, { root, config, env }, usage) {
 }
 
 /** What the marker keeps of an open finding: enough to list it for the agent and to re-check it next push. */
-const keep = ({ id, file, line, kind, title, severity, status, why, fix, reason, found, anchor, anchor_start, suggestion, posted }) =>
-  ({ id, file, line, kind, title, severity, status, why, fix, reason, found, anchor, anchor_start, suggestion, ...(posted ? { posted } : {}) });
+const keep = ({ id, file, line, kind, title, severity, origin, status, why, fix, reason, found, anchor, anchor_start, suggestion, posted }) =>
+  ({ id, file, line, kind, title, severity, ...(origin === 'touched' ? { origin } : {}), status, why, fix, reason, found, anchor, anchor_start, suggestion, ...(posted ? { posted } : {}) });
 
 /**
  * @param {{ root: string, values: Record<string, any>, out: (s: string) => void, err?: (s: string) => void, env: NodeJS.ProcessEnv }} ctx
@@ -194,7 +194,7 @@ export async function reviewWithOpencode(ctx, collected) {
     if (!candidates.length && !recheck.length) final = [];
     else if (config.maxCostPerRun !== null && spent() >= config.maxCostPerRun) {
       result.message = `Not verified: the find pass already spent $${spent().toFixed(2)} of max-cost-per-run ($${config.maxCostPerRun.toFixed(2)}).`;
-      final = candidates.map((c) => ({ ...c, status: 'plausible', severity: c.kind === 'bug' ? 'major' : 'minor', why: c.trigger, fix: '', reason: 'not verified (cost cap)', found: head }));
+      final = candidates.map((c) => ({ ...c, status: 'plausible', severity: c.kind === 'maintainability' ? 'minor' : 'major', why: c.trigger, fix: '', reason: 'not verified (cost cap)', found: head }));
       final.push(...recheck.map((f) => ({ ...f, previous: true })));
     } else {
       // opencode prices tokens with its models.dev catalog: a cost of 0 means the model has no price there (local, free
@@ -204,7 +204,7 @@ export async function reviewWithOpencode(ctx, collected) {
         result.message = `max-cost-per-run was not applied: ${[...new Set(usage.map((p) => p.model))].join(', ')} has no price in opencode's model catalog (models.dev), so the cost of this review is unknown.`;
       }
       const { run, json } = runStage('verify', verifyInstructions(prefix, change, candidates, recheck), stage, usage);
-      const unverified = candidates.map((c) => ({ ...c, status: 'plausible', severity: c.kind === 'bug' ? 'major' : 'minor', why: c.trigger, fix: '', reason: 'not verified', found: head }));
+      const unverified = candidates.map((c) => ({ ...c, status: 'plausible', severity: c.kind === 'maintainability' ? 'minor' : 'major', why: c.trigger, fix: '', reason: 'not verified', found: head }));
       if (!json) return fail('verify pass', run, unverified);
       final = validateFindings(json.findings, { files, openIds, stage: 'final', sha: head });
     }

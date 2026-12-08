@@ -8,7 +8,7 @@ import { cli, git, tempDir } from './helpers.js';
 import { parseReviewConfig } from '../src/review/config.js';
 import { hashFileDiff, parseMarker, planRange, renderMarker, splitDiff, unquoteGitPath } from '../src/review/marker.js';
 import { OPENCODE_CONFIG, parseEvents } from '../src/review/opencode.js';
-import { extractJson, findingId, validateFindings } from '../src/review/passes.js';
+import { extractJson, findInstructions, findingId, singleInstructions, validateFindings, verifyInstructions } from '../src/review/passes.js';
 import { renderFindingsList, renderSummary, neutralize } from '../src/review/render.js';
 import { hunksOf, inlinePlan, placeAnchor } from '../src/review/inline.js';
 import { budgetDiff } from '../src/review/run.js';
@@ -185,6 +185,49 @@ test('render: mentions neutralized, severities filtered, max-findings collapses,
   assert.match(md, /<sub>Reviewed 1 of 3 files[^\n]*<br>m\/x find 3 steps · 21k in \(20k cached\) \/ 100 out · \$0\.01<\/sub>\n$/);
 });
 
+test('already there: a problem that predates the change, in lines it moves or rewrites, is listed apart and never blocks', () => {
+  const finding = (n, severity, extra = {}) => ({ id: `f${n}`, file: 'src/a.js', line: n, kind: 'bug', title: `Problem ${n}`, severity, status: 'confirmed', why: 'w', fix: 'f', ...extra });
+  const base = { status: 'done', incremental: false, since: null, severities: ['critical', 'major'], maxFindings: 6, files: { reviewed: 2, total: 2, unchanged: 0, ignored: 0 }, notes: [], passes: [], message: null, marker: { v: 1, sha: 'def', files: {}, open: [] } };
+  const md = renderSummary({ ...base, findings: [finding(1, 'major', { origin: 'touched' })] });
+  assert.match(md.split('\n')[1], /reins review · nothing blocking · 1 to consider$/, 'not counted as a bug to fix');
+  assert.equal(md.split('\n')[3], '**Nothing blocking** in 2 reviewed files · 1 already there');
+  assert.match(md, /\*\*Already there, in code this change touched\*\* \(does not block: fix it while you are here\)\n\n> \[!WARNING\]\n> \*\*Problem 1\*\*\n> `src\/a\.js:1` · major · already there\n/);
+  const both = renderSummary({ ...base, findings: [finding(1, 'major', { origin: 'touched' }), finding(2, 'major'), finding(3, 'minor', { origin: 'touched' })] });
+  assert.match(both.split('\n')[1], /reins review · 1 to fix$/);
+  assert.equal(both.split('\n')[3], '**1 finding** in 2 reviewed files · 1 already there · 1 minor', 'a minor one stays with the minor findings');
+  const plan = inlinePlan([finding(1, 'major', { origin: 'touched', anchor: 1 })], { inline: ['critical', 'major'], severities: ['critical', 'major'], hunks: new Map([['src/a.js', [{ start: 1, end: 5 }]]]), previousOpen: [] });
+  assert.equal(plan.comments.length, 0, 'no thread on its line');
+  const [kept] = validateFindings([{ file: 'src/a.js', line: 1, title: 'Problem 1', status: 'confirmed', severity: 'major', origin: 'touched' }], { files: new Set(['src/a.js']), stage: 'final', sha: 'abc' });
+  assert.equal(kept.origin, 'touched');
+  const [carried] = validateFindings([{ id: kept.id, file: 'src/a.js', line: 1, title: 'Problem 1', status: 'confirmed', severity: 'major' }], { files: new Set(['src/a.js']), openIds: new Map([[kept.id, kept]]), stage: 'final', sha: 'abd' });
+  assert.equal(carried.origin, 'touched', 'kept on the next push when the model leaves it out');
+  const [plain] = validateFindings([{ file: 'src/a.js', line: 2, title: 'Problem 2', origin: 'elsewhere' }], { files: new Set(['src/a.js']), stage: 'final', sha: 'abc' });
+  assert.equal(plain.origin, 'change');
+  assert.match(renderFindingsList({ sha: 'abcdef1', open: [kept] }), /already there before this pull request/);
+});
+
+test('kinds: security and performance block like bugs, carry their label, and are kept by validation', () => {
+  const finding = (n, kind, severity = 'major') => ({ id: `k${n}`, file: 'src/a.js', line: n, kind, title: `Kind ${n}`, severity, status: 'confirmed', why: 'w', fix: 'f' });
+  const base = { status: 'done', incremental: false, since: null, severities: ['critical', 'major'], maxFindings: 6, files: { reviewed: 1, total: 1, unchanged: 0, ignored: 0 }, notes: [], passes: [], message: null, marker: { v: 1, sha: 'def', files: {}, open: [] } };
+  const md = renderSummary({ ...base, findings: [finding(1, 'security', 'critical'), finding(2, 'performance'), finding(3, 'maintainability')] });
+  assert.match(md.split('\n')[1], /reins review · 2 to fix$/, 'maintainability does not count');
+  assert.match(md, /> \[!CAUTION\]\n> \*\*Kind 1\*\*\n> `src\/a\.js:1` · critical · security\n/);
+  assert.match(md, /> \[!WARNING\]\n> \*\*Kind 2\*\*\n> `src\/a\.js:2` · major · performance\n/);
+  assert.match(md, /\*\*Maintainability\*\* \(does not block\)\n\n> \[!TIP\]\n> \*\*Kind 3\*\*/);
+  const kept = validateFindings([{ file: 'src/a.js', line: 1, title: 'N+1', kind: 'performance' }, { file: 'src/a.js', line: 9, title: 'XSS', kind: 'security' }], { files: new Set(['src/a.js']), stage: 'final', sha: 'abc' });
+  assert.deepEqual(kept.map((f) => [f.kind, f.severity]), [['performance', 'major'], ['security', 'major']]);
+});
+
+test('instructions: severity is defined by its effect, and predating the change is no reason to reject in touched lines', () => {
+  const change = { files: ['src/a.js'], diff: 'diff', omitted: [], deleted: [], since: null, base: 'main' };
+  for (const text of [verifyInstructions('P', change, [], []), singleInstructions('P', change, [])]) {
+    assert.match(text, /A bug whose\s+effect a user can see is at least major/);
+    assert.match(text, /mark it "touched"/);
+    assert.match(text, /"severity", "origin"/);
+  }
+  assert.match(findInstructions('P', change), /Problems in lines the change moves or\nrewrites count, even when the same code was there before\./);
+});
+
 test('diff budget: code before tests, whole files while they fit, the rest listed', () => {
   const chunks = new Map([['src/a.test.js', 'T'.repeat(30)], ['src/a.js', 'A'.repeat(60)], ['src/b.js', 'B'.repeat(60)]]);
   const { diff, omitted } = budgetDiff(['src/a.test.js', 'src/a.js', 'src/b.js'], chunks, 100);
@@ -267,7 +310,7 @@ test('review --executor opencode: two passes, then incremental: nothing new cost
   assert.equal(calls().length, 2);
   assert.deepEqual([find.verify, verify.verify], [false, true]);
   assert.match(find.input, /```diff\n[\s\S]*\+const y = 3;/);
-  assert.match(find.input, /1\. Logic:[\s\S]*3\. Outside input and permissions:[\s\S]*6\. Concurrency and order:/, 'the find pass goes through the general questions');
+  assert.match(find.input, /1\. Logic:[\s\S]*3\. Security:[\s\S]*6\. Concurrency and order:[\s\S]*7\. Cost as data grows:/, 'the find pass goes through the general questions');
   assert.doesNotMatch(find.input, /pnpm-lock/);
   assert.equal(find.env.project, '1', 'the repo opencode.json is never loaded');
   assert.equal(find.env.gh, undefined, 'no GitHub token reaches the model');

@@ -1,7 +1,7 @@
 # Review checklist
 
 Used by the `reins-reviewer` agent and by `reins review`. Short and general on purpose. A team adds its own items in
-`.reins/review/checklist.md` (performance, accessibility, translations, its own rules): they are added to these, not instead.
+`.reins/review/checklist.md` (accessibility, translations, its own rules): they are added to these, not instead.
 
 - [ ] `reins check` passes: no new violations, baseline didn't grow (or the PR says why).
 - [ ] Imports respect layers and domains; other domains are used through their public API.
@@ -15,3 +15,5 @@ Used by the `reins-reviewer` agent and by `reins review`. Short and general on p
 - [ ] Unusual values: empty, null, very long, duplicated, a number as text, another time zone or language (an empty list from the API, a 200-character name, a date shown a day off).
 - [ ] Failure halfway: a step that fails, times out or runs twice leaves no half-done state (data half saved, a double submit, a retry that charges twice).
 - [ ] Concurrency and order: two at once, or answers out of order (two requests on one record, a stale response over a newer one).
+- [ ] Security: no secret, token or personal data in code, logs, URLs or the browser; a value from outside never reaches HTML, a redirect or a query unchecked; a new route or action keeps the sign-in and permission checks of its neighbours.
+- [ ] Cost as data grows: no request or query per item in a loop, no work on every keystroke or render that could wait, no whole list loaded without a limit or page (a list of candidates that is 20 today and 20,000 next year).
