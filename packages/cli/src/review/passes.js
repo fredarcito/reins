@@ -81,6 +81,18 @@ const SEVERITY = [
   'really be missing (other code already checks it, the field is optional in a type or schema).',
 ].join('\n');
 
+/**
+ * Files where bugs hide in the rare case: the find pass names them, and only then the edge pass runs (edgeInstructions).
+ * Bench of 2026-12-08 (proposal 3.7): a cut model answer read as a clean review, an origin a later push could downgrade;
+ * a general review with any model found 0-2 of 5 such bugs in reins' own PR.
+ */
+const EDGE_FILES = [
+  '"edge_files": the changed files (paths) where this change itself parses text by hand (a string, a file, a model answer,',
+  'a format it splits or scans) or keeps state for a later run (a cache or storage it writes, a stored marker or file, a',
+  'retry, a poll, a timer, a queue). Fetching data from an API and showing it is not that, nor reading a URL parameter',
+  'or a form: an empty list for most UI changes.',
+].join('\n');
+
 /** What the change does, for the summary's first lines: someone who has not read the diff should get its shape. */
 const OVERVIEW =
   '"overview": two to four short sentences on what this change does, by the behavior a user or caller sees (not file by file), for someone who has not read it.';
@@ -139,11 +151,50 @@ export function findInstructions(prefix, change) {
     '',
     LENSES,
     '',
-    `End your answer with one fenced \`\`\`json block: {"findings": [ ... ], "overview": "..."}, each finding with ${FINDING_FIELDS},`,
-    '"trigger" (the situation that makes it happen) and "evidence" (the code you read that shows it). An empty list if there is nothing.',
+    `End your answer with one fenced \`\`\`json block: {"findings": [ ... ], "overview": "...", "edge_files": [ ... ]}, each finding with`,
+    `${FINDING_FIELDS}, "trigger" (the situation that makes it happen) and "evidence" (the code you read that shows it). An empty`,
+    'list if there is nothing.',
     OVERVIEW,
+    EDGE_FILES,
     '',
   ].join('\n');
+}
+
+/**
+ * Between find and verify, only when the find pass named edge files: the rare cases a general pass walks past.
+ * @param {string} prefix
+ * @param {object} change
+ * @param {string[]} edgeFiles
+ */
+export function edgeInstructions(prefix, change, edgeFiles) {
+  return [
+    prefix,
+    changeSection(change),
+    '## Your task',
+    '',
+    `Look only for problems in rare cases, in these files of the change: ${edgeFiles.map((f) => `\`${f}\``).join(', ')}. A first`,
+    'reviewer already covered the common path. Read the code they call before deciding. Go through each question:',
+    '1. Input in an odd shape: cut halfway, empty, duplicated, nested inside itself, with text around it, or written by an',
+    '   older version of the code (saved before this change). What does the code return? Can a broken input read as a valid',
+    '   result, such as an empty list that means "nothing to do" or "all is well"?',
+    '2. A dependency that throws or is not there: storage disabled, a file missing, a request failing. Does the code stop',
+    '   safely, or does it go on as if it worked, or loop?',
+    '3. The next run: a retry, a second run on the same data, a run that sees only part of the work, results in another',
+    '   order. Does what was saved still mean the same? Can a later run that sees less overwrite what an earlier one decided?',
+    '4. Things that keep running: a timer, a poll, a listener, a subscription. Is it stopped on every path (done, error,',
+    '   leaving the page or process), and not started twice?',
+    'Report only what can happen with the code as it is, in lines this change adds, moves or rewrites. An empty list is fine.',
+    '',
+    `End your answer with one fenced \`\`\`json block: {"findings": [ ... ]}, each finding with ${FINDING_FIELDS},`,
+    '"trigger" (the input or run that makes it happen) and "evidence" (the code you read that shows it).',
+    '',
+  ].join('\n');
+}
+
+/** The edge files the find pass named, kept to files under review. */
+export function edgeFilesOf(json, files) {
+  const named = Array.isArray(json?.edge_files) ? json.edge_files : [];
+  return [...new Set(named.filter((f) => typeof f === 'string').map((f) => f.replace(/^\.?\//, '')))].filter((f) => files.has(f));
 }
 
 /**
@@ -164,7 +215,8 @@ export function verifyInstructions(prefix, change, candidates, open) {
     '- "plausible": it depends on something you cannot see (an API, data, configuration); say in "reason" what to check;',
     '- "rejected": it does not happen, or it is out of scope; say why in "reason" (one line).',
     BAR,
-    'Add nothing of your own, unless checking a candidate shows a real bug next to it.',
+    'Add nothing of your own, unless checking a candidate shows a real bug next to it. Two candidates that are the same',
+    'problem: confirm one and reject the other as a duplicate.',
     ...openSection(open),
     '',
     SEVERITY,

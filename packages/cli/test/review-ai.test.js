@@ -236,11 +236,13 @@ test('already there: a problem that predates the change, in lines it moves or re
   const finding = (n, severity, extra = {}) => ({ id: `f${n}`, file: 'src/a.js', line: n, kind: 'bug', title: `Problem ${n}`, severity, status: 'confirmed', why: 'w', fix: 'f', ...extra });
   const base = { status: 'done', incremental: false, since: null, severities: ['critical', 'major'], maxFindings: 6, files: { reviewed: 2, total: 2, unchanged: 0, ignored: 0 }, notes: [], passes: [], message: null, marker: { v: 1, sha: 'def', files: {}, open: [] } };
   const md = asText(renderSummary({ ...base, findings: [finding(1, 'major', { origin: 'touched' })] }));
-  assert.match(md.split('\n')[1], /reins review · nothing blocking · 1 to consider$/, 'not counted as a bug to fix');
+  assert.match(md.split('\n')[1], /reins review · nothing blocking · 1 already there$/, 'not a bug to fix, but named in the title');
   assert.equal(md.split('\n')[3], '**Nothing blocking** in 2 reviewed files · 1 already there');
   assert.match(md, /\*\*Already there, in code this change touched\*\* \(does not block: fix it while you are here\)\n\n> \[!WARNING\]\n> \*\*Problem 1\*\*\n> `src\/a\.js:1` · major · already there\n/);
   const both = renderSummary({ ...base, findings: [finding(1, 'major', { origin: 'touched' }), finding(2, 'major'), finding(3, 'minor', { origin: 'touched' })] });
-  assert.match(both.split('\n')[1], /reins review · 1 to fix$/);
+  assert.match(both.split('\n')[1], /reins review · 1 to fix · 1 already there$/);
+  const order = renderSummary({ ...base, findings: [finding(1, 'major', { origin: 'touched' }), finding(2, 'minor', { kind: 'maintainability' })], severities: ['critical', 'major', 'minor'] });
+  assert.ok(order.indexOf('**Already there') < order.indexOf('**Maintainability**'), 'already there comes before maintainability');
   assert.equal(both.split('\n')[3], '**1 finding** in 2 reviewed files · 1 already there · 1 minor', 'a minor one stays with the minor findings');
   const plan = inlinePlan([finding(1, 'major', { origin: 'touched', anchor: 1 })], { inline: ['critical', 'major'], severities: ['critical', 'major'], hunks: new Map([['src/a.js', [{ start: 1, end: 5 }]]]), previousOpen: [] });
   assert.equal(plan.comments.length, 0, 'no thread on its line');
@@ -282,7 +284,7 @@ test('instructions: a problem that needs an API to change its answer is minor; e
     assert.match(text, /a problem that needs that is "minor", unless the code or a note shows the value can/);
   }
   for (const text of [findInstructions('P', change), verifyInstructions('P', change, [], []), singleInstructions('P', change, [])]) {
-    assert.match(text, /\{"findings": \[ \.\.\. \], "overview": "\.\.\."\}/);
+    assert.match(text, /\{"findings": \[ \.\.\. \], "overview": "\.\.\."(, "edge_files": \[ \.\.\. \])?\}/);
     assert.match(text, /"overview": two to four short sentences/);
   }
   assert.equal(extractJson('```json\n{"findings": [], "overview": "x"}\n```')?.overview, 'x', 'findings first: the fallback scan still finds it');
@@ -324,8 +326,13 @@ const findings = process.env.FAKE_MODE === 'fixed' && input.includes('## Candida
   ? openIds.map((id) => ({ id, status: 'fixed' }))
   : input.includes('## Candidates')
   ? [{ file: 'src/a.js', line: 2, kind: 'bug', title: 'y changed meaning', status: 'confirmed', severity: 'major', why: 'callers expect 2', fix: 'keep 2', anchor: 2, suggestion: 'const y = 2;' }]
+  : input.includes('Look only for problems in rare cases')
+  ? [{ file: 'src/a.js', line: 2, kind: 'bug', title: 'y changed meaning', trigger: 't', evidence: 'e' }, { file: 'src/a.js', line: 1, kind: 'bug', title: 'x lost on retry', trigger: 'a retry', evidence: 'e' }]
   : [{ file: 'src/a.js', line: 2, kind: 'bug', title: 'y changed meaning', trigger: 't', evidence: 'e' }];
-const text = process.env.FAKE_MODE === 'nojson' ? 'I found nothing worth saying.' : 'Review done.\\n\`\`\`json\\n' + JSON.stringify({ findings, overview: input.includes('## Candidates') ? 'Verify overview.' : 'Find overview.' }) + '\\n\`\`\`';
+// FAKE_EDGE: the edge files the find pass names
+const edges = process.env.FAKE_EDGE && !input.includes('## Candidates') ? { edge_files: process.env.FAKE_EDGE.split(',') } : {};
+const noJson = process.env.FAKE_MODE === 'nojson' || (process.env.FAKE_MODE === 'verifynojson' && input.includes('## Candidates'));
+const text = noJson ? 'I found nothing worth saying.' : 'Review done.\\n\`\`\`json\\n' + JSON.stringify({ findings, overview: input.includes('## Candidates') ? 'Verify overview.' : 'Find overview.', ...edges }) + '\\n\`\`\`';
 emit({ type: 'text', part: { text } });
 emit({ type: 'step_finish', part: { tokens: { input: 1000, output: 100, reasoning: 0, cache: { read: 0, write: 0 } }, ...(process.env.FAKE_NOCOST ? {} : { cost: 0.01 }) } });
 `;
@@ -445,6 +452,24 @@ test('review --executor opencode: opencode missing gives the pinned install line
   assert.match(r.stderr, /opencode is not installed\. Install the version pinned in \.reins\/review\/config\.yml: npm i -g opencode-ai@1\.1\.31/);
 });
 
+test('review --executor opencode: a failed verify pass lists an open finding found again once, and a closed one not at all', async () => {
+  const { dir, env } = reviewRepo();
+  mkdirSync(path.join(dir, '.reins/review'), { recursive: true });
+  writeFileSync(path.join(dir, '.reins/review/config.yml'), CONFIG);
+  const first = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main'], { env });
+  assert.equal(first.code, 0, first.stderr);
+  const previous = path.join(dir, 'previous.md');
+  writeFileSync(previous, first.stdout);
+  const failed = JSON.parse((await cli(dir, ['review', '--executor', 'opencode', '--base', 'main', '--json', '--full', '--previous', previous], { env: { ...env, FAKE_MODE: 'verifynojson' } })).stdout);
+  assert.equal(failed.status, 'incomplete');
+  assert.equal(failed.findings.filter((f) => f.title === 'y changed meaning').length, 1, 'the open one, not a second unverified copy');
+  const [open] = failed.findings;
+  const dismissedFile = path.join(dir, 'dismissed.json');
+  writeFileSync(dismissedFile, JSON.stringify([{ id: open.id, reason: 'intended' }]));
+  const closed = JSON.parse((await cli(dir, ['review', '--executor', 'opencode', '--base', 'main', '--json', '--full', '--previous', previous, '--dismissed', dismissedFile], { env: { ...env, FAKE_MODE: 'verifynojson' } })).stdout);
+  assert.equal(closed.findings.filter((f) => f.title === 'y changed meaning').length, 0, 'closed by a person: not back as unverified');
+});
+
 test('inline: hunks of the new version, anchors inside them, suggestions only when small and well placed', () => {
   const chunk = 'diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1,3 +1,4 @@\n a\n-b\n+B\n+C\n c\n@@ -20,2 +21,0 @@\n-x\n-y\n@@ -40 +40 @@\n-z\n+Z\n';
   assert.deepEqual(hunksOf(chunk), [{ start: 1, end: 4 }, { start: 40, end: 40 }], 'a hunk that only deletes has no line to comment');
@@ -484,6 +509,24 @@ test('findings list for the coding agent', () => {
   const list = renderFindingsList(state);
   assert.match(list, /^Open findings of the reins review of abcdef1 \(2\):\n\n1\. \*\*critical\*\* `src\/a\.js:2`\. Total ignores credits \(id c1, plausible, has a thread on its line\)\n {3}Why: w\n {3}Fix: f\n {3}To check: check the API\n {3}Suggested replacement for lines 2-2:\n {3}```\n {3}total -= credits;\n {3}```\n2\. \*\*minor\*\*/);
   assert.equal(renderFindingsList({ ...state, open: [] }), 'No open findings in the reins review of abcdef1.');
+});
+
+test('review --executor opencode: the edge pass runs only on the edge files the find pass names, its candidates verified once', async () => {
+  const { dir, env, calls } = reviewRepo();
+  mkdirSync(path.join(dir, '.reins/review'), { recursive: true });
+  writeFileSync(path.join(dir, '.reins/review/config.yml'), CONFIG);
+  const outside = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main', '--json'], { env: { ...env, FAKE_EDGE: 'src/elsewhere.js' } });
+  assert.equal(outside.code, 0, outside.stderr);
+  assert.equal(calls().length, 2, 'a file not under review starts no edge pass');
+  const run = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main', '--json'], { env: { ...env, FAKE_EDGE: 'src/a.js' } });
+  assert.equal(run.code, 0, run.stderr);
+  const [, , , edge, verify] = calls();
+  assert.equal(calls().length, 5);
+  assert.match(edge.input, /Look only for problems in rare cases, in these files of the change: `src\/a\.js`/);
+  assert.equal(verify.verify, true);
+  const candidates = JSON.parse(verify.input.split('## Candidates')[1].match(/```json\n([\s\S]*?)\n```/)[1]).findings;
+  assert.deepEqual(candidates.map((c) => c.title), ['y changed meaning', 'x lost on retry'], 'the same finding from both passes is a single candidate');
+  assert.deepEqual(JSON.parse(run.stdout).usage.map((u) => u.stage), ['find', 'edges', 'verify']);
 });
 
 test('review --executor opencode --json: inline comments, then their threads resolved when fixed; --findings', async () => {

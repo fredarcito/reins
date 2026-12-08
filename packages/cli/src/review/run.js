@@ -8,7 +8,7 @@ import { CliError } from '../context.js';
 import { CONFIG_FILE, CONFIG_TEMPLATE, loadReviewConfig } from './config.js';
 import { hashFileDiff, parseMarker, planRange, splitDiff } from './marker.js';
 import { opencodeInstalled, runPass } from './opencode.js';
-import { extractJson, findInstructions, overviewOf, singleInstructions, stablePrefix, validateFindings, verifyInstructions } from './passes.js';
+import { edgeFilesOf, edgeInstructions, extractJson, findInstructions, overviewOf, singleInstructions, stablePrefix, validateFindings, verifyInstructions } from './passes.js';
 import { renderJson, renderSummary } from './render.js';
 import { hunksOf, inlinePlan } from './inline.js';
 
@@ -199,12 +199,23 @@ export async function reviewWithOpencode(ctx, collected) {
       if (!json) return fail('find pass', run);
       result.overview = overviewOf(json);
       candidates = validateFindings(json.findings, { files, stage: 'find', sha: head });
+      // the rare cases, only where the find pass saw parsing or state kept for later; its candidates are verified like the rest
+      const edgeFiles = edgeFilesOf(json, new Set(toRead));
+      if (edgeFiles.length && !(config.maxCostPerRun !== null && spent() >= config.maxCostPerRun)) {
+        const edges = runStage('edges', edgeInstructions(prefix, change, edgeFiles), stage, usage);
+        const seen = new Set(candidates.map((c) => c.id));
+        if (edges.json) candidates.push(...validateFindings(edges.json.findings, { files, stage: 'find', sha: head }).filter((c) => !seen.has(c.id)));
+        else ctx.err?.(`! warning  the edge pass did not complete (${edges.run.model}): ${edges.run.error ?? 'no valid JSON block'}; the review goes on without it`);
+      }
     }
+    // Candidates nobody verified, for the cost cap and a failed verify pass. An open finding the find pass named again
+    // (same id) is listed once, as the open one: a second copy would post a second thread. One a person closed stays closed.
+    const unchecked = (reason) => candidates.filter((c) => !openIds.has(c.id) && !dismissed.has(c.id)).map((c) => ({ ...c, status: 'plausible', severity: c.kind === 'maintainability' ? 'minor' : 'major', why: c.trigger, fix: '', reason, found: head, unverified: true }));
     if (!candidates.length && !recheck.length) final = [];
     else if (config.maxCostPerRun !== null && spent() >= config.maxCostPerRun) {
       result.message = `Not verified: the find pass already spent $${spent().toFixed(2)} of max-cost-per-run ($${config.maxCostPerRun.toFixed(2)}).`;
       // not verified, so not known to be the change's own (it may predate it): listed, never blocking, no thread
-      final = candidates.map((c) => ({ ...c, status: 'plausible', severity: c.kind === 'maintainability' ? 'minor' : 'major', why: c.trigger, fix: '', reason: 'not verified (cost cap)', found: head, unverified: true }));
+      final = unchecked('not verified (cost cap)');
       final.push(...recheck.map((f) => ({ ...f, previous: true })));
     } else {
       // opencode prices tokens with its models.dev catalog: a cost of 0 means the model has no price there (local, free
@@ -214,8 +225,7 @@ export async function reviewWithOpencode(ctx, collected) {
         result.message = `max-cost-per-run was not applied: ${[...new Set(usage.map((p) => p.model))].join(', ')} has no price in opencode's model catalog (models.dev), so the cost of this review is unknown.`;
       }
       const { run, json } = runStage('verify', verifyInstructions(prefix, change, candidates, recheck), stage, usage);
-      const unverified = candidates.map((c) => ({ ...c, status: 'plausible', severity: c.kind === 'maintainability' ? 'minor' : 'major', why: c.trigger, fix: '', reason: 'not verified', found: head, unverified: true }));
-      if (!json) return fail('verify pass', run, unverified);
+      if (!json) return fail('verify pass', run, unchecked('not verified'));
       result.overview = overviewOf(json) ?? result.overview; // the verify pass read the code around it: its words first
       final = validateFindings(json.findings, { files, openIds, stage: 'final', sha: head });
     }

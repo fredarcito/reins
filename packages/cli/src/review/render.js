@@ -111,10 +111,12 @@ function headline(result, groups) {
   if (result.status === 'incomplete') return 'not completed';
   const shown = [...groups.full, ...groups.collapsed];
   const bugs = shown.filter(blocks).length;
-  const others = shown.length - bugs + groups.touched.length + groups.hidden.length;
-  if (bugs) return `${bugs} to fix`;
-  if (others) return `nothing blocking · ${others} to consider`;
-  return 'all clear';
+  // A problem already there does not block, but it is named in the title: "to consider" buried a catch that returned
+  // the error as data (~100 Bugsnag errors an hour) in the bench against plain Haiku (proposal 3.7).
+  const touched = groups.touched.filter(isProblem).length;
+  const others = shown.length - bugs + groups.touched.length - touched + groups.hidden.length;
+  const parts = [bugs ? `${bugs} to fix` : 'nothing blocking', touched && `${touched} already there`, !bugs && others && `${others} to consider`].filter(Boolean);
+  return parts.length === 1 && !bugs ? 'all clear' : parts.join(' · ');
 }
 
 function status(result, groups) {
@@ -183,7 +185,6 @@ export function renderSummary(result) {
   if (result.overview && result.status !== 'incomplete') lines.push(`**What this ${result.incremental ? 'push' : 'pull request'} changes:** ${flat(result.overview)}`, '');
   if (result.message && result.status !== 'incomplete') lines.push('> [!NOTE]', `> ${flat(result.message)}`, '');
   for (const finding of bugs) lines.push(...block(finding));
-  if (maintainability.length) lines.push('**Maintainability** (does not block)', '', ...maintainability.flatMap(block));
   if (groups.touched.length) {
     // max-findings counts these too, after the change's own: the rest is listed collapsed
     const room = Math.max(0, result.maxFindings - groups.full.length);
@@ -191,6 +192,8 @@ export function renderSummary(result) {
     lines.push(...groups.touched.slice(0, room).flatMap((f) => findingBlock(f, { where: location(f, linkBase), extra: ['already there'] })));
     lines.push(...details(`More already there (${groups.touched.length - Math.min(room, groups.touched.length)})`, groups.touched.slice(room).map((f) => oneLine(f, linkBase))));
   }
+  // after the change's own problems and the ones already there: maintainability never blocks
+  if (maintainability.length) lines.push('**Maintainability** (does not block)', '', ...maintainability.flatMap(block));
   lines.push(...details(`More findings (${groups.collapsed.length})`, groups.collapsed.map((f) => oneLine(f, linkBase))));
   // the severities not shown in full: one collapsed list each, its pill and count as the title (like the counts row)
   for (const severity of SEVERITY_ORDER) {
