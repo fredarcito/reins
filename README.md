@@ -1,5 +1,7 @@
 # reins
 
+[![npm downloads](https://img.shields.io/npm/dt/@agentreins/cli?label=downloads)](https://www.npmjs.com/package/@agentreins/cli) [![npm version](https://img.shields.io/npm/v/@agentreins/cli)](https://www.npmjs.com/package/@agentreins/cli)
+
 **Hold the reins of your coding agents.** reins makes the agents you already use (Claude Code, Codex, Cursor or any other) respect your architecture and work from what the team already knows about the code, and reviews every pull request they open.
 
 **Who it is for:** teams that write code with AI agents, in a project with several areas or layers (a frontend with features and shared code, a Rails app, a Rust workspace), and that want those boundaries to hold no matter who or what writes the code.
