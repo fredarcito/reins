@@ -8,7 +8,7 @@ import { CliError } from '../context.js';
 import { CONFIG_FILE, CONFIG_TEMPLATE, loadReviewConfig } from './config.js';
 import { hashFileDiff, parseMarker, planRange, splitDiff } from './marker.js';
 import { opencodeInstalled, runPass } from './opencode.js';
-import { extractJson, findInstructions, singleInstructions, stablePrefix, validateFindings, verifyInstructions } from './passes.js';
+import { edgeFilesOf, edgeInstructions, extractJson, findInstructions, overviewOf, singleInstructions, stablePrefix, validateFindings, verifyInstructions } from './passes.js';
 import { renderJson, renderSummary } from './render.js';
 import { hunksOf, inlinePlan } from './inline.js';
 
@@ -49,7 +49,7 @@ export function budgetDiff(files, chunks, budget = DIFF_BUDGET) {
 }
 
 /** Runs a pass; on a provider failure, once more with the fallback model; on an answer without JSON, once more. */
-function runStage(stage, instructions, { root, config, env }, usage) {
+function runStage(stage, instructions, { root, config, env, warn }, usage) {
   const attempt = (model) => {
     const run = runPass({ root, model, instructions, timeoutMinutes: config.timeoutMinutes, env });
     usage.push({ stage, model, steps: run.steps, tokens: run.tokens, cost: run.cost });
@@ -59,18 +59,24 @@ function runStage(stage, instructions, { root, config, env }, usage) {
   if (run.missing) return { run, json: null };
   if (!run.ok && run.providerError && config.models.fallback) run = attempt(config.models.fallback);
   if (!run.ok) return { run, json: null };
+  // what an answer without JSON looked like, for the CI log: its size and how it ended (cut by a limit, or prose only)
+  const noJson = (text) => warn?.(`! warning  the ${stage} pass answered without a valid JSON block (${text.length} characters); it ended with: ${JSON.stringify(text.slice(-300))}`);
   let json = extractJson(run.text);
   if (!json) {
+    noJson(run.text);
     run = attempt(run.model);
     json = run.ok ? extractJson(run.text) : null;
-    if (run.ok && !json) run = { ...run, ok: false, error: 'the answer had no valid JSON block, twice' };
+    if (run.ok && !json) {
+      noJson(run.text);
+      run = { ...run, ok: false, error: 'the answer had no valid JSON block, twice' };
+    }
   }
   return { run, json };
 }
 
 /** What the marker keeps of an open finding: enough to list it for the agent and to re-check it next push. */
-const keep = ({ id, file, line, kind, title, severity, status, why, fix, reason, found, anchor, anchor_start, suggestion, posted }) =>
-  ({ id, file, line, kind, title, severity, status, why, fix, reason, found, anchor, anchor_start, suggestion, ...(posted ? { posted } : {}) });
+const keep = ({ id, file, line, kind, title, severity, origin, status, why, fix, reason, found, anchor, anchor_start, suggestion, posted, unverified }) =>
+  ({ id, file, line, kind, title, severity, ...(origin === 'touched' ? { origin } : {}), status, why, fix, reason, found, anchor, anchor_start, suggestion, ...(posted ? { posted } : {}), ...(unverified ? { unverified } : {}) });
 
 /**
  * @param {{ root: string, values: Record<string, any>, out: (s: string) => void, err?: (s: string) => void, env: NodeJS.ProcessEnv }} ctx
@@ -135,6 +141,7 @@ export async function reviewWithOpencode(ctx, collected) {
     notes: [],
     passes: usage,
     message: null,
+    overview: null,
     // links to the reviewed lines, when the CLI runs in GitHub Actions (the workflow checks out the PR head)
     linkBase: env.GITHUB_REPOSITORY ? `${env.GITHUB_SERVER_URL ?? 'https://github.com'}/${env.GITHUB_REPOSITORY}/blob/${head}` : null,
     inline: { comments: [], resolve: [] },
@@ -168,7 +175,7 @@ export async function reviewWithOpencode(ctx, collected) {
   const change = { files: toRead, diff, omitted, deleted, since: shownSince, base: collected.label };
   const files = new Set(plan.review);
   const openIds = new Map(previousOpen.map((f) => [f.id, f]));
-  const stage = { root, config, env };
+  const stage = { root, config, env, warn: ctx.err };
   const spent = () => usage.reduce((total, p) => total + p.cost, 0);
   const fail = (what, run, partial = []) => {
     result.status = 'incomplete';
@@ -183,18 +190,32 @@ export async function reviewWithOpencode(ctx, collected) {
   if (!config.models.verify) {
     const { run, json } = runStage('find', singleInstructions(prefix, change, recheck), stage, usage);
     if (!json) return fail('review', run);
+    result.overview = overviewOf(json);
     final = validateFindings(json.findings, { files, openIds, stage: 'final', sha: head });
   } else {
     let candidates = [];
     if (toRead.length || deleted.length) {
       const { run, json } = runStage('find', findInstructions(prefix, change), stage, usage);
       if (!json) return fail('find pass', run);
+      result.overview = overviewOf(json);
       candidates = validateFindings(json.findings, { files, stage: 'find', sha: head });
+      // the rare cases, only where the find pass saw parsing or state kept for later; its candidates are verified like the rest
+      const edgeFiles = edgeFilesOf(json, new Set(toRead));
+      if (edgeFiles.length && !(config.maxCostPerRun !== null && spent() >= config.maxCostPerRun)) {
+        const edges = runStage('edges', edgeInstructions(prefix, change, edgeFiles), stage, usage);
+        const seen = new Set(candidates.map((c) => c.id));
+        if (edges.json) candidates.push(...validateFindings(edges.json.findings, { files, stage: 'find', sha: head }).filter((c) => !seen.has(c.id)));
+        else ctx.err?.(`! warning  the edge pass did not complete (${edges.run.model}): ${edges.run.error ?? 'no valid JSON block'}; the review goes on without it`);
+      }
     }
+    // Candidates nobody verified, for the cost cap and a failed verify pass. An open finding the find pass named again
+    // (same id) is listed once, as the open one: a second copy would post a second thread. One a person closed stays closed.
+    const unchecked = (reason) => candidates.filter((c) => !openIds.has(c.id) && !dismissed.has(c.id)).map((c) => ({ ...c, status: 'plausible', severity: c.kind === 'maintainability' ? 'minor' : 'major', why: c.trigger, fix: '', reason, found: head, unverified: true }));
     if (!candidates.length && !recheck.length) final = [];
     else if (config.maxCostPerRun !== null && spent() >= config.maxCostPerRun) {
       result.message = `Not verified: the find pass already spent $${spent().toFixed(2)} of max-cost-per-run ($${config.maxCostPerRun.toFixed(2)}).`;
-      final = candidates.map((c) => ({ ...c, status: 'plausible', severity: c.kind === 'bug' ? 'major' : 'minor', why: c.trigger, fix: '', reason: 'not verified (cost cap)', found: head }));
+      // not verified, so not known to be the change's own (it may predate it): listed, never blocking, no thread
+      final = unchecked('not verified (cost cap)');
       final.push(...recheck.map((f) => ({ ...f, previous: true })));
     } else {
       // opencode prices tokens with its models.dev catalog: a cost of 0 means the model has no price there (local, free
@@ -204,8 +225,8 @@ export async function reviewWithOpencode(ctx, collected) {
         result.message = `max-cost-per-run was not applied: ${[...new Set(usage.map((p) => p.model))].join(', ')} has no price in opencode's model catalog (models.dev), so the cost of this review is unknown.`;
       }
       const { run, json } = runStage('verify', verifyInstructions(prefix, change, candidates, recheck), stage, usage);
-      const unverified = candidates.map((c) => ({ ...c, status: 'plausible', severity: c.kind === 'bug' ? 'major' : 'minor', why: c.trigger, fix: '', reason: 'not verified', found: head }));
-      if (!json) return fail('verify pass', run, unverified);
+      if (!json) return fail('verify pass', run, unchecked('not verified'));
+      result.overview = overviewOf(json) ?? result.overview; // the verify pass read the code around it: its words first
       final = validateFindings(json.findings, { files, openIds, stage: 'final', sha: head });
     }
   }

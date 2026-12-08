@@ -6,7 +6,11 @@ import { renderMarker } from './marker.js';
 export const neutralize = (text) => String(text ?? '').replace(/@(?=[\w-])/g, '@​');
 
 const OPEN = new Set(['confirmed', 'plausible']);
-const rank = (finding) => SEVERITY_ORDER.indexOf(finding.severity) * 2 + (finding.kind === 'bug' ? 0 : 1);
+/** A problem (bug, security, performance), not maintainability: its alert color and its place in the order. */
+const isProblem = (finding) => finding.kind !== 'maintainability';
+/** Problems block, unless they were already there before the change or were never verified (cost cap, failed pass). */
+export const blocks = (finding) => isProblem(finding) && finding.origin !== 'touched' && !finding.unverified;
+const rank = (finding) => SEVERITY_ORDER.indexOf(finding.severity) * 2 + (isProblem(finding) ? 0 : 1);
 const where = (finding) => `\`${finding.file}${finding.line ? `:${finding.line}` : ''}\``; // plain, for the agent's list
 
 /**
@@ -14,18 +18,21 @@ const where = (finding) => `\`${finding.file}${finding.line ? `:${finding.line}`
  *   tokens: { input: number, output: number, reasoning: number, cacheRead: number, cacheWrite: number } }} PassUsage
  * @typedef {{ status: 'done' | 'nothing' | 'incomplete', incremental: boolean, since: string | null, findings: object[],
  *   severities: string[], maxFindings: number, files: { reviewed: number, total: number, unchanged: number, ignored: number },
- *   notes: string[], passes: PassUsage[], message: string | null, linkBase?: string | null, dismissed?: { id: string, title?: string, file?: string, reason: string }[], inline?: { comments: object[], resolve: string[] }, marker: import('./marker.js').MarkerState }} ReviewResult
+ *   notes: string[], passes: PassUsage[], message: string | null, overview?: string | null, linkBase?: string | null, dismissed?: { id: string, title?: string, file?: string, reason: string }[], inline?: { comments: object[], resolve: string[] }, marker: import('./marker.js').MarkerState }} ReviewResult
  */
 
 /** Splits the findings for display. */
 export function classify(result) {
   const active = result.findings.filter((f) => OPEN.has(f.status)).sort((a, b) => rank(a) - rank(b));
-  const shown = active.filter((f) => result.severities.includes(f.severity));
+  const visible = (f) => result.severities.includes(f.severity);
+  const shown = active.filter((f) => visible(f) && f.origin !== 'touched');
   return {
     active,
     full: shown.slice(0, result.maxFindings),
     collapsed: shown.slice(result.maxFindings),
-    hidden: active.filter((f) => !result.severities.includes(f.severity)),
+    // already there before this change, in lines it moves or rewrites: listed apart, never blocking
+    touched: active.filter((f) => visible(f) && f.origin === 'touched'),
+    hidden: active.filter((f) => !visible(f)),
     fixed: result.findings.filter((f) => f.status === 'fixed'),
     rejected: result.findings.filter((f) => f.status === 'rejected'),
   };
@@ -37,9 +44,25 @@ export function classify(result) {
  */
 export const MASCOT_URL = 'https://raw.githubusercontent.com/fredarcito/reins/main/docs/assets/reins-mascot.svg';
 
+/** The severity and kind pills and the robot icon (docs/assets/review-badges.mjs), from the main branch like the rider. */
+export const ASSETS_URL = 'https://raw.githubusercontent.com/fredarcito/reins/main/docs/assets/review';
+const BADGES = new Set(['critical', 'major', 'minor', 'maintainability', 'security', 'performance', 'fixed', 'rejected', 'closed']);
+
+/**
+ * An image in the light or dark version of the reader's theme. Its alt text is the word itself, so the line still reads
+ * where images are not shown (mail notifications, a terminal).
+ * @param {string} name
+ * @param {number} height
+ */
+export function themedImage(name, height = 18) {
+  return `<picture><source media="(prefers-color-scheme: dark)" srcset="${ASSETS_URL}/${name}-dark.svg"><img src="${ASSETS_URL}/${name}.svg" alt="${name}" height="${height}" align="absmiddle"></picture>`;
+}
+const badge = (name) => (BADGES.has(name) ? themedImage(name) : name);
+const PROMPT_SUMMARY = `<summary>${themedImage('robot', 16)} Prompt for your coding agent</summary>`;
+
 /** GitHub alert per finding: red for critical, orange for major, blue for minor, green for maintainability. */
 const ALERT = { critical: 'CAUTION', major: 'WARNING', minor: 'NOTE' };
-const alertOf = (finding) => (finding.kind === 'bug' ? ALERT[finding.severity] ?? 'NOTE' : 'TIP');
+const alertOf = (finding) => (isProblem(finding) ? ALERT[finding.severity] ?? 'NOTE' : 'TIP');
 const flat = (text) => neutralize(text).replace(/\s*\n\s*/g, ' ').trim();
 
 /** `file:line`, linked to the reviewed commit when the repo is known (CI). */
@@ -61,7 +84,7 @@ export function agentPrompt(finding) {
     'Check it against the current code first. If it still applies, make the smallest change that fixes it and run the related tests. If it does not, say why and leave the code as it is.',
   ].filter(Boolean).join('\n\n');
   const fence = text.includes('```') ? '~~~~' : '```';
-  return ['<details><summary>Prompt for your coding agent</summary>', '', `${fence}text`, text, fence, '', '</details>', ''];
+  return [`<details>${PROMPT_SUMMARY}`, '', `${fence}text`, text, fence, '', '</details>', ''];
 }
 
 /**
@@ -70,7 +93,8 @@ export function agentPrompt(finding) {
  * @param {{ where?: string | null, extra?: string[], prompt?: boolean }} [options] where: the location line (none inline: the comment sits on it)
  */
 export function findingBlock(finding, { where = null, extra = [], prompt = true } = {}) {
-  const meta = [where, finding.severity, finding.status === 'plausible' ? 'plausible' : null, ...extra].filter(Boolean).join(' · ');
+  const kind = finding.kind === 'security' || finding.kind === 'performance' ? finding.kind : null; // a bug needs no label
+  const meta = [where, badge(finding.severity), kind && badge(kind), finding.status === 'plausible' ? 'plausible' : null, ...extra].filter(Boolean).join(' · ');
   const body = [
     finding.why && `**Why:** ${flat(finding.why)}`,
     finding.fix && `**Fix:** ${flat(finding.fix)}`,
@@ -86,11 +110,13 @@ export function findingBlock(finding, { where = null, extra = [], prompt = true 
 function headline(result, groups) {
   if (result.status === 'incomplete') return 'not completed';
   const shown = [...groups.full, ...groups.collapsed];
-  const bugs = shown.filter((f) => f.kind === 'bug').length;
-  const others = shown.length - bugs + groups.hidden.length;
-  if (bugs) return `${bugs} to fix`;
-  if (others) return `nothing blocking · ${others} to consider`;
-  return 'all clear';
+  const bugs = shown.filter(blocks).length;
+  // A problem already there does not block, but it is named in the title: "to consider" buried a catch that returned
+  // the error as data (~100 Bugsnag errors an hour) in the bench against plain Haiku (proposal 3.7).
+  const touched = groups.touched.filter(isProblem).length;
+  const others = shown.length - bugs + groups.touched.length - touched + groups.hidden.length;
+  const parts = [bugs ? `${bugs} to fix` : 'nothing blocking', touched && `${touched} already there`, !bugs && others && `${others} to consider`].filter(Boolean);
+  return parts.length === 1 && !bugs ? 'all clear' : parts.join(' · ');
 }
 
 function status(result, groups) {
@@ -98,7 +124,8 @@ function status(result, groups) {
   if (result.status === 'nothing') return `**Nothing new to review**${result.since ? ` since ${result.since.slice(0, 7)}` : ''}.`;
   const shown = [...groups.full, ...groups.collapsed];
   // severities outside `severities` (minor by default) are counted apart, so the line agrees with the title and the list
-  const others = groups.hidden.length ? ` · ${groups.hidden.length} ${[...new Set(groups.hidden.map((f) => f.severity))].join('/')}` : '';
+  const touched = groups.touched.length ? ` · ${groups.touched.length} already there` : '';
+  const others = `${touched}${groups.hidden.length ? ` · ${groups.hidden.length} ${[...new Set(groups.hidden.map((f) => f.severity))].join('/')}` : ''}`;
   if (result.incremental) {
     const stillOpen = shown.filter((f) => f.previous).length;
     return `**This push:** ${groups.fixed.length} fixed · ${stillOpen} still open · ${shown.length - stillOpen} new${others}`;
@@ -108,7 +135,21 @@ function status(result, groups) {
   return others ? `**Nothing blocking** in ${files}${others}` : `**No findings** in ${files}.`;
 }
 
-const oneLine = (finding, linkBase, extra = '') => `- **${finding.severity ?? finding.kind}** ${location(finding, linkBase)} ${flat(finding.title)}${extra}`;
+/** One pill per severity with its count, problems first, then maintainability: what the review holds at a glance. */
+function countsRow(groups) {
+  const open = [...groups.full, ...groups.collapsed, ...groups.touched, ...groups.hidden];
+  const count = (test) => open.filter(test).length;
+  const cells = [
+    ...SEVERITY_ORDER.map((severity) => [severity, count((f) => isProblem(f) && f.severity === severity)]),
+    ['maintainability', count((f) => !isProblem(f))],
+  ].filter(([, n]) => n > 0);
+  return cells.length ? cells.map(([name, n]) => `${themedImage(name)} **${n}**`).join(' &nbsp; ') : null;
+}
+
+const oneLine = (finding, linkBase, extra = '') => `- ${badge(finding.severity ?? finding.kind)} ${location(finding, linkBase)} ${flat(finding.title)}${extra}`;
+
+/** A collapsed section's title: its pill and the words after it (the pill's alt text starts the phrase), then the count. */
+const sectionTitle = (pill, words, count) => `${themedImage(pill)} ${words} (${count})`;
 
 function details(summary, lines) {
   return lines.length ? ['<details><summary>' + summary + '</summary>', '', ...lines, '', '</details>', ''] : [];
@@ -134,20 +175,35 @@ export function usageLine(passes) {
 export function renderSummary(result) {
   const groups = classify(result);
   const linkBase = result.linkBase ?? null;
-  const bugs = groups.full.filter((f) => f.kind === 'bug');
-  const maintainability = groups.full.filter((f) => f.kind !== 'bug');
+  const bugs = groups.full.filter(isProblem);
+  const maintainability = groups.full.filter((f) => !isProblem(f));
   const block = (f) => findingBlock(f, { where: location(f, linkBase), extra: f.found ? [`found in ${f.found.slice(0, 7)}`] : [] });
   const lines = [renderMarker(result.marker), `### <img src="${MASCOT_URL}" width="48" height="36" alt=""> reins review · ${headline(result, groups)}`, '', status(result, groups), ''];
+  const counts = countsRow(groups);
+  if (counts && result.status !== 'incomplete') lines.push(counts, '');
+  // what the change does, by behavior, so the findings land on a shape the reader already has
+  if (result.overview && result.status !== 'incomplete') lines.push(`**What this ${result.incremental ? 'push' : 'pull request'} changes:** ${flat(result.overview)}`, '');
   if (result.message && result.status !== 'incomplete') lines.push('> [!NOTE]', `> ${flat(result.message)}`, '');
   for (const finding of bugs) lines.push(...block(finding));
+  if (groups.touched.length) {
+    // max-findings counts these too, after the change's own: the rest is listed collapsed
+    const room = Math.max(0, result.maxFindings - groups.full.length);
+    lines.push('**Already there, in code this change touched** (does not block: fix it while you are here)', '');
+    lines.push(...groups.touched.slice(0, room).flatMap((f) => findingBlock(f, { where: location(f, linkBase), extra: ['already there'] })));
+    lines.push(...details(`More already there (${groups.touched.length - Math.min(room, groups.touched.length)})`, groups.touched.slice(room).map((f) => oneLine(f, linkBase))));
+  }
+  // after the change's own problems and the ones already there: maintainability never blocks
   if (maintainability.length) lines.push('**Maintainability** (does not block)', '', ...maintainability.flatMap(block));
   lines.push(...details(`More findings (${groups.collapsed.length})`, groups.collapsed.map((f) => oneLine(f, linkBase))));
-  const hiddenSeverities = [...new Set(groups.hidden.map((f) => f.severity))].join('/');
-  lines.push(...details(`${hiddenSeverities.charAt(0).toUpperCase()}${hiddenSeverities.slice(1)} findings (${groups.hidden.length})`, groups.hidden.map((f) => oneLine(f, linkBase))));
-  lines.push(...details(`Fixed by this push (${groups.fixed.length})`, groups.fixed.map((f) => oneLine(f, linkBase))));
+  // the severities not shown in full: one collapsed list each, its pill and count as the title (like the counts row)
+  for (const severity of SEVERITY_ORDER) {
+    const hidden = groups.hidden.filter((f) => f.severity === severity);
+    lines.push(...details(sectionTitle(severity, 'findings', hidden.length), hidden.map((f) => oneLine(f, linkBase, f.origin === 'touched' ? ' (already there)' : ''))));
+  }
+  lines.push(...details(sectionTitle('fixed', 'by this push', groups.fixed.length), groups.fixed.map((f) => oneLine(f, linkBase))));
   const dismissed = result.dismissed ?? [];
-  lines.push(...details(`Closed by a person (${dismissed.length})`, dismissed.map((d) => `- \`${d.file ?? '?'}\` ${flat(d.title ?? d.id)}${d.reason ? `: ${flat(d.reason)}` : ''}`)));
-  lines.push(...details(`Checked and rejected (${groups.rejected.length})`, groups.rejected.map((f) => oneLine(f, linkBase, f.reason ? `: ${flat(f.reason)}` : ''))));
+  lines.push(...details(sectionTitle('closed', 'by a person', dismissed.length), dismissed.map((d) => `- \`${d.file ?? '?'}\` ${flat(d.title ?? d.id)}${d.reason ? `: ${flat(d.reason)}` : ''}`)));
+  lines.push(...details(sectionTitle('rejected', 'after checking', groups.rejected.length), groups.rejected.map((f) => oneLine(f, linkBase, f.reason ? `: ${flat(f.reason)}` : ''))));
   const { reviewed, total, unchanged, ignored } = result.files;
   const skipped = [unchanged && `${unchanged} unchanged since the last review`, ignored && `${ignored} ignored`].filter(Boolean).join(', ');
   const footer = [
@@ -168,7 +224,9 @@ export function renderJson(result) {
       incremental: result.incremental,
       since: result.since,
       message: result.message,
+      overview: result.overview ?? null,
       findings: [...groups.full, ...groups.collapsed],
+      touched: groups.touched,
       hidden: groups.hidden,
       fixed: groups.fixed,
       rejected: groups.rejected,
@@ -193,7 +251,7 @@ export function renderFindingsList(state) {
   if (!open.length) return `No open findings in the reins review${state.sha ? ` of ${state.sha.slice(0, 7)}` : ''}.`;
   const lines = [`Open findings of the reins review of ${state.sha.slice(0, 7)} (${open.length}):`, ''];
   open.forEach((f, index) => {
-    lines.push(`${index + 1}. **${f.severity}** ${where(f)}. ${f.title} (id ${f.id}${f.status === 'plausible' ? ', plausible' : ''}${f.posted ? ', has a thread on its line' : ''})`);
+    lines.push(`${index + 1}. **${f.severity}** ${where(f)}. ${f.title} (id ${f.id}${f.status === 'plausible' ? ', plausible' : ''}${f.origin === 'touched' ? ', already there before this pull request' : ''}${f.posted ? ', has a thread on its line' : ''})`);
     if (f.why) lines.push(`   Why: ${f.why}`);
     if (f.fix) lines.push(`   Fix: ${f.fix}`);
     if (f.status === 'plausible' && f.reason) lines.push(`   To check: ${f.reason}`);

@@ -8,13 +8,17 @@ import { cli, git, tempDir } from './helpers.js';
 import { parseReviewConfig } from '../src/review/config.js';
 import { hashFileDiff, parseMarker, planRange, renderMarker, splitDiff, unquoteGitPath } from '../src/review/marker.js';
 import { OPENCODE_CONFIG, parseEvents } from '../src/review/opencode.js';
-import { extractJson, findingId, validateFindings } from '../src/review/passes.js';
-import { renderFindingsList, renderSummary, neutralize } from '../src/review/render.js';
+import { extractJson, findInstructions, findingId, overviewOf, singleInstructions, validateFindings, verifyInstructions } from '../src/review/passes.js';
+import { ASSETS_URL, blocks, renderFindingsList, renderSummary, neutralize, themedImage } from '../src/review/render.js';
 import { hunksOf, inlinePlan, placeAnchor } from '../src/review/inline.js';
 import { budgetDiff } from '../src/review/run.js';
 import { reviewChecklist } from '../src/commands/review.js';
 
 const CONFIG = 'models:\n  find: google/gemini-3.8-flash\n  verify: google/gemini-3.8-flash\nopencode: 1.1.31\n';
+
+
+/** The comment with each themed image as its alt word (the robot dropped), so assertions read like the text. */
+const asText = (md) => md.replace(/<picture>.*?alt="([^"]+)".*?<\/picture>( ?)/g, (_, alt, space) => (alt === 'robot' ? '' : alt + space));
 
 test('config: valid with defaults; every problem with its field path', () => {
   const ok = parseReviewConfig(CONFIG);
@@ -147,6 +151,14 @@ test('passes: last JSON block wins; findings validated, unknown files dropped, d
   assert.equal(validateFindings([{ file: 'src/a.js', line: 80, title: 'Email not validated' }], { files, openIds: secondOnlyOpen, stage: 'final', sha: 's3' })[0].id, twice[1].id, 'the first closed, the second still matched');
 });
 
+test('passes: the findings object is found when a fence inside a string cuts the block, or the closing fence is missing', () => {
+  const inside = 'Done.\n```json\n{"findings": [{"file": "a.md", "title": "Fence", "evidence": "line\\n```\\nnext {x}"}]}\n```\n';
+  assert.equal(extractJson(inside)?.findings[0].title, 'Fence');
+  const unclosed = 'Here:\n```json\n{"findings": [{"file": "a.js", "title": "Brace } in \\"text\\""}]}';
+  assert.equal(extractJson(unclosed)?.findings[0].title, 'Brace } in "text"');
+  assert.equal(extractJson('```json\n{"findings": [{"file": "a.js", "title": "cut'), null, 'a cut answer stays unparsed');
+});
+
 test('render: mentions neutralized, severities filtered, max-findings collapses, incremental headline', () => {
   assert.equal(neutralize('ask @octocat'), 'ask @\u200boctocat');
   const finding = (n, severity, extra = {}) => ({ id: `f${n}`, file: 'src/a.js', line: n, kind: 'bug', title: `Problem ${n} @team`, severity, status: 'confirmed', why: 'w', fix: 'f', found: 'abcdef1234', ...extra });
@@ -164,7 +176,7 @@ test('render: mentions neutralized, severities filtered, max-findings collapses,
     linkBase: 'https://github.com/o/r/blob/def',
     marker: { v: 1, sha: 'def', files: {}, open: [] },
   };
-  const md = renderSummary(result);
+  const md = asText(renderSummary(result));
   assert.match(md, /^<!-- reins:review \{.*\} -->\n### <img src=\"https:\/\/raw\.githubusercontent\.com\/fredarcito\/reins\/[^\"]+\/docs\/assets\/reins-mascot\.svg\" width=\"48\" height=\"36\" alt=\"\"> reins review · 3 to fix\n\n\*\*This push:\*\* 1 fixed · 1 still open · 2 new · 1 minor\n/);
   assert.match(md, /> \[!CAUTION\]\n> \*\*Problem 1 @​team\*\*\n> \[`src\/a\.js:1`\]\(https:\/\/github\.com\/o\/r\/blob\/def\/src\/a\.js#L1\) · critical · found in abcdef1\n>\n> \*\*Why:\*\* w\n> \*\*Fix:\*\* f\n/);
   assert.match(md, /> \[!WARNING\]\n> \*\*Problem 2/, 'major is orange');
@@ -177,12 +189,117 @@ test('render: mentions neutralized, severities filtered, max-findings collapses,
   assert.equal(line([finding(4, 'minor')], { incremental: false }), '**Nothing blocking** in 1 reviewed file · 1 minor');
   assert.equal(line([], { incremental: false }), '**No findings** in 1 reviewed file.');
   assert.match(md, /<details><summary>More findings \(1\)<\/summary>/);
-  assert.match(md, /<details><summary>Fixed by this push \(1\)<\/summary>/);
-  assert.match(md, /Checked and rejected \(1\)[\s\S]*Problem 6 @\u200bteam: pre-existing/);
+  assert.match(md, /<details><summary>fixed by this push \(1\)<\/summary>/);
+  assert.match(md, /rejected after checking \(1\)[\s\S]*Problem 6 @\u200bteam: pre-existing/);
   assert.match(md, /Reviewed 1 of 3 files \(1 unchanged since the last review, 1 ignored\) · notes: billing<br>/);
-  assert.match(md, /<details><summary>Minor findings \(1\)<\/summary>\n\n- \*\*minor\*\* \[`src\/a\.js:4`\]/, 'severities not shown are listed collapsed');
+  assert.match(md, /<details><summary>minor findings \(1\)<\/summary>\n\n- minor \[`src\/a\.js:4`\]/, 'severities not shown are listed collapsed');
   assert.match(md, /\*\*Fix:\*\* f\n\n<details><summary>Prompt for your coding agent<\/summary>\n\n```text\nIn `src\/a\.js` around line 1: Problem 1 @\u200bteam\n\nWhy: w\n\nSuggested fix: f\n\nCheck it against the current code first\./);
   assert.match(md, /<sub>Reviewed 1 of 3 files[^\n]*<br>m\/x find 3 steps · 21k in \(20k cached\) \/ 100 out · \$0\.01<\/sub>\n$/);
+});
+
+test('render: severity and kind pills in both themes, a count per severity under the status, the robot on the agent prompt', () => {
+  const finding = (n, kind, severity = 'major') => ({ id: `p${n}`, file: 'src/a.js', line: n, kind, title: `Pill ${n}`, severity, status: 'confirmed', why: 'w', fix: 'f' });
+  const base = { status: 'done', incremental: false, since: null, severities: ['critical', 'major'], maxFindings: 6, files: { reviewed: 1, total: 1, unchanged: 0, ignored: 0 }, notes: [], passes: [], message: null, marker: { v: 1, sha: 'def', files: {}, open: [] } };
+  const md = renderSummary({ ...base, findings: [finding(1, 'security', 'critical'), finding(2, 'bug'), finding(3, 'bug'), finding(4, 'maintainability', 'minor')] });
+  assert.equal(themedImage('major'), `<picture><source media="(prefers-color-scheme: dark)" srcset="${ASSETS_URL}/major-dark.svg"><img src="${ASSETS_URL}/major.svg" alt="major" height="18" align="absmiddle"></picture>`);
+  assert.equal(md.split('\n')[5], `${themedImage('critical')} **1** &nbsp; ${themedImage('major')} **2** &nbsp; ${themedImage('maintainability')} **1**`);
+  assert.ok(md.includes(`> \`src/a.js:1\` · ${themedImage('critical')} · ${themedImage('security')}\n`));
+  assert.ok(md.includes(`<details><summary>${themedImage('robot', 16)} Prompt for your coding agent</summary>`));
+  assert.ok(!renderSummary({ ...base, findings: [] }).includes('<picture>'), 'no counts row when there is nothing');
+});
+
+test('fixes from the review of PR 3: cut nested answers retry, origin sticks, max-findings covers already there, unverified never blocks', () => {
+  assert.equal(extractJson('{"findings":[{"file":"src/a.js","title":"Bug","evidence":{"findings":[]}}'), null, 'a cut answer with a nested findings key retries');
+  assert.equal(extractJson('Done {"findings":[{"title":"A","evidence":{"findings":[]}}]}')?.findings[0].title, 'A', 'the outer object, not the nested one');
+  const files = new Set(['src/a.js']);
+  const [own] = validateFindings([{ file: 'src/a.js', line: 1, title: 'Own', status: 'confirmed', severity: 'major' }], { files, stage: 'final', sha: 'a1' });
+  const { origin: _drop, ...saved } = own; // the marker keeps no origin for the change's own findings
+  const [later] = validateFindings([{ id: own.id, file: 'src/a.js', line: 1, title: 'Own', status: 'confirmed', severity: 'major', origin: 'touched' }], { files, openIds: new Map([[own.id, saved]]), stage: 'final', sha: 'a2' });
+  assert.equal(later.origin, 'change', 'a later push cannot turn the change\'s own bug into "already there"');
+  const [old] = validateFindings([{ file: 'src/a.js', line: 2, title: 'Old', origin: 'touched' }], { files, stage: 'final', sha: 'a1' });
+  const [corrected] = validateFindings([{ id: old.id, file: 'src/a.js', line: 2, title: 'Old', origin: 'change' }], { files, openIds: new Map([[old.id, old]]), stage: 'final', sha: 'a2' });
+  assert.equal(corrected.origin, 'change', 'already there can be corrected');
+  const finding = (n, severity, extra = {}) => ({ id: `x${n}`, file: 'src/a.js', line: n, kind: 'bug', title: `Fix ${n}`, severity, status: 'confirmed', why: 'w', fix: 'f', ...extra });
+  const base = { status: 'done', incremental: false, since: null, severities: ['critical', 'major'], maxFindings: 1, files: { reviewed: 1, total: 1, unchanged: 0, ignored: 0 }, notes: [], passes: [], message: null, marker: { v: 1, sha: 'def', files: {}, open: [] } };
+  const md = asText(renderSummary({ ...base, findings: [finding(1, 'major'), finding(2, 'major', { origin: 'touched' }), finding(3, 'major', { origin: 'touched' }), finding(4, 'minor', { origin: 'touched' })] }));
+  assert.doesNotMatch(md, /> \*\*Fix 2\*\*/, 'no room left: not shown in full');
+  assert.match(md, /<details><summary>More already there \(2\)<\/summary>\n\n- major `src\/a\.js:2` Fix 2\n- major `src\/a\.js:3` Fix 3/);
+  assert.match(md, /- minor `src\/a\.js:4` Fix 4 \(already there\)/, 'a collapsed minor one says it was already there');
+  const unverified = finding(5, 'major', { status: 'plausible', unverified: true, anchor: 5 });
+  assert.equal(blocks(unverified), false);
+  assert.match(renderSummary({ ...base, findings: [unverified] }).split('\n')[1], /nothing blocking · 1 to consider$/);
+  const plan = inlinePlan([unverified], { inline: ['critical', 'major'], severities: ['critical', 'major'], hunks: new Map([['src/a.js', [{ start: 1, end: 9 }]]]), previousOpen: [] });
+  assert.equal(plan.comments.length, 0, 'no thread for a finding nobody verified');
+});
+
+test('already there: a problem that predates the change, in lines it moves or rewrites, is listed apart and never blocks', () => {
+  const finding = (n, severity, extra = {}) => ({ id: `f${n}`, file: 'src/a.js', line: n, kind: 'bug', title: `Problem ${n}`, severity, status: 'confirmed', why: 'w', fix: 'f', ...extra });
+  const base = { status: 'done', incremental: false, since: null, severities: ['critical', 'major'], maxFindings: 6, files: { reviewed: 2, total: 2, unchanged: 0, ignored: 0 }, notes: [], passes: [], message: null, marker: { v: 1, sha: 'def', files: {}, open: [] } };
+  const md = asText(renderSummary({ ...base, findings: [finding(1, 'major', { origin: 'touched' })] }));
+  assert.match(md.split('\n')[1], /reins review · nothing blocking · 1 already there$/, 'not a bug to fix, but named in the title');
+  assert.equal(md.split('\n')[3], '**Nothing blocking** in 2 reviewed files · 1 already there');
+  assert.match(md, /\*\*Already there, in code this change touched\*\* \(does not block: fix it while you are here\)\n\n> \[!WARNING\]\n> \*\*Problem 1\*\*\n> `src\/a\.js:1` · major · already there\n/);
+  const both = renderSummary({ ...base, findings: [finding(1, 'major', { origin: 'touched' }), finding(2, 'major'), finding(3, 'minor', { origin: 'touched' })] });
+  assert.match(both.split('\n')[1], /reins review · 1 to fix · 1 already there$/);
+  const order = renderSummary({ ...base, findings: [finding(1, 'major', { origin: 'touched' }), finding(2, 'minor', { kind: 'maintainability' })], severities: ['critical', 'major', 'minor'] });
+  assert.ok(order.indexOf('**Already there') < order.indexOf('**Maintainability**'), 'already there comes before maintainability');
+  assert.equal(both.split('\n')[3], '**1 finding** in 2 reviewed files · 1 already there · 1 minor', 'a minor one stays with the minor findings');
+  const plan = inlinePlan([finding(1, 'major', { origin: 'touched', anchor: 1 })], { inline: ['critical', 'major'], severities: ['critical', 'major'], hunks: new Map([['src/a.js', [{ start: 1, end: 5 }]]]), previousOpen: [] });
+  assert.equal(plan.comments.length, 0, 'no thread on its line');
+  const [kept] = validateFindings([{ file: 'src/a.js', line: 1, title: 'Problem 1', status: 'confirmed', severity: 'major', origin: 'touched' }], { files: new Set(['src/a.js']), stage: 'final', sha: 'abc' });
+  assert.equal(kept.origin, 'touched');
+  const [carried] = validateFindings([{ id: kept.id, file: 'src/a.js', line: 1, title: 'Problem 1', status: 'confirmed', severity: 'major' }], { files: new Set(['src/a.js']), openIds: new Map([[kept.id, kept]]), stage: 'final', sha: 'abd' });
+  assert.equal(carried.origin, 'touched', 'kept on the next push when the model leaves it out');
+  const [plain] = validateFindings([{ file: 'src/a.js', line: 2, title: 'Problem 2', origin: 'elsewhere' }], { files: new Set(['src/a.js']), stage: 'final', sha: 'abc' });
+  assert.equal(plain.origin, 'change');
+  assert.match(renderFindingsList({ sha: 'abcdef1', open: [kept] }), /already there before this pull request/);
+});
+
+test('kinds: security and performance block like bugs, carry their label, and are kept by validation', () => {
+  const finding = (n, kind, severity = 'major') => ({ id: `k${n}`, file: 'src/a.js', line: n, kind, title: `Kind ${n}`, severity, status: 'confirmed', why: 'w', fix: 'f' });
+  const base = { status: 'done', incremental: false, since: null, severities: ['critical', 'major'], maxFindings: 6, files: { reviewed: 1, total: 1, unchanged: 0, ignored: 0 }, notes: [], passes: [], message: null, marker: { v: 1, sha: 'def', files: {}, open: [] } };
+  const md = asText(renderSummary({ ...base, findings: [finding(1, 'security', 'critical'), finding(2, 'performance'), finding(3, 'maintainability')] }));
+  assert.match(md.split('\n')[1], /reins review · 2 to fix$/, 'maintainability does not count');
+  assert.match(md, /> \[!CAUTION\]\n> \*\*Kind 1\*\*\n> `src\/a\.js:1` · critical · security\n/);
+  assert.match(md, /> \[!WARNING\]\n> \*\*Kind 2\*\*\n> `src\/a\.js:2` · major · performance\n/);
+  assert.match(md, /\*\*Maintainability\*\* \(does not block\)\n\n> \[!TIP\]\n> \*\*Kind 3\*\*/);
+  const kept = validateFindings([{ file: 'src/a.js', line: 1, title: 'N+1', kind: 'performance' }, { file: 'src/a.js', line: 9, title: 'XSS', kind: 'security' }], { files: new Set(['src/a.js']), stage: 'final', sha: 'abc' });
+  assert.deepEqual(kept.map((f) => [f.kind, f.severity]), [['performance', 'major'], ['security', 'major']]);
+});
+
+test('instructions: severity is defined by its effect, and predating the change is no reason to reject in touched lines', () => {
+  const change = { files: ['src/a.js'], diff: 'diff', omitted: [], deleted: [], since: null, base: 'main' };
+  for (const text of [verifyInstructions('P', change, [], []), singleInstructions('P', change, [])]) {
+    assert.match(text, /A bug whose\s+effect a user can see is at least major/);
+    assert.match(text, /mark it "touched"/);
+    assert.match(text, /"severity", "origin"/);
+  }
+  assert.match(findInstructions('P', change), /Problems in lines the change moves or\nrewrites count, even when the same code was there before\./);
+});
+
+test('instructions: a problem that needs an API to change its answer is minor; every pass asks for an overview', () => {
+  const change = { files: ['src/a.js'], diff: 'diff', omitted: [], deleted: [], since: null, base: 'main' };
+  for (const text of [verifyInstructions('P', change, [], []), singleInstructions('P', change, [])]) {
+    assert.match(text, /Normal use includes a request that fails or times out/);
+    assert.match(text, /a problem that needs that is "minor", unless the code or a note shows the value can/);
+  }
+  for (const text of [findInstructions('P', change), verifyInstructions('P', change, [], []), singleInstructions('P', change, [])]) {
+    assert.match(text, /\{"findings": \[ \.\.\. \], "overview": "\.\.\."(, "edge_files": \[ \.\.\. \])?\}/);
+    assert.match(text, /"overview": two to four short sentences/);
+  }
+  assert.equal(extractJson('```json\n{"findings": [], "overview": "x"}\n```')?.overview, 'x', 'findings first: the fallback scan still finds it');
+});
+
+test('overview: one plain paragraph of at most 600 characters, shown under the status unless the review failed', () => {
+  assert.equal(overviewOf({ overview: '  Adds a\n filter.  ' }), 'Adds a filter.');
+  assert.equal(overviewOf({ overview: 'x'.repeat(700) }).length, 600);
+  assert.equal(overviewOf({ overview: 3 }), null);
+  assert.equal(overviewOf({}), null);
+  const base = { status: 'done', incremental: false, since: null, findings: [], severities: ['critical', 'major'], maxFindings: 5, files: { reviewed: 1, total: 1, unchanged: 0, ignored: 0 }, notes: [], passes: [], message: null, marker: { v: 1, sha: 'abc', files: {}, open: [] } };
+  const lines = renderSummary({ ...base, overview: 'Adds a role filter @team.' }).split('\n');
+  assert.equal(lines[5], '**What this pull request changes:** Adds a role filter @\u200bteam.');
+  assert.match(renderSummary({ ...base, incremental: true, overview: 'Fixes it.' }), /\*\*What this push changes:\*\* Fixes it\./);
+  assert.doesNotMatch(renderSummary({ ...base, status: 'incomplete', message: 'm', overview: 'Fixes it.' }), /What this/);
 });
 
 test('diff budget: code before tests, whole files while they fit, the rest listed', () => {
@@ -209,8 +326,13 @@ const findings = process.env.FAKE_MODE === 'fixed' && input.includes('## Candida
   ? openIds.map((id) => ({ id, status: 'fixed' }))
   : input.includes('## Candidates')
   ? [{ file: 'src/a.js', line: 2, kind: 'bug', title: 'y changed meaning', status: 'confirmed', severity: 'major', why: 'callers expect 2', fix: 'keep 2', anchor: 2, suggestion: 'const y = 2;' }]
+  : input.includes('Look only for problems in rare cases')
+  ? [{ file: 'src/a.js', line: 2, kind: 'bug', title: 'y changed meaning', trigger: 't', evidence: 'e' }, { file: 'src/a.js', line: 1, kind: 'bug', title: 'x lost on retry', trigger: 'a retry', evidence: 'e' }]
   : [{ file: 'src/a.js', line: 2, kind: 'bug', title: 'y changed meaning', trigger: 't', evidence: 'e' }];
-const text = process.env.FAKE_MODE === 'nojson' ? 'I found nothing worth saying.' : 'Review done.\\n\`\`\`json\\n' + JSON.stringify({ findings }) + '\\n\`\`\`';
+// FAKE_EDGE: the edge files the find pass names
+const edges = process.env.FAKE_EDGE && !input.includes('## Candidates') ? { edge_files: process.env.FAKE_EDGE.split(',') } : {};
+const noJson = process.env.FAKE_MODE === 'nojson' || (process.env.FAKE_MODE === 'verifynojson' && input.includes('## Candidates'));
+const text = noJson ? 'I found nothing worth saying.' : 'Review done.\\n\`\`\`json\\n' + JSON.stringify({ findings, overview: input.includes('## Candidates') ? 'Verify overview.' : 'Find overview.', ...edges }) + '\\n\`\`\`';
 emit({ type: 'text', part: { text } });
 emit({ type: 'step_finish', part: { tokens: { input: 1000, output: 100, reasoning: 0, cache: { read: 0, write: 0 } }, ...(process.env.FAKE_NOCOST ? {} : { cost: 0.01 }) } });
 `;
@@ -260,14 +382,14 @@ test('review --executor opencode: two passes, then incremental: nothing new cost
   assert.equal(first.code, 0, first.stderr);
   assert.match(first.stdout, /^<!-- reins:review /);
   assert.match(first.stdout, /reins review · 1 to fix\n\n\*\*1 finding\*\* in 2 reviewed files\n/);
-  assert.match(first.stdout, /> \[!WARNING\]\n> \*\*y changed meaning\*\*\n> `src\/a\.js:2` · major · found in [0-9a-f]{7}/, 'no link outside GitHub Actions');
+  assert.match(asText(first.stdout), /> \[!WARNING\]\n> \*\*y changed meaning\*\*\n> `src\/a\.js:2` · major · found in [0-9a-f]{7}/, 'no link outside GitHub Actions');
   assert.match(first.stdout, /Reviewed 2 of 3 files \(1 ignored\)/, 'the lockfile is ignored; the config counts as a file');
   assert.match(first.stdout, /google\/gemini-3\.8-flash find 1 step \+ google\/gemini-3\.8-flash verify 1 step · 2000 in \/ 200 out · \$0\.02/);
   const [find, verify] = calls();
   assert.equal(calls().length, 2);
   assert.deepEqual([find.verify, verify.verify], [false, true]);
   assert.match(find.input, /```diff\n[\s\S]*\+const y = 3;/);
-  assert.match(find.input, /1\. Logic:[\s\S]*3\. Outside input and permissions:[\s\S]*6\. Concurrency and order:/, 'the find pass goes through the general questions');
+  assert.match(find.input, /1\. Logic:[\s\S]*3\. Security:[\s\S]*6\. Concurrency and order:[\s\S]*7\. Cost as data grows:/, 'the find pass goes through the general questions');
   assert.doesNotMatch(find.input, /pnpm-lock/);
   assert.equal(find.env.project, '1', 'the repo opencode.json is never loaded');
   assert.equal(find.env.gh, undefined, 'no GitHub token reaches the model');
@@ -330,6 +452,24 @@ test('review --executor opencode: opencode missing gives the pinned install line
   assert.match(r.stderr, /opencode is not installed\. Install the version pinned in \.reins\/review\/config\.yml: npm i -g opencode-ai@1\.1\.31/);
 });
 
+test('review --executor opencode: a failed verify pass lists an open finding found again once, and a closed one not at all', async () => {
+  const { dir, env } = reviewRepo();
+  mkdirSync(path.join(dir, '.reins/review'), { recursive: true });
+  writeFileSync(path.join(dir, '.reins/review/config.yml'), CONFIG);
+  const first = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main'], { env });
+  assert.equal(first.code, 0, first.stderr);
+  const previous = path.join(dir, 'previous.md');
+  writeFileSync(previous, first.stdout);
+  const failed = JSON.parse((await cli(dir, ['review', '--executor', 'opencode', '--base', 'main', '--json', '--full', '--previous', previous], { env: { ...env, FAKE_MODE: 'verifynojson' } })).stdout);
+  assert.equal(failed.status, 'incomplete');
+  assert.equal(failed.findings.filter((f) => f.title === 'y changed meaning').length, 1, 'the open one, not a second unverified copy');
+  const [open] = failed.findings;
+  const dismissedFile = path.join(dir, 'dismissed.json');
+  writeFileSync(dismissedFile, JSON.stringify([{ id: open.id, reason: 'intended' }]));
+  const closed = JSON.parse((await cli(dir, ['review', '--executor', 'opencode', '--base', 'main', '--json', '--full', '--previous', previous, '--dismissed', dismissedFile], { env: { ...env, FAKE_MODE: 'verifynojson' } })).stdout);
+  assert.equal(closed.findings.filter((f) => f.title === 'y changed meaning').length, 0, 'closed by a person: not back as unverified');
+});
+
 test('inline: hunks of the new version, anchors inside them, suggestions only when small and well placed', () => {
   const chunk = 'diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1,3 +1,4 @@\n a\n-b\n+B\n+C\n c\n@@ -20,2 +21,0 @@\n-x\n-y\n@@ -40 +40 @@\n-z\n+Z\n';
   assert.deepEqual(hunksOf(chunk), [{ start: 1, end: 4 }, { start: 40, end: 40 }], 'a hunk that only deletes has no line to comment');
@@ -356,7 +496,7 @@ test('inline: new findings posted once with their id; posted ones that are gone 
   const previousOpen = [{ id: 'old1', posted: true }, { id: 'gone1', posted: true }, { id: 'quiet', posted: false }, { id: 'down1', posted: true }];
   const plan = inlinePlan(findings, { inline: ['critical', 'major'], severities: ['critical', 'major', 'minor'], hunks, previousOpen });
   assert.deepEqual(plan.comments.map((c) => [c.id, c.path, c.line, c.side]), [['new1', 'src/a.js', 2, 'RIGHT']]);
-  assert.match(plan.comments[0].body, /^> \[!WARNING\]\n> \*\*T\*\*\n> major · reins review\n>\n> \*\*Why:\*\* w @​dev\n> \*\*Fix:\*\* f\n\n```suggestion\nfixed\(\);\n```\n\n<details><summary>Prompt for your coding agent<\/summary>\n\n```text\nIn `src\/a\.js`: T\n[\s\S]*\n```\n\n<\/details>\n\n<!-- reins:finding new1 -->$/, 'suggestion first, then the agent prompt');
+  assert.match(asText(plan.comments[0].body), /^> \[!WARNING\]\n> \*\*T\*\*\n> major · reins review\n>\n> \*\*Why:\*\* w @​dev\n> \*\*Fix:\*\* f\n\n```suggestion\nfixed\(\);\n```\n\n<details><summary>Prompt for your coding agent<\/summary>\n\n```text\nIn `src\/a\.js`: T\n[\s\S]*\n```\n\n<\/details>\n\n<!-- reins:finding new1 -->$/, 'suggestion first, then the agent prompt');
   assert.equal(findings[0].posted, true);
   assert.deepEqual(plan.resolve, ['gone1', 'down1'], 'fixed, and downgraded below the inline severities');
 });
@@ -371,6 +511,24 @@ test('findings list for the coding agent', () => {
   assert.equal(renderFindingsList({ ...state, open: [] }), 'No open findings in the reins review of abcdef1.');
 });
 
+test('review --executor opencode: the edge pass runs only on the edge files the find pass names, its candidates verified once', async () => {
+  const { dir, env, calls } = reviewRepo();
+  mkdirSync(path.join(dir, '.reins/review'), { recursive: true });
+  writeFileSync(path.join(dir, '.reins/review/config.yml'), CONFIG);
+  const outside = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main', '--json'], { env: { ...env, FAKE_EDGE: 'src/elsewhere.js' } });
+  assert.equal(outside.code, 0, outside.stderr);
+  assert.equal(calls().length, 2, 'a file not under review starts no edge pass');
+  const run = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main', '--json'], { env: { ...env, FAKE_EDGE: 'src/a.js' } });
+  assert.equal(run.code, 0, run.stderr);
+  const [, , , edge, verify] = calls();
+  assert.equal(calls().length, 5);
+  assert.match(edge.input, /Look only for problems in rare cases, in these files of the change: `src\/a\.js`/);
+  assert.equal(verify.verify, true);
+  const candidates = JSON.parse(verify.input.split('## Candidates')[1].match(/```json\n([\s\S]*?)\n```/)[1]).findings;
+  assert.deepEqual(candidates.map((c) => c.title), ['y changed meaning', 'x lost on retry'], 'the same finding from both passes is a single candidate');
+  assert.deepEqual(JSON.parse(run.stdout).usage.map((u) => u.stage), ['find', 'edges', 'verify']);
+});
+
 test('review --executor opencode --json: inline comments, then their threads resolved when fixed; --findings', async () => {
   const { dir, env } = reviewRepo();
   mkdirSync(path.join(dir, '.reins/review'), { recursive: true });
@@ -378,6 +536,8 @@ test('review --executor opencode --json: inline comments, then their threads res
   const first = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main', '--json'], { env });
   assert.equal(first.code, 0, first.stderr);
   const report = JSON.parse(first.stdout);
+  assert.equal(report.overview, 'Verify overview.', 'the verify pass words the overview');
+  assert.match(report.summary, /\*\*What this pull request changes:\*\* Verify overview\./);
   assert.equal(report.inline.comments.length, 1);
   assert.deepEqual([report.inline.comments[0].path, report.inline.comments[0].line], ['src/a.js', 2]);
   assert.match(report.inline.comments[0].body, /```suggestion\nconst y = 2;\n```/);
@@ -527,7 +687,7 @@ test('review --executor opencode: a finding a person closed leaves the open list
   assert.equal(quiet.status, 'nothing');
   assert.deepEqual(quiet.marker.open, []);
   assert.deepEqual(quiet.marker.dismissed.map((d) => [d.id, d.reason]), [[id, 'False positive: callers want 3']]);
-  assert.match(quiet.summary, /<details><summary>Closed by a person \(1\)<\/summary>[\s\S]*y changed meaning: False positive: callers want 3/);
+  assert.match(asText(quiet.summary), /<details><summary>closed by a person \(1\)<\/summary>[\s\S]*y changed meaning: False positive: callers want 3/);
   assert.deepEqual(quiet.inline.resolve, [], 'already resolved by the person');
 
   writeFileSync(path.join(scratch, 'previous.md'), quiet.summary);

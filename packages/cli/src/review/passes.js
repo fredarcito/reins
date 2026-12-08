@@ -4,8 +4,10 @@
 import { createHash } from 'node:crypto';
 import { SEVERITY_ORDER } from './config.js';
 
-export const KINDS = ['bug', 'maintainability'];
+export const KINDS = ['bug', 'security', 'performance', 'maintainability'];
 export const STATUSES = ['confirmed', 'plausible', 'rejected', 'fixed'];
+/** change: this change introduced or broke it; touched: it was already there, in lines this change moves or rewrites. */
+export const ORIGINS = ['change', 'touched'];
 const TEXT_LIMIT = 1200;
 
 /**
@@ -51,9 +53,55 @@ function changeSection(change) {
 }
 
 const BAR = [
-  'The bar for a finding: a situation that can happen with the code as it is, introduced or broken by this change.',
-  'Code the change did not touch and does not break is out of scope. For maintainability, the constant, helper, hook or',
-  'component you point to must exist (name it with its file).',
+  'The bar for a finding: a situation that can happen with the code as it is, in lines this change adds, moves or rewrites,',
+  'or elsewhere when this change breaks it. Code the change did not touch and does not break is out of scope. For',
+  'maintainability, the constant, helper, hook or component you point to must exist (name it with its file). A performance',
+  'finding stands only when you can say where the data comes from and why it can be large or frequent (a list from the API',
+  'with no limit, every keystroke, every page): "this could be slow" without that is rejected.',
+].join('\n');
+
+/**
+ * What each severity means. Without it a small model rated bugs a user sees (a banner hidden, a menu item never active)
+ * as minor, which the summary collapses: found but not seen (bench of 2026-12-08, 7 of 18 caught bugs). The other way,
+ * crashes that need an API to change its answer were rated major and outnumbered the real ones (bench on recent PRs,
+ * same day): normal use is spelled out.
+ */
+const SEVERITY = [
+  '"severity", judged by what a user or the system ends up with, not by how small the code change is:',
+  '- "critical": data lost or corrupted, a security hole someone can use (script injection, an open redirect, a secret in',
+  '  the browser, another account\'s data), money or permissions wrong, or a main flow down for everyone;',
+  '- "major": someone can hit it in normal use and gets something wrong: a crash, wrong or missing data, an error shown or',
+  '  stored as if it were data, a control or message shown, hidden or active when it should not be, a request with wrong',
+  '  values, a page or request that gets slow as the data grows (one request per item, one per keystroke). A bug whose',
+  '  effect a user can see is at least major;',
+  '- "minor": no visible effect in normal use (a rare case with a harmless result, a log, a missing test) and maintainability.',
+  'Normal use includes a request that fails or times out, a slow network, an empty list and a user clicking twice. It does',
+  'not include an API, backend or other system answering in another shape than it does today (null where it sends a list,',
+  'a field it always sends left out): a problem that needs that is "minor", unless the code or a note shows the value can',
+  'really be missing (other code already checks it, the field is optional in a type or schema).',
+].join('\n');
+
+/**
+ * Files where bugs hide in the rare case: the find pass names them, and only then the edge pass runs (edgeInstructions).
+ * Bench of 2026-12-08 (proposal 3.7): a cut model answer read as a clean review, an origin a later push could downgrade;
+ * a general review with any model found 0-2 of 5 such bugs in reins' own PR.
+ */
+const EDGE_FILES = [
+  '"edge_files": the changed files (paths) where this change itself parses text by hand (a string, a file, a model answer,',
+  'a format it splits or scans) or keeps state for a later run (a cache or storage it writes, a stored marker or file, a',
+  'retry, a poll, a timer, a queue). Fetching data from an API and showing it is not that, nor reading a URL parameter',
+  'or a form: an empty list for most UI changes.',
+].join('\n');
+
+/** What the change does, for the summary's first lines: someone who has not read the diff should get its shape. */
+const OVERVIEW =
+  '"overview": two to four short sentences on what this change does, by the behavior a user or caller sees (not file by file), for someone who has not read it.';
+
+/** Problems already there in lines the change moves or rewrites: reported apart, never blocking, never rejected for that. */
+const ORIGIN = [
+  '"origin": "change" when this change introduced the problem or breaks it; "touched" when the same problem was already',
+  'there before and this change only moves or rewrites those lines. Do not reject a problem only because it predates the',
+  'change when it sits in lines the change moves or rewrites: mark it "touched" (it is shown apart and does not block).',
 ].join('\n');
 
 /**
@@ -64,18 +112,25 @@ const LENSES = [
   'Go through the change with each of these questions, one at a time:',
   '1. Logic: does it do what it intends in every branch (a condition reversed, an off-by-one, the wrong variable, a case left out)?',
   '2. Contracts: does everything that uses a changed function, type, endpoint, component prop or schema still work?',
-  '3. Outside input and permissions: who can write each value this code reads (a user, a request, a URL, an API answer, a',
-  '   file, a message)? Is it checked before it decides anything or reaches a query, a command or the page? Can something new',
-  '   (an endpoint, a role, a token, a tool) do more than it says?',
+  '3. Security: who can write each value this code reads (a user, a request, a URL, an API answer, a file, a message)? Is',
+  '   it checked before it decides anything or reaches HTML, a query, a command, a redirect or a file path? Is a secret, token',
+  '   or personal data put in code, logs, URLs or the browser? Does a new route, endpoint or action skip the sign-in or',
+  '   permission check the others have, or let one account see or change another\'s data?',
   '4. Unusual values: what happens when a value is empty, null, very long, duplicated, a number as text, in another time zone,',
   '   language or encoding?',
   '5. Failure halfway: when a step fails, times out or runs twice, what state is left (data half saved, a charge without its',
   '   order, a form submitted twice)?',
   '6. Concurrency and order: two at once, or results arriving in another order (two requests on one record, a stale response',
   '   shown over a newer one)?',
+  '7. Cost as data grows: a request or query inside a loop (one per item), work repeated on every keystroke, render or',
+  '   scroll, a loop over a list inside a loop over another, a whole list loaded with no limit or page, a new query that',
+  '   filters or sorts on a field, heavy work on the main thread or inside a request?',
+  '8. State kept between runs: what does this code save for next time (a cache, local storage, a stored marker or file, a',
+  '   row), and does the next run, a retry or a run that sees only part of the work read it the same way? Can a later run',
+  '   that sees less overwrite what an earlier one decided?',
 ].join('\n');
 
-const FINDING_FIELDS = '"file", "line" (a line in the new version of the file), "kind" ("bug" or "maintainability"), "title" (one line)';
+const FINDING_FIELDS = '"file", "line" (a line in the new version of the file), "kind" ("bug", "security", "performance" or "maintainability"), "title" (one line)';
 const ANCHOR_FIELDS = [
   '"anchor": the line of the new version, inside the diff, where the problem is triggered (for something missing, the changed line',
   'that needs it); "anchor_start" when the problem spans several lines (first line, same hunk); "suggestion": only when the fix is',
@@ -91,14 +146,55 @@ export function findInstructions(prefix, change) {
     '',
     'List everything in this change that may be wrong (bugs) or may make the code harder to maintain. Read the code',
     'around the change and the files it uses before deciding. Do not filter by certainty: a second reviewer will check',
-    'each candidate in the code, so a missed problem costs more than a wrong candidate.',
+    'each candidate in the code, so a missed problem costs more than a wrong candidate. Problems in lines the change moves or',
+    'rewrites count, even when the same code was there before.',
     '',
     LENSES,
     '',
-    `End your answer with one fenced \`\`\`json block: {"findings": [ ... ]}, each finding with ${FINDING_FIELDS},`,
-    '"trigger" (the situation that makes it happen) and "evidence" (the code you read that shows it). An empty list if there is nothing.',
+    `End your answer with one fenced \`\`\`json block: {"findings": [ ... ], "overview": "...", "edge_files": [ ... ]}, each finding with`,
+    `${FINDING_FIELDS}, "trigger" (the situation that makes it happen) and "evidence" (the code you read that shows it). An empty`,
+    'list if there is nothing.',
+    OVERVIEW,
+    EDGE_FILES,
     '',
   ].join('\n');
+}
+
+/**
+ * Between find and verify, only when the find pass named edge files: the rare cases a general pass walks past.
+ * @param {string} prefix
+ * @param {object} change
+ * @param {string[]} edgeFiles
+ */
+export function edgeInstructions(prefix, change, edgeFiles) {
+  return [
+    prefix,
+    changeSection(change),
+    '## Your task',
+    '',
+    `Look only for problems in rare cases, in these files of the change: ${edgeFiles.map((f) => `\`${f}\``).join(', ')}. A first`,
+    'reviewer already covered the common path. Read the code they call before deciding. Go through each question:',
+    '1. Input in an odd shape: cut halfway, empty, duplicated, nested inside itself, with text around it, or written by an',
+    '   older version of the code (saved before this change). What does the code return? Can a broken input read as a valid',
+    '   result, such as an empty list that means "nothing to do" or "all is well"?',
+    '2. A dependency that throws or is not there: storage disabled, a file missing, a request failing. Does the code stop',
+    '   safely, or does it go on as if it worked, or loop?',
+    '3. The next run: a retry, a second run on the same data, a run that sees only part of the work, results in another',
+    '   order. Does what was saved still mean the same? Can a later run that sees less overwrite what an earlier one decided?',
+    '4. Things that keep running: a timer, a poll, a listener, a subscription. Is it stopped on every path (done, error,',
+    '   leaving the page or process), and not started twice?',
+    'Report only what can happen with the code as it is, in lines this change adds, moves or rewrites. An empty list is fine.',
+    '',
+    `End your answer with one fenced \`\`\`json block: {"findings": [ ... ]}, each finding with ${FINDING_FIELDS},`,
+    '"trigger" (the input or run that makes it happen) and "evidence" (the code you read that shows it).',
+    '',
+  ].join('\n');
+}
+
+/** The edge files the find pass named, kept to files under review. */
+export function edgeFilesOf(json, files) {
+  const named = Array.isArray(json?.edge_files) ? json.edge_files : [];
+  return [...new Set(named.filter((f) => typeof f === 'string').map((f) => f.replace(/^\.?\//, '')))].filter((f) => files.has(f));
 }
 
 /**
@@ -119,12 +215,17 @@ export function verifyInstructions(prefix, change, candidates, open) {
     '- "plausible": it depends on something you cannot see (an API, data, configuration); say in "reason" what to check;',
     '- "rejected": it does not happen, or it is out of scope; say why in "reason" (one line).',
     BAR,
-    'Add nothing of your own, unless checking a candidate shows a real bug next to it.',
+    'Add nothing of your own, unless checking a candidate shows a real bug next to it. Two candidates that are the same',
+    'problem: confirm one and reject the other as a duplicate.',
     ...openSection(open),
     '',
-    `End your answer with one fenced \`\`\`json block: {"findings": [ ... ]}, one entry per candidate and per open finding, each with`,
-    `${FINDING_FIELDS}, "status", "severity" ("critical", "major" or "minor"), "why" (what goes wrong and when), "fix", "reason",`,
+    SEVERITY,
+    ORIGIN,
+    '',
+    `End your answer with one fenced \`\`\`json block: {"findings": [ ... ], "overview": "..."}, one entry per candidate and per open`,
+    `finding, each with ${FINDING_FIELDS}, "status", "severity", "origin", "why" (what goes wrong and when), "fix", "reason",`,
     'and "id" for the open findings (keep it).',
+    OVERVIEW,
     ANCHOR_FIELDS,
     '',
     '## Candidates',
@@ -151,9 +252,13 @@ export function singleInstructions(prefix, change, open) {
     'see, such as an API: say in "reason" what to check).',
     ...openSection(open),
     '',
-    `End your answer with one fenced \`\`\`json block: {"findings": [ ... ]}, each finding with ${FINDING_FIELDS}, "status",`,
-    '"severity" ("critical", "major" or "minor"), "why" (what goes wrong and when), "fix", "reason", and "id" for the open findings',
+    SEVERITY,
+    ORIGIN,
+    '',
+    `End your answer with one fenced \`\`\`json block: {"findings": [ ... ], "overview": "..."}, each finding with ${FINDING_FIELDS},`,
+    '"status", "severity", "origin", "why" (what goes wrong and when), "fix", "reason", and "id" for the open findings',
     '(keep it). An empty list if there is nothing.',
+    OVERVIEW,
     ANCHOR_FIELDS,
     '',
   ].join('\n');
@@ -180,14 +285,61 @@ function openSection(open) {
 export function extractJson(text) {
   const blocks = [...text.matchAll(/```(json)?[ \t]*\n([\s\S]*?)\n```/g)].reverse();
   for (const [, , body] of blocks) {
-    try {
-      const value = JSON.parse(body);
-      if (value && Array.isArray(value.findings)) return value;
-    } catch {
-      /* try the previous block */
-    }
+    const value = parseFindings(body);
+    if (value) return value;
+  }
+  // No fenced block parsed: a fence inside a JSON string (a review of Markdown or of code that writes fences) cuts the
+  // block early, and some answers leave the closing fence out. Look for the object itself, the last one first.
+  // Only objects not nested in another one count, the last first: a "findings" key inside a finding (quoted code, a
+  // cut answer) is not the answer. When the last top-level one never closes, the answer was cut: no result, so it retries.
+  const topLevel = [];
+  let coveredUntil = -1;
+  for (const { index } of text.matchAll(/\{\s*"findings"\s*:/g)) {
+    if (index < coveredUntil) continue;
+    const body = balancedObject(text, index);
+    topLevel.push(body);
+    coveredUntil = body === null ? Infinity : index + body.length;
+  }
+  for (const body of topLevel.reverse()) {
+    if (body === null) return null;
+    const value = parseFindings(body);
+    if (value) return value;
   }
   return null;
+}
+
+/** @returns {{ findings: unknown[] } | null} */
+function parseFindings(body) {
+  if (!body) return null;
+  try {
+    const value = JSON.parse(body);
+    return value && Array.isArray(value.findings) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The text of the JSON object that opens at `start`, braces inside strings ignored; null when it never closes. */
+function balancedObject(text, start) {
+  let depth = 0;
+  let inString = false;
+  for (let i = start; i < text.length; i++) {
+    const char = text[i];
+    if (inString) {
+      if (char === '\\') i++;
+      else if (char === '"') inString = false;
+    } else if (char === '"') inString = true;
+    else if (char === '{') depth++;
+    else if (char === '}' && --depth === 0) return text.slice(start, i + 1);
+  }
+  return null;
+}
+
+/** The answer's overview as one paragraph, or null: plain text, at most 600 characters. */
+export function overviewOf(json) {
+  const text = typeof json?.overview === 'string' ? json.overview.replace(/\s+/g, ' ').trim() : '';
+  if (!text) return null;
+  return text.length > 600 ? `${text.slice(0, 599).trimEnd()}…` : text;
 }
 
 const positive = (value) => (Number.isInteger(Number(value)) && Number(value) > 0 ? Number(value) : null);
@@ -246,6 +398,9 @@ export function validateFindings(raw, { files, openIds = new Map(), stage, sha }
       Object.assign(finding, {
         status: STATUSES.includes(item.status) ? item.status : 'confirmed',
         severity: SEVERITY_ORDER.includes(item.severity) ? item.severity : kind === 'maintainability' ? 'minor' : 'major',
+        // A finding first seen as the change's own stays so: on a later push the model sees only that push, and the
+        // lines this pull request wrote look "already there" to it. Only a finding first seen as touched can be corrected.
+        origin: previous && previous.origin !== 'touched' ? 'change' : ORIGINS.includes(item.origin) ? item.origin : previous?.origin ?? 'change',
         why: clip(item.why),
         fix: clip(item.fix),
         reason: clip(item.reason),
