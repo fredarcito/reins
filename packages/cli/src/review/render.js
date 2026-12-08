@@ -46,7 +46,7 @@ export const MASCOT_URL = 'https://raw.githubusercontent.com/fredarcito/reins/ma
 
 /** The severity and kind pills and the robot icon (docs/assets/review-badges.mjs), from the main branch like the rider. */
 export const ASSETS_URL = 'https://raw.githubusercontent.com/fredarcito/reins/main/docs/assets/review';
-const BADGES = new Set(['critical', 'major', 'minor', 'maintainability', 'security', 'performance']);
+const BADGES = new Set(['critical', 'major', 'minor', 'maintainability', 'security', 'performance', 'fixed', 'rejected', 'closed']);
 
 /**
  * An image in the light or dark version of the reader's theme. Its alt text is the word itself, so the line still reads
@@ -146,6 +146,9 @@ function countsRow(groups) {
 
 const oneLine = (finding, linkBase, extra = '') => `- ${badge(finding.severity ?? finding.kind)} ${location(finding, linkBase)} ${flat(finding.title)}${extra}`;
 
+/** A collapsed section's title: its pill and the words after it (the pill's alt text starts the phrase), then the count. */
+const sectionTitle = (pill, words, count) => `${themedImage(pill)} ${words} (${count})`;
+
 function details(summary, lines) {
   return lines.length ? ['<details><summary>' + summary + '</summary>', '', ...lines, '', '</details>', ''] : [];
 }
@@ -189,12 +192,15 @@ export function renderSummary(result) {
     lines.push(...details(`More already there (${groups.touched.length - Math.min(room, groups.touched.length)})`, groups.touched.slice(room).map((f) => oneLine(f, linkBase))));
   }
   lines.push(...details(`More findings (${groups.collapsed.length})`, groups.collapsed.map((f) => oneLine(f, linkBase))));
-  const hiddenSeverities = [...new Set(groups.hidden.map((f) => f.severity))].join('/');
-  lines.push(...details(`${hiddenSeverities.charAt(0).toUpperCase()}${hiddenSeverities.slice(1)} findings (${groups.hidden.length})`, groups.hidden.map((f) => oneLine(f, linkBase, f.origin === 'touched' ? ' (already there)' : ''))));
-  lines.push(...details(`Fixed by this push (${groups.fixed.length})`, groups.fixed.map((f) => oneLine(f, linkBase))));
+  // the severities not shown in full: one collapsed list each, its pill and count as the title (like the counts row)
+  for (const severity of SEVERITY_ORDER) {
+    const hidden = groups.hidden.filter((f) => f.severity === severity);
+    lines.push(...details(sectionTitle(severity, 'findings', hidden.length), hidden.map((f) => oneLine(f, linkBase, f.origin === 'touched' ? ' (already there)' : ''))));
+  }
+  lines.push(...details(sectionTitle('fixed', 'by this push', groups.fixed.length), groups.fixed.map((f) => oneLine(f, linkBase))));
   const dismissed = result.dismissed ?? [];
-  lines.push(...details(`Closed by a person (${dismissed.length})`, dismissed.map((d) => `- \`${d.file ?? '?'}\` ${flat(d.title ?? d.id)}${d.reason ? `: ${flat(d.reason)}` : ''}`)));
-  lines.push(...details(`Checked and rejected (${groups.rejected.length})`, groups.rejected.map((f) => oneLine(f, linkBase, f.reason ? `: ${flat(f.reason)}` : ''))));
+  lines.push(...details(sectionTitle('closed', 'by a person', dismissed.length), dismissed.map((d) => `- \`${d.file ?? '?'}\` ${flat(d.title ?? d.id)}${d.reason ? `: ${flat(d.reason)}` : ''}`)));
+  lines.push(...details(sectionTitle('rejected', 'after checking', groups.rejected.length), groups.rejected.map((f) => oneLine(f, linkBase, f.reason ? `: ${flat(f.reason)}` : ''))));
   const { reviewed, total, unchanged, ignored } = result.files;
   const skipped = [unchanged && `${unchanged} unchanged since the last review`, ignored && `${ignored} ignored`].filter(Boolean).join(', ');
   const footer = [

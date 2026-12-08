@@ -15,18 +15,27 @@ const BADGES = {
   maintainability: ['#1a7f37', '#3fb950'],
   security: ['#8250df', '#d2a8ff'],
   performance: ['#9a6700', '#e3b341'],
+  // the collapsed sections at the end of the summary
+  fixed: ['#1a7f37', '#3fb950'],
+  rejected: ['#59636e', '#9198a1'],
+  closed: ['#59636e', '#9198a1'],
 };
 const FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
-const CHAR_WIDTH = 6.4; // 11px semibold, close enough for lowercase labels
+/**
+ * Each label's width in 11px semibold system font, measured in a browser (canvas measureText, macOS). The text is drawn
+ * at exactly that length (textLength), so a wider fallback font on another system is squeezed instead of overflowing.
+ */
+const TEXT_WIDTH = { critical: 37.6, major: 31, minor: 31.4, maintainability: 80.8, security: 44.5, performance: 70.5, fixed: 27.1, rejected: 45.2, closed: 36.1 };
 const HEIGHT = 18;
 
 function pill(label, color) {
-  const width = Math.round(label.length * CHAR_WIDTH + 26);
+  const textWidth = TEXT_WIDTH[label];
+  const width = Math.ceil(18 + textWidth + 8);
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${HEIGHT}" viewBox="0 0 ${width} ${HEIGHT}" role="img" aria-label="${label}">`,
     `<rect x="0.5" y="0.5" width="${width - 1}" height="${HEIGHT - 1}" rx="${(HEIGHT - 1) / 2}" fill="${color}" fill-opacity="0.12" stroke="${color}" stroke-opacity="0.45"/>`,
     `<circle cx="10" cy="${HEIGHT / 2}" r="3.5" fill="${color}"/>`,
-    `<text x="18" y="12.8" font-family="${FONT}" font-size="11" font-weight="600" fill="${color}">${label}</text>`,
+    `<text x="18" y="12.8" font-family="${FONT}" font-size="11" font-weight="600" fill="${color}" textLength="${textWidth}" lengthAdjust="spacingAndGlyphs">${label}</text>`,
     '</svg>',
     '',
   ].join('\n');

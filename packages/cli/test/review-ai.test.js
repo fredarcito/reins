@@ -189,10 +189,10 @@ test('render: mentions neutralized, severities filtered, max-findings collapses,
   assert.equal(line([finding(4, 'minor')], { incremental: false }), '**Nothing blocking** in 1 reviewed file · 1 minor');
   assert.equal(line([], { incremental: false }), '**No findings** in 1 reviewed file.');
   assert.match(md, /<details><summary>More findings \(1\)<\/summary>/);
-  assert.match(md, /<details><summary>Fixed by this push \(1\)<\/summary>/);
-  assert.match(md, /Checked and rejected \(1\)[\s\S]*Problem 6 @\u200bteam: pre-existing/);
+  assert.match(md, /<details><summary>fixed by this push \(1\)<\/summary>/);
+  assert.match(md, /rejected after checking \(1\)[\s\S]*Problem 6 @\u200bteam: pre-existing/);
   assert.match(md, /Reviewed 1 of 3 files \(1 unchanged since the last review, 1 ignored\) · notes: billing<br>/);
-  assert.match(md, /<details><summary>Minor findings \(1\)<\/summary>\n\n- minor \[`src\/a\.js:4`\]/, 'severities not shown are listed collapsed');
+  assert.match(md, /<details><summary>minor findings \(1\)<\/summary>\n\n- minor \[`src\/a\.js:4`\]/, 'severities not shown are listed collapsed');
   assert.match(md, /\*\*Fix:\*\* f\n\n<details><summary>Prompt for your coding agent<\/summary>\n\n```text\nIn `src\/a\.js` around line 1: Problem 1 @\u200bteam\n\nWhy: w\n\nSuggested fix: f\n\nCheck it against the current code first\./);
   assert.match(md, /<sub>Reviewed 1 of 3 files[^\n]*<br>m\/x find 3 steps · 21k in \(20k cached\) \/ 100 out · \$0\.01<\/sub>\n$/);
 });
@@ -644,7 +644,7 @@ test('review --executor opencode: a finding a person closed leaves the open list
   assert.equal(quiet.status, 'nothing');
   assert.deepEqual(quiet.marker.open, []);
   assert.deepEqual(quiet.marker.dismissed.map((d) => [d.id, d.reason]), [[id, 'False positive: callers want 3']]);
-  assert.match(quiet.summary, /<details><summary>Closed by a person \(1\)<\/summary>[\s\S]*y changed meaning: False positive: callers want 3/);
+  assert.match(asText(quiet.summary), /<details><summary>closed by a person \(1\)<\/summary>[\s\S]*y changed meaning: False positive: callers want 3/);
   assert.deepEqual(quiet.inline.resolve, [], 'already resolved by the person');
 
   writeFileSync(path.join(scratch, 'previous.md'), quiet.summary);
