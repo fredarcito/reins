@@ -1,6 +1,6 @@
 # reins
 
-**Hold the reins of your coding agents.** reins makes the agents you already use (Claude Code, Codex, Cursor or any other) respect your architecture and work from what the team already knows about the code.
+**Hold the reins of your coding agents.** reins makes the agents you already use (Claude Code, Codex, Cursor or any other) respect your architecture and work from what the team already knows about the code, and reviews every pull request they open.
 
 **Who it is for:** teams that write code with AI agents, in a project with several areas or layers (a frontend with features and shared code, a Rails app, a Rust workspace), and that want those boundaries to hold no matter who or what writes the code.
 
@@ -8,7 +8,7 @@ What it does:
 
 - **It turns your architecture into a check.** You write down which code may use which. A commit that breaks it is stopped, with the reason and the fix, whatever agent wrote it.
 - **It keeps the project's context in files, in your repo.** Each area of the code gets a short note (what it does, why it was built that way, its traps), saved as Markdown in `.reins/notes/` and kept in git. When the agent works on that area, reins hands it the note first. There is no hidden memory: anyone can read and edit the notes.
-- **Optional:** an AI review of every pull request that knows your plan and your notes.
+- **It reviews every pull request with AI** (optional). One comment per push: what the change does, then the bugs, security and performance problems it found, most serious first, each with how to fix it and a prompt to paste into your agent. It reads your plan and your notes, so it knows your project's rules. It runs on your own AI provider (Anthropic, OpenAI, Google, DeepSeek…) and costs a few cents per push.
 
 Project site: **[fredarcito.github.io/reins](https://fredarcito.github.io/reins/)** · npm: [`@agentreins/cli`](https://www.npmjs.com/package/@agentreins/cli)
 
@@ -79,6 +79,7 @@ The agent reads the **Why** and the **Fix**, moves the code, and commits again; 
 | A long chat with the agent gets summarized to save space, and the task's decisions are lost | The task's notes are in a file, and come back to the agent by themselves |
 | Architecture rules live in a long prompt the agent skims | They live in `.reins/architecture.yml`, checked by a tool |
 | Adopting rules means fixing all the old problems first | Old problems are written down and tolerated; only new ones fail |
+| Pull requests wait for a person to spot the bugs | The AI review comments on every push, before a person reviews: bugs first, each with the fix |
 
 No lock-in: a Node command line tool and plain Markdown files in your repo. No service, no account, no telemetry.
 

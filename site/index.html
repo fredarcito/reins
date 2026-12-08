@@ -222,6 +222,31 @@ section + section { border-top: 1px solid var(--line); }
 .compaction .arrow { align-self: center; color: var(--faint); }
 @media (max-width: 820px) { .memory-grid { grid-template-columns: minmax(0, 1fr); } }
 
+/* AI review */
+.review-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); gap: 24px; align-items: start; }
+.pr-comment { border: 1px solid var(--line-strong); background: var(--panel); min-width: 0; }
+.pr-comment .pr-head { border-bottom: 1px solid var(--line); padding: 12px 18px; display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-family: var(--font-mono); font-size: 12px; color: var(--faint); }
+.pr-comment .pr-head b { color: var(--ink); }
+.pr-body { padding: 14px 18px 18px; }
+.pr-title { font-weight: 700; font-size: var(--scale-4); }
+.pr-title .state { color: var(--red); }
+.pr-overview { font-size: 13.5px; color: var(--muted); line-height: 1.6; margin-top: 8px; }
+.pill { display: inline-block; font-family: var(--font-mono); font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; color: #fff; vertical-align: 1px; }
+.pill.critical { background: #c0392b; } .pill.major { background: #d9822b; } .pill.minor { background: #3b7dd8; } .pill.kind { background: var(--ink); }
+.finding { border-left: 3px solid #d9822b; background: #fdf6ee; padding: 10px 14px; margin-top: 14px; }
+.finding.crit { border-left-color: #c0392b; background: var(--red-soft); }
+.finding .f-title { font-size: 14px; font-weight: 600; margin-top: 6px; }
+.finding .f-where { font-family: var(--font-mono); font-size: 11.5px; color: var(--faint); margin-top: 2px; }
+.finding .f-text { font-size: 13px; color: var(--muted); line-height: 1.55; margin-top: 6px; }
+.finding .f-fix { font-size: 13px; color: var(--green); line-height: 1.55; margin-top: 4px; }
+.finding .f-prompt { font-family: var(--font-mono); font-size: 11.5px; color: var(--faint); margin-top: 8px; }
+.pr-folded { font-size: 13px; color: var(--muted); margin-top: 14px; font-family: var(--font-mono); }
+.review-points { list-style: none; display: grid; gap: 12px; }
+.review-points li { border: 1px solid var(--line-strong); background: var(--panel); padding: 14px 16px; }
+.review-points b { display: block; font-size: 14.5px; margin-bottom: 4px; }
+.review-points li > span { font-size: 13.5px; color: var(--muted); line-height: 1.55; display: block; }
+@media (max-width: 860px) { .review-grid { grid-template-columns: minmax(0, 1fr); } }
+
 /* enforced vs instructed */
 .ei { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
 .ei-col { border: 1px solid var(--line-strong); background: var(--panel); min-width: 0; }
@@ -454,6 +479,7 @@ html.js [data-reveal].revealed {
     <nav class="top" aria-label="Main">
       <a href="#check">The check</a>
       <a href="#memory">Memory</a>
+      <a href="#review">AI review</a>
       <a href="#skills">Skills</a>
       <a href="#quickstart">Quick start</a>
       <a class="gh" href="https://github.com/fredarcito/reins" target="_blank" rel="noreferrer">GitHub ↗</a>
@@ -466,12 +492,13 @@ html.js [data-reveal].revealed {
   <!-- HERO -->
   <section class="hero" aria-labelledby="hero-title">
     <div>
-      <p class="eyebrow">For Vite + React and Next teams · Node 22+</p>
+      <p class="eyebrow">For Vite + React, Next, Rails and Rust teams · Node 22+</p>
       <h1 id="hero-title">Hold the reins of your coding agents.</h1>
       <p class="lede"><b>An engineering harness for AI coding agents</b>, not another framework for building them. reins makes project knowledge persistent, architecture enforceable, and development workflows consistent across models, agents, and sessions.</p>
       <ul class="hero-props">
         <li><span class="tick">✓</span><span><b>Architecture becomes a check</b> — runs on every commit and PR, whatever agent wrote the code. When something breaks a rule, the commit is blocked with the reason and the fix, so the agent corrects it before you even review.</span></li>
         <li><span class="tick">✓</span><span><b>Each module gets a short note</b> — what it does, how it works, its decisions and traps. It reaches the agent when it opens a file of that module, and the task's notebook comes back on its own after a compaction.</span></li>
+        <li><span class="tick">✓</span><span><b>Every pull request gets an AI review</b> (optional) — one comment per push, bugs, security and performance first, each with the fix. It reads your plan and your notes, runs on the AI provider you choose, and costs cents.</span></li>
       </ul>
       <div class="install">
         <code id="install-cmd">npm install -D <span class="pkg">@agentreins/cli</span> <span class="pkg">@agentreins/adapter-js</span></code>
@@ -764,9 +791,51 @@ html.js [data-reveal].revealed {
   </section>
 
   <!-- ENFORCED VS INSTRUCTED -->
+  <!-- AI REVIEW -->
+  <section id="review" aria-labelledby="review-title">
+    <div class="sec-head">
+      <p class="eyebrow">04 · AI review of pull requests (optional)</p>
+      <h2 id="review-title">A reviewer that knows your rules, on every push.</h2>
+      <p>One comment per pull request, edited on every push. It reads the change together with your architecture plan and your module notes, so it reviews against your project, not against a generic checklist. It never changes your code.</p>
+    </div>
+    <div class="review-grid">
+      <div class="pr-comment" role="img" aria-label="Example of the reins AI review comment on a pull request: two problems to fix, each with its severity, where, why and the fix">
+        <div class="pr-head"><span><b>github-actions</b> commented</span><span>reins review · push 3</span></div>
+        <div class="pr-body">
+          <div class="pr-title">reins review · <span class="state">2 to fix</span> · 1 already there</div>
+          <p class="pr-overview"><b>What this pull request changes:</b> adds a coupon field to the cart. The total is recomputed when a coupon is applied, and the coupon is saved with the order.</p>
+          <div class="finding crit">
+            <span class="pill critical">critical</span> <span class="pill kind">security</span>
+            <div class="f-title">The coupon code reaches the SQL query unescaped</div>
+            <div class="f-where">src/api/orders.js:42</div>
+            <div class="f-text">Why: the code comes from the request body and is joined into the query string.</div>
+            <div class="f-fix">Fix: pass it as a query parameter.</div>
+            <div class="f-prompt">▸ Prompt for your coding agent</div>
+          </div>
+          <div class="finding">
+            <span class="pill major">major</span> <span class="pill kind">bug</span>
+            <div class="f-title">A second coupon is applied on top of the first one</div>
+            <div class="f-where">src/features/cart/cartStore.js:88</div>
+            <div class="f-text">Why: the note of <span class="mono">cart</span> says one coupon per cart; <span class="mono">applyCoupon</span> never removes the previous one.</div>
+            <div class="f-fix">Fix: replace the coupon instead of adding it.</div>
+            <div class="f-prompt">▸ Prompt for your coding agent</div>
+          </div>
+          <p class="pr-folded">▸ <span class="pill minor">minor</span> 3 minor findings (folded)</p>
+        </div>
+      </div>
+      <ul class="review-points">
+        <li><b>The serious ones on their line</b><span>Critical and major problems also get a comment on the line, often with a fix you apply in one click. Minor ones stay folded, so the pull request stays quiet.</span></li>
+        <li><b>Only what changed</b><span>Each push reviews only the files that changed since the last one. A fixed problem gets its thread resolved by itself; a push with nothing new costs nothing.</span></li>
+        <li><b>Checked twice</b><span>One pass looks for problems, a second one checks each of them in the code, so fewer false alarms reach you.</span></li>
+        <li><b>Your provider, your cost</b><span>Anthropic, OpenAI, Google, Groq, DeepSeek, Qwen or any other that <a href="https://opencode.ai" target="_blank" rel="noreferrer">opencode</a> supports. With the default model, a few cents per push.</span></li>
+        <li><b>One command to turn it on</b><span><span class="mono">npx reins install --review</span>, then the API key as a GitHub secret. <a href="https://github.com/fredarcito/reins/blob/main/docs/getting-started.md#part-2--turn-on-the-ai-review" target="_blank" rel="noreferrer">Step by step ↗</a></span></li>
+      </ul>
+    </div>
+  </section>
+
   <section aria-labelledby="ei-title">
     <div class="sec-head">
-      <p class="eyebrow">04 · The core idea</p>
+      <p class="eyebrow">05 · The core idea</p>
       <h2 id="ei-title">Everything falls on one side of a line: enforced or instructed.</h2>
       <p>What a machine refuses to let through, and what it hands the agent as guidance. Both matter; only one of them can't be ignored.</p>
     </div>
@@ -797,7 +866,7 @@ html.js [data-reveal].revealed {
   <!-- SKILLS -->
   <section id="skills" aria-labelledby="skills-title">
     <div class="sec-head">
-      <p class="eyebrow">05 · Skills for your agent</p>
+      <p class="eyebrow">06 · Skills for your agent</p>
       <h2 id="skills-title">Commands installed by <span class="mono">reins install</span>.</h2>
       <p>In Claude Code, type them directly or ask in your own words. Other agents read the same instructions in <span class="mono">.reins/skills/</span>.</p>
     </div>
@@ -821,7 +890,7 @@ html.js [data-reveal].revealed {
   <div class="status-band" id="status">
     <div class="wrap">
       <div class="sec-head" style="margin-bottom:0">
-        <p class="eyebrow">06 · Status</p>
+        <p class="eyebrow">07 · Status</p>
         <h2 style="color:#f2f3ed">Stable core, honest edges.</h2>
         <p style="color:var(--dark-text)">The enforcement core is stable. Agent-assisted workflows are documented as experimental — verify current behavior in the repository before relying on it in production CI.</p>
       </div>
@@ -845,6 +914,8 @@ html.js [data-reveal].revealed {
             <li>notes management</li>
             <li>reins doctor</li>
             <li>audit / progress / review</li>
+            <li>AI review of pull requests</li>
+            <li>adapter-rails, adapter-rust</li>
             <li>skill templates</li>
           </ul>
           <p><span class="mono">reins doctor</span> sits in the middle: it warns locally about agent-written artifacts but never blocks and never runs in CI. Current status: <a href="https://github.com/fredarcito/reins/blob/main/docs/STATUS.md" target="_blank" rel="noreferrer">docs/STATUS.md ↗</a></p>
@@ -856,9 +927,9 @@ html.js [data-reveal].revealed {
   <!-- QUICK START -->
   <section id="quickstart" aria-labelledby="qs-title">
     <div class="sec-head">
-      <p class="eyebrow">07 · Quick start</p>
+      <p class="eyebrow">08 · Quick start</p>
       <h2 id="qs-title">Green on the first commit, from the root of your project.</h2>
-      <p>Node 22 or newer. Four commands, and only new violations can fail.</p>
+      <p>Node 22 or newer. Four commands, and only new violations can fail. Every step explained, with what you should see: <a href="https://github.com/fredarcito/reins/blob/main/docs/getting-started.md" target="_blank" rel="noreferrer">the getting started guide ↗</a></p>
     </div>
     <div class="qs">
       <div class="qs-step">
@@ -889,24 +960,31 @@ html.js [data-reveal].revealed {
           <p>Freezes today's violations. From now on, <span class="mono">npx reins check</span> fails only on new ones. Commit everything and make the "reins" job required in branch protection.</p>
         </div>
       </div>
+      <div class="qs-step">
+        <span class="num">05</span>
+        <div class="content">
+          <div class="qs-cmd"><code>npx reins install --review</code><button type="button" data-copy="npx reins install --review" aria-label="Copy command">Copy</button></div>
+          <p><b>Optional:</b> turns on the AI review of pull requests (Anthropic by default; <span class="mono">--provider openai</span>, <span class="mono">google</span> or <span class="mono">groq</span>). Then add the provider's API key as a repository secret in GitHub and open a pull request.</p>
+        </div>
+      </div>
     </div>
-    <p class="qs-note" style="margin-top:24px"><b>Updating later:</b> bump both packages, then run <span class="mono">npx reins sync</span>, <span class="mono">npx reins doctor</span>, <span class="mono">npx reins check</span> and <span class="mono">npx reins notes stale</span> to review out-of-date notes. Nothing is overwritten: <span class="mono">install</span> and <span class="mono">init</span> only add files or ask first.</p>
+    <p class="qs-note" style="margin-top:24px"><b>Updating later:</b> run <span class="mono">npx reins update</span>, then <span class="mono">npx reins doctor</span>, and commit what changed. Your notes, plan and baseline are never touched: <span class="mono">install</span> and <span class="mono">init</span> only add files or ask first.</p>
   </section>
 
   <!-- CTA -->
   <div class="cta">
     <div>
       <p class="eyebrow">Ready to try it?</p>
-      <h2>Start with the README. Pilot it on a branch. Keep the final call yours.</h2>
+      <h2>Follow the getting started guide. Pilot it on a branch. Keep the final call yours.</h2>
     </div>
-    <a class="btn-primary" href="https://github.com/fredarcito/reins" target="_blank" rel="noreferrer">Explore reins on GitHub ↗</a>
+    <a class="btn-primary" href="https://github.com/fredarcito/reins/blob/main/docs/getting-started.md" target="_blank" rel="noreferrer">Getting started ↗</a>
   </div>
 
 </main>
 
 <footer class="site">
   <div class="wrap foot-inner">
-    <p><b style="color:var(--ink)">reins</b> · MIT License © 2026 fredarcito · no lock-in, no service, no API keys, no telemetry</p>
+    <p><b style="color:var(--ink)">reins</b> · MIT License © 2026 fredarcito · no lock-in, no service, no telemetry · the AI review uses your own provider key</p>
     <nav class="foot-links" aria-label="Footer">
       <a href="https://github.com/fredarcito/reins" target="_blank" rel="noreferrer">GitHub ↗</a>
       <a href="https://github.com/fredarcito/reins/issues" target="_blank" rel="noreferrer">Issues ↗</a>
