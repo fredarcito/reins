@@ -1,6 +1,6 @@
 # reins
 
-[![npm downloads](https://img.shields.io/npm/dt/@agentreins/cli?label=downloads)](https://www.npmjs.com/package/@agentreins/cli) [![npm version](https://img.shields.io/npm/v/@agentreins/cli)](https://www.npmjs.com/package/@agentreins/cli)
+[![npm downloads](https://img.shields.io/npm/dt/@agentreins/cli?label=downloads)](https://www.npmjs.com/package/@agentreins/cli) [![npm version](https://img.shields.io/npm/v/@agentreins/cli)](https://www.npmjs.com/package/@agentreins/cli) [![ci](https://github.com/fredarcito/reins/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fredarcito/reins/actions/workflows/ci.yml) [![reins check](https://github.com/fredarcito/reins/actions/workflows/reins.yml/badge.svg?branch=main)](https://github.com/fredarcito/reins/actions/workflows/reins.yml) [![license](https://img.shields.io/npm/l/@agentreins/cli)](LICENSE) [![node](https://img.shields.io/node/v/@agentreins/cli)](https://nodejs.org)
 
 **Hold the reins of your coding agents.** reins makes the agents you already use (Claude Code, Codex, Cursor or any other) respect your architecture and work from what the team already knows about the code, and reviews every pull request they open.
 
