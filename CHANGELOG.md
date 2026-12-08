@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.22.0 · 2026-12-08
+
+An AI review of every pull request that knows your plan and your notes, and one guide to set everything up.
+
+```bash
+npx reins update
+```
+
+`reins update` does not turn the AI review on by itself. To use it in a repo: `npx reins install --review`, then add your provider's API key as a GitHub secret ([getting started, part 2](docs/getting-started.md#part-2--turn-on-the-ai-review)).
+
+- **AI review of pull requests (experimental).** One comment per pull request, edited on every push: what the change does, then the bugs, security and performance problems it found, most serious first, each with why, the fix and a prompt to paste into your coding agent. Critical and major ones also get a comment on their line, often with a one-click fix; minor ones are listed folded. It reads the change with your plan, your module notes and your checklist (`.reins/review/checklist.md`, added to reins' base one).
+  - **Two passes:** one finds candidates, the other checks each one in the code, so fewer false alarms reach you. A third pass looks at rare cases only where the change parses text by hand or keeps state between runs.
+  - **Only what changed:** each push reviews the files that changed since the last review; a push with nothing new calls no model. A fixed finding gets its thread resolved; one a person closes with a reason stays closed.
+  - **Severity by effect, in normal use.** A problem the pull request did not create, in code it moves or rewrites, is listed apart as "already there" and does not block.
+  - **Any provider** through [opencode](https://opencode.ai): `--provider anthropic` (the default, Claude Haiku), `openai`, `google` or `groq`; any other (DeepSeek, Qwen, Kimi…) by setting its model in `.reins/review/config.yml`. Measured with Anthropic only: a few cents per push. Other providers are not yet measured.
+  - **Settings** in `.reins/review/config.yml`: models, a cost cap per run, language, which severities show in full or get a line comment, ignored files. Labels `reins:skip-review` and `reins:full-review` per pull request.
+  - **Working through the comments:** ask your agent *"let's fix the PR comments"* (the `pr-feedback` skill): it lists what is pending, from the review and from teammates, fixes it, or closes a thread with your reason.
+- **Commit and push ask the person instead of being denied.** In Claude Code, `sync` now writes `permissions.ask` for `git commit` and `git push`, so the agent can commit once you approve each one. The `deny` entries reins wrote before are replaced; a `deny` your team wrote itself is kept ([decision](docs/decisions/2026-12-07-commit-asks-permission.md)).
+- **One guide to install reins and the AI review:** [docs/getting-started.md](docs/getting-started.md), step by step, with what you should see after each step and what to do when something fails. The README now starts with the install, and [docs/README.md](docs/README.md) groups every guide by what you want to do.
+
 ## 0.21.0 · 2026-12-02
 
 Less noise from reins' measures, after a real task where a one-domain change came out large and triage pasted notes from unrelated modules.

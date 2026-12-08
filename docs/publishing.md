@@ -51,6 +51,26 @@ Tag after publishing, not before: if the publish fails and you fix something, th
 
 A published version can't be replaced: if something is wrong, publish a new patch version.
 
+## If `pnpm -r publish` fails with 404
+
+`Failed to publish package @agentreins/core@… (status 404 Not Found)` while `npm whoami` shows your user and `npm org ls agentreins` shows you as owner means the request reached npm without your token. It happened with pnpm 12.11 (run through corepack) for 0.21.0, while npm itself was logged in. Publish the packed tarballs with npm instead: `pnpm pack` already replaced every `workspace:^` with the real version.
+
+```bash
+node scripts/pack.mjs   # writes .tarballs/*.tgz from the current commit
+
+# dependency order: core, the adapters, then the CLI (npm asks for the 2FA code, or add --otp=123456)
+npm publish .tarballs/agentreins-core-0.x.y.tgz --access public
+npm publish .tarballs/agentreins-adapter-js-0.x.y.tgz --access public
+npm publish .tarballs/agentreins-adapter-rails-0.x.y.tgz --access public
+npm publish .tarballs/agentreins-adapter-rust-0.x.y.tgz --access public
+npm publish .tarballs/agentreins-cli-0.x.y.tgz --access public
+
+# check: every package at the new version, and the CLI depending on it (not on workspace:)
+npm view @agentreins/cli@0.x.y dependencies --prefer-online
+```
+
+If one fails halfway, the ones before it are already published: continue from the one that failed. Then tag as in step 5.
+
 ## Check it as a user
 
 ```bash

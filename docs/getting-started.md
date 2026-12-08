@@ -99,7 +99,7 @@ ls -a | grep -E "^\.husky$|^lefthook.yml$"
   npx husky init
   ```
 
-  **You should see** a new `.husky` folder.
+  **You should see** a new `.husky` folder. Husky puts one line in `.husky/pre-commit`: `npm test`, which runs your tests before each commit. If your project has no tests (`npm test` says `Missing script: "test"`), open `.husky/pre-commit` and delete that line, or every commit will fail.
 
 ### Step 4 · Connect reins to the repo
 
@@ -185,7 +185,7 @@ git push -u origin add-reins
 
 **You should see:** the commit go through. That means the hook ran reins and found nothing new.
 
-If the commit is blocked, the message says which rule broke, why, and how to fix it. Show it to your agent: *"fix this reins error"*.
+If the commit is blocked, the message says which rule broke, why, and how to fix it. Show it to your agent: *"fix this reins error"*. If instead it says `Missing script: "test"`, it is Husky's `npm test` line, not reins: delete it from `.husky/pre-commit` (step 3) and commit again.
 
 Now open a pull request on GitHub (GitHub shows a **Compare & pull request** button after the push). After a minute or two you should see:
 
