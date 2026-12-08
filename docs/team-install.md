@@ -39,7 +39,7 @@ Verified with npm and pnpm: a fresh clone in another folder installs with `npm c
 
    **yarn**: not tested.
 
-4. `npx reins install`, then `npx reins init`. See the [README](../README.md#installation).
+4. `npx reins install`, then `npx reins init`. See [Getting started](getting-started.md).
 
 **Updating:** pack again, replace the files in `vendor/reins/` (the version in the file name changes with each release), run the same install command, commit. Everyone gets it on their next install.
 
