@@ -174,12 +174,13 @@ Read the [changelog](https://github.com/fredarcito/reins/blob/main/CHANGELOG.md)
 
 - [Project site](https://fredarcito.github.io/reins/)
 - [Full documentation](https://github.com/fredarcito/reins#readme): how it works, diagrams, every option
+- [Getting started](https://github.com/fredarcito/reins/blob/main/docs/getting-started.md): install reins and the AI review, step by step
 - [Team guide](https://github.com/fredarcito/reins/blob/main/docs/team-guide.md): for everyone working in a repo that uses reins
 - [Walkthrough with real output](https://github.com/fredarcito/reins/blob/main/docs/walkthrough.md)
 - [Try it on a branch first](https://github.com/fredarcito/reins/blob/main/docs/try-it.md)
 - [Adopting it as a team](https://github.com/fredarcito/reins/blob/main/docs/team-adoption.md)
 - [`architecture.yml` reference](https://github.com/fredarcito/reins/blob/main/docs/architecture-yml.md)
-- [Changelog](https://github.com/fredarcito/reins/blob/main/CHANGELOG.md) · [Issues](https://github.com/fredarcito/reins/issues)
+- [Documentation map](https://github.com/fredarcito/reins/blob/main/docs/README.md) · [Changelog](https://github.com/fredarcito/reins/blob/main/CHANGELOG.md) · [Issues](https://github.com/fredarcito/reins/issues)
 
 ## License
 

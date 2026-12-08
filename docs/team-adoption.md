@@ -4,7 +4,7 @@ How the team tries reins and decides, with numbers, what stays. Two or three wee
 
 ```mermaid
 flowchart LR
-    w0["Week 0<br/>baseline numbers<br/>without reins"] --> setup["Install<br/>(team-install.md)"]
+    w0["Week 0<br/>baseline numbers<br/>without reins"] --> setup["Install<br/>(getting-started.md)"]
     setup --> w1["Weeks 1–3<br/>work as usual<br/>log in PILOT.md"]
     w1 --> review["Review<br/>keep · simplify · drop<br/>each piece"]
 ```
@@ -18,7 +18,7 @@ flowchart LR
 
 ## 2. Setup (day 1)
 
-Follow [`team-install.md`](team-install.md): tarballs in `vendor/reins/`, `reins install`, `reins init`, review the plan **as a team** (it's the architecture you'll enforce), freeze the baseline, commit, protect the main branch.
+Follow [Getting started](getting-started.md) (or [`team-install.md`](team-install.md) without the npm registry): install, `reins install`, `reins init`, review the plan **as a team** (it's the architecture you'll enforce), freeze the baseline, commit, protect the main branch.
 
 ## 3. During the pilot
 

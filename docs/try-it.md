@@ -1,6 +1,6 @@
 # Try `init` and `check` on a real repo
 
-How to **try** `init` and `check` on one of your repos, on a throwaway branch, without wiring anything else. Nothing is installed globally and nothing is committed for you. To adopt reins for real (hook, CI, agent files), follow [`team-install.md`](team-install.md) and `reins install` instead.
+How to **try** `init` and `check` on one of your repos, on a throwaway branch, without wiring anything else. Nothing is installed globally and nothing is committed for you. To adopt reins for real (hook, CI, agent files), follow [Getting started](getting-started.md) instead.
 
 ```mermaid
 flowchart LR

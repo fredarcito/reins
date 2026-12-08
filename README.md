@@ -18,7 +18,11 @@ reins fixes both:
 
 **Made for** frontend teams on Vite + React or Next (plain JS/JSX or TypeScript) working with Claude Code, Codex, Cursor or any other agent.
 
-**Your repo already uses reins?** Read the **[team guide](docs/team-guide.md)**: the plan, notes, how a task goes from start to PR, the reviewer, closing a task, the backlog, and what to ask your agent. This README is for adopting reins and understanding how it works.
+**Where to start**
+
+- **Setting reins up in a repo?** Follow **[Getting started](docs/getting-started.md)**: one guide, step by step, including the AI review of pull requests.
+- **Your repo already uses reins?** Read the **[team guide](docs/team-guide.md)**: how a task goes from start to PR, and what to ask your agent.
+- **Looking for something else?** The **[documentation map](docs/README.md)** groups every guide by what you want to do.
 
 ## Without and with reins
 
@@ -44,7 +48,7 @@ reins fixes both:
 
 ## Quick start
 
-In the root of your project (Node 22 or newer):
+The short version, in the root of your project (Node 22 or newer). The full steps, what each one asks of you and what to do when something fails: **[Getting started](docs/getting-started.md)**.
 
 | Step | You do | What you get |
 | --- | --- | --- |
@@ -62,7 +66,7 @@ In the root of your project (Node 22 or newer):
 - Ruby on Rails: install `@agentreins/adapter-rails` instead; with Inertia + React, install both adapters and `init` drafts one plan for the two.
 - Rust: install `@agentreins/adapter-rust` instead; for a Tauri app, install it next to `adapter-js` and `init` drafts one plan for the frontend and the crate.
 
-Nothing of yours is overwritten: `install` and `init` only add files or ask first. With pnpm, `pnpm add -D`. More: [Installation](#installation) · [Updating](#updating) · a full tour with real output in [`docs/walkthrough.md`](docs/walkthrough.md).
+Nothing of yours is overwritten: `install` and `init` only add files or ask first. With pnpm, `pnpm add -D`. The AI review of pull requests is one more command and a GitHub secret: [Getting started, part 2](docs/getting-started.md#part-2--turn-on-the-ai-review-optional). A full tour with real output: [`docs/walkthrough.md`](docs/walkthrough.md).
 
 ## Day to day
 
@@ -261,32 +265,9 @@ Your agent runs these for you. You mostly talk to it; this is what it uses. `npx
 
 ## Installation
 
-The packages are on npm under `@agentreins`. Without a registry (offline, or a version not published yet), install from tarballs: [`docs/team-install.md`](docs/team-install.md). To just try `init` and `check` on a branch first: [`docs/try-it.md`](docs/try-it.md).
+Step by step, with the AI review and what to do when something fails: **[docs/getting-started.md](docs/getting-started.md)**. Without the npm registry: [install from tarballs](docs/team-install.md). To try `init` and `check` on a branch first, without wiring anything: [try it](docs/try-it.md).
 
-```bash
-# 1. Install the CLI and the JavaScript/TypeScript adapter (pnpm: pnpm add -D …)
-npm install -D @agentreins/cli @agentreins/adapter-js
-#    Ruby on Rails: @agentreins/adapter-rails (with Inertia + React, install both adapters)
-#    Rust: @agentreins/adapter-rust (Tauri: install it with adapter-js)
-
-# 2. Wire it: .reins/ sources, .gitignore, pre-commit hook (Husky or lefthook), CI workflow, AGENTS.md
-npx reins install --skip-claude    # omit optional Claude Code files for a provider-neutral setup
-
-# 3. Draft the architecture plan, the baseline and the module notes
-npx reins init
-
-# 4. Review the plan with your agent: /reins-arch in Claude Code (it drafts the notes of the domains it adds)
-# 5. Fill in the notes with your agent: /reins-notes in Claude Code
-
-# 6. Freeze today's violations, check, commit everything (not before: the hook needs the plan),
-#    and protect the main branch in GitHub (PR + approval + "reins" job required)
-npx reins check --update-baseline
-npx reins check
-```
-
-`reins install` is additive and idempotent: it never overwrites existing files, never installs packages, and tells you what is missing. `--dry-run` shows what it would do. Supported projects: Vite + React and Next (app and pages router), in **plain JS/JSX or TypeScript**, and Ruby on Rails, with or without an Inertia frontend.
-
-The repo you get, the example `architecture.yml` and the layers: [docs/how-it-works.md](docs/how-it-works.md#what-lands-in-your-repo).
+Supported projects: Vite + React and Next (app and pages router), in **plain JS/JSX or TypeScript**, Ruby on Rails (with or without an Inertia frontend) and Rust (Cargo, or the Rust half of a Tauri app). The repo you get, the example `architecture.yml` and the layers: [docs/how-it-works.md](docs/how-it-works.md#what-lands-in-your-repo).
 
 ## Status of each piece
 
@@ -340,25 +321,14 @@ Packages: `packages/core` (framework-agnostic checks), `packages/cli` (the `rein
 
 ## Documentation
 
+Every guide, grouped by what you want to do: **[docs/README.md](docs/README.md)**. The most used:
+
 | Document | What's in it |
 | --- | --- |
-| [Project site](https://fredarcito.github.io/reins/) | The landing page, served by GitHub Pages; source in [`site/`](site/) |
-| [`docs/team-guide.md`](docs/team-guide.md) | For the whole team: the plan, notes, a task from start to PR, reviewer, backlog, what to ask your agent |
-| [`docs/walkthrough.md`](docs/walkthrough.md) | Full tour on an example app, with real output: install, init, a blocked commit, notes, doctor |
-| [`docs/how-it-works.md`](docs/how-it-works.md) | Rules, reports, baseline, the PR architecture map, the JS adapter, packages, what lands in your repo |
-| [`docs/context-between-sessions.md`](docs/context-between-sessions.md) | Module notes and task notebooks in detail |
-| [`docs/commands.md`](docs/commands.md) | Every command: options, output, doctor rules, notebook format |
-| [`docs/updating.md`](docs/updating.md) | What updates by itself and what doesn't |
-| [`docs/architecture-yml.md`](docs/architecture-yml.md) | `architecture.yml` and `baseline.json` reference: keys, rules, globs, defaults |
-| [`docs/try-it.md`](docs/try-it.md) | Try `init` and `check` on a branch of your repo, without wiring anything |
-| [`docs/team-install.md`](docs/team-install.md) | Install in the team's repos without publishing; what goes in git; branch protection |
-| [`docs/team-adoption.md`](docs/team-adoption.md) | The pilot: metrics, how to measure them, keep / simplify / drop; template [`docs/PILOT.md`](docs/PILOT.md) |
-| [`docs/publishing.md`](docs/publishing.md) | How to publish the three packages to npm |
-| [`docs/adapter-contract.md`](docs/adapter-contract.md) | What a language adapter must implement |
-| [`docs/DESIGN.md`](docs/DESIGN.md) | Full design (Spanish draft, source of truth) |
-| [`docs/DECISIONS.md`](docs/DECISIONS.md) | Index of the decisions (one file each in `docs/decisions/`), dependencies, open questions |
-| [`docs/VERIFIED.md`](docs/VERIFIED.md) | What we tested about Claude Code, pnpm and dependency-cruiser, with evidence |
-| [`docs/STATUS.md`](docs/STATUS.md) | Stable vs. experimental, and what is built |
-| [`CHANGELOG.md`](CHANGELOG.md) · [`CONTRIBUTING.md`](CONTRIBUTING.md) | Versions; how to contribute |
+| [`docs/getting-started.md`](docs/getting-started.md) | Install reins and the AI review, step by step |
+| [`docs/team-guide.md`](docs/team-guide.md) | For the whole team: a task from start to PR, the reviewer, the backlog, what to ask your agent |
+| [`docs/how-it-works.md`](docs/how-it-works.md) | Rules, reports, baseline, the PR architecture map, what lands in your repo |
+| [`docs/commands.md`](docs/commands.md) | Every command: options, output, doctor rules, the AI review in detail |
+| [Project site](https://fredarcito.github.io/reins/) | The landing page; source in [`site/`](site/) |
 
 License: [MIT](LICENSE).

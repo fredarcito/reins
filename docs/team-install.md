@@ -1,6 +1,6 @@
 # Installing reins in the team's repos (without publishing)
 
-The packages are on npm (`npm install -D @agentreins/cli @agentreins/adapter-js`). This page is the alternative without a registry: tarballs committed in each repo, so that **CI can install them too**. Useful offline, behind a firewall, or to try a version that is not published yet.
+The packages are on npm (`npm install -D @agentreins/cli @agentreins/adapter-js`). This page is the alternative without a registry: tarballs committed in each repo, so that **CI can install them too**. Useful offline, behind a firewall, or to try a version that is not published yet. Once the packages are installed, the rest of the setup is the same: continue with [Getting started](getting-started.md) from step 2.
 
 ```mermaid
 flowchart LR

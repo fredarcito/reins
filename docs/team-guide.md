@@ -206,7 +206,7 @@ A new cross-area import stands out instead of hiding in the diff. If nothing str
 
 An AI reviewer that knows the repo's notes and plan. It is off until someone turns it on, and it works with the provider the team already pays for (Anthropic, Google, Groq, or any other opencode supports).
 
-**Turning it on (once, one person).**
+**Turning it on (once, one person).** Step by step, with what to do when it fails: [Getting started, part 2](getting-started.md#part-2--turn-on-the-ai-review-optional). In short:
 
 1. Ask your agent: *"turn on the reins AI review with Google"* (or Anthropic, Groq). It runs `reins install --review`, which writes `.reins/review/config.yml` and adds one step to `.github/workflows/reins.yml` without touching the rest. If the workflow is missing permissions or the full git history, the agent adds them.
 2. In GitHub: **Settings → Secrets and variables → Actions → New repository secret**, with the name the agent gives you (`GOOGLE_GENERATIVE_AI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY`…) and the provider's API key. This is the one thing an agent can't do, and the key never goes in the repo.
