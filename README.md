@@ -124,7 +124,7 @@ Everything in reins falls on one side of this line. The left side is guaranteed 
 | `baseline.json` (existing violations are frozen) | Progress notebook |
 | Integrity of `architecture.yml`, `baseline.json` and generated files | Module notes, policies, skills, agents |
 | Branch protection: PR with human approval + CI green | Audit backlog |
-| Claude Code permissions denying `git commit` / `git push` (a first line of defense: [details](docs/VERIFIED.md#p2-permissions-denying-git-commit--git-push--partial-pass)) | Multi-agent rules |
+| Claude Code asks the person before every `git commit` / `git push` ([why](docs/decisions/2026-12-07-commit-asks-permission.md)) | Multi-agent rules |
 
 `reins doctor` sits in the middle: it warns locally about what the agent wrote (triage log, notebook), but never blocks and never runs in CI.
 
@@ -161,7 +161,7 @@ What happens on a commit:
 
 ```mermaid
 flowchart LR
-    agent["Agent edits code<br/>(never commits)"] --> human["You review<br/>and commit"]
+    agent["Agent edits code<br/>(commits only if you approve)"] --> human["You review<br/>and commit"]
     human --> hook{"pre-commit hook<br/>reins check<br/>(touched files)"}
     hook -- "new violation" --> fix["Error with rule,<br/>reason and fix"]
     fix --> agent

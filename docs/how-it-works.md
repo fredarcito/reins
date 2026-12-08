@@ -37,7 +37,7 @@ Each layer is optional: if one doesn't pay off for your team, delete it and the 
 
 ```mermaid
 flowchart LR
-    agent["Agent edits code<br/>(never commits)"] --> human["You review<br/>and commit"]
+    agent["Agent edits code<br/>(commits only if you approve)"] --> human["You review<br/>and commit"]
     human --> hook{"pre-commit hook<br/>reins check<br/>(touched files)"}
     hook -- "new violation" --> fix["Error with rule,<br/>reason and fix"]
     fix --> agent

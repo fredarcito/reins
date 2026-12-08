@@ -22,7 +22,7 @@ Queremos que los agentes de código respeten la arquitectura de cada proyecto, g
 
 **Restricciones de flujo (vienen de cómo trabaja el usuario)**
 
-- El agente nunca hace commit, push ni PR. La persona revisa el código y hace el commit.
+- El agente no hace commit, push ni PR por su cuenta: solo si la persona lo pide o lo aprueba (desde 2026-12-07; antes, nunca).
 - No se ejecutan tests por subtarea. La verificación pesada se hace una sola vez, al final.
 - El agente no pide revisión por cada subtarea. Solo se detiene en casos justificados.
 - Las tareas pequeñas no deben pagar ceremonia.
@@ -122,7 +122,7 @@ CLAUDE.md                      una línea: @AGENTS.md
     └── <rama>/<tarea>/        una carpeta por tarea: notebook.md (libreta caliente) y la fría (decisiones, verificación, entrega, informes de agentes)
 
 .claude/                       generado desde .harness/, sin lógica propia
-├── settings.json              hooks → harness check / harness notes; permisos que deniegan git commit/push
+├── settings.json              hooks → harness check / harness notes; permisos que piden aprobación antes de git commit/push
 ├── agents/                    envoltorios de .harness/agents/
 └── skills/                    envoltorios de .harness/skills/
 
@@ -272,7 +272,7 @@ Comandos: `npm run dev` · `npm test` · `harness check`
 
 ## Siempre
 - Antes de actuar, di en una línea el nivel de la tarea y el motivo (ver `.harness/policies/triage.md`). Si el prompt empieza con [rápido] o [a fondo], manda esa indicación y no anuncies nada.
-- Nunca hagas commit, push ni PR. Deja los cambios sin commitear.
+- Haz commit, push o PR solo si la persona lo pide o lo aprueba; si no, deja los cambios sin commitear.
 - No uses `--no-verify`.
 - Al cerrar, corre `harness check` y `harness doctor`, y di qué verificaste, qué avisos quedaron y qué no verificaste.
 - Detente solo si hay una decisión ambigua con consecuencias, el alcance crece, la acción es irreversible o fallas varias veces seguidas.
@@ -367,11 +367,11 @@ La plantilla caliente del nivel grande añade restricciones, subtareas con fecha
 
 ### Reglas de git
 
-El agente nunca hace commit, push ni PR, ni usa `--no-verify`. Deja los cambios sin commitear con un resumen, los archivos tocados y por qué, y la verificación. Los subagentes tampoco hacen commit.
+El agente no hace commit, push ni PR sin que la persona lo pida o lo apruebe, y nunca usa `--no-verify`. Deja los cambios sin commitear con un resumen, los archivos tocados y por qué, y la verificación. Los subagentes tampoco hacen commit.
 
 Se refuerza de dos formas:
 
-- **Permisos de Claude Code** que denieguen `git commit` y `git push`. La sintaxis está sin verificar; en otros agentes queda solo la instrucción.
+- **Permisos de Claude Code** que piden aprobación (`ask`) antes de `git commit` y `git push` (hasta 2026-12-07 los denegaban; ver `docs/decisions/2026-12-07-commit-asks-permission.md`). En otros agentes queda solo la instrucción.
 - **Branch protection en GitHub:** PR con aprobación humana y el job del `check` obligatorio. Así nada llega a `main` sin revisión, aunque se suba una rama.
 
 ### Varios agentes (`policies/multiagent.md`, solo nivel grande)

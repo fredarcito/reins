@@ -16,7 +16,7 @@ description: "Close a coding task. Use it when the person says the task is done 
    - a module with parts (`.reins/notes/<module>/<part>.md`): what only concerns one part goes in that part's note, what every part shares goes in the module's note. A part with its own logic and no note: `npx reins notes new <folder>` drafts it in the module's folder;
    - nothing durable changed: leave the note as it is.
    The doctor warns about `note-outdated`, `note-missing`, `note-draft`, `note-dead-paths`/`note-dead-refs` (a note pointing at files that no longer exist): fix those notes' paths and names; and `note-uncovered` (a folder you changed that the note never names): add it to the note's Map. `note-unseen` means you changed a module without ever getting its note (an edit by a script, say): read it (`npx reins notes <file>`) and check your change against its Decisions and Traps.
-4. Never commit, push or open a PR. Leave the changes uncommitted.
+4. Don't commit, push or open a PR unless the person asks for it or approves it; otherwise leave the changes uncommitted.
 5. Reply with:
    - what changed and the files touched, with why;
    - what you verified and how (commands and results);

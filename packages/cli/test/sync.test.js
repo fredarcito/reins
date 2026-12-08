@@ -118,7 +118,8 @@ test('generated content: prefixed names, Claude frontmatter, notes index, CLAUDE
   assert.ok(read(dir, 'AGENTS.md').split('\n').length <= 31);
   assert.equal(read(dir, 'CLAUDE.md'), '@AGENTS.md\n');
   const settings = JSON.parse(read(dir, '.claude/settings.json'));
-  assert.deepEqual(settings.permissions.deny, SETTINGS.deny);
+  assert.equal(settings.permissions.deny, undefined, 'no deny list when nothing is denied');
+  assert.deepEqual(settings.permissions.ask, SETTINGS.ask);
   assert.equal(settings.hooks.PreToolUse[0].matcher, 'Read|Edit|Write|MultiEdit|Grep|Glob|Bash|Shell');
   assert.match(settings.hooks.PreToolUse[0].hooks[0].command, /reins notes --hook$/);
   assert.equal(settings.hooks.SessionStart[0].matcher, 'startup|compact|clear');
@@ -146,12 +147,14 @@ test('never touches third-party skills, agents or settings, and keeps the order 
   assert.equal(read(dir, '.claude/skills/impeccable/SKILL.md'), '---\nname: impeccable\ndescription: third party\n---\nkeep me\n');
   assert.equal(read(dir, '.claude/agents/mine.md'), 'mine\n');
   const s = JSON.parse(read(dir, '.claude/settings.json'));
-  assert.deepEqual(s.permissions.deny, ['Read(.env)', 'Bash(git push:*)', 'Bash(git commit:*)']);
+  assert.deepEqual(s.permissions.deny, ['Read(.env)', 'Bash(git push:*)'], "the team's own deny stays");
+  assert.deepEqual(s.permissions.ask, ['Bash(git commit:*)', 'Bash(git push:*)']);
   assert.deepEqual(s.permissions.allow, ['Bash(npm test)']);
   assert.deepEqual(s.hooks.PostToolUse, own.hooks.PostToolUse);
   assert.equal(s.model, 'x');
   const manifest = JSON.parse(read(dir, '.reins/.generated.json'));
-  assert.deepEqual(manifest.settings.deny, ['Bash(git commit:*)'], 'a deny entry that was already there is not owned');
+  assert.deepEqual(manifest.settings.deny, [], 'a deny entry the team wrote is not owned');
+  assert.deepEqual(manifest.settings.ask, ['Bash(git commit:*)', 'Bash(git push:*)']);
   assert.ok(!Object.keys(manifest.files).some((f) => f.includes('impeccable') || f.includes('mine.md')));
 });
 
@@ -183,7 +186,7 @@ test('--check detects hand edits, stale sources, new notes and removed settings;
   write(dir, '.reins/skills/done/SKILL.md', read(dir, '.reins/core/skills/done/SKILL.md') + '\n6. New step.\n');
   write(dir, '.reins/notes/catalog.md', '---\npaths: ["src/features/catalog/**"]\n---\n- note\n');
   const s = JSON.parse(read(dir, '.claude/settings.json'));
-  s.permissions.deny = [];
+  s.permissions.ask = [];
   write(dir, '.claude/settings.json', JSON.stringify(s));
 
   const r = await cli(dir, ['sync', '--check']);
@@ -263,14 +266,18 @@ test('reins check reports generated files out of sync under integrity, once sync
   assert.match(r.stdout, /! warn {2}integrity {2}\.reins\/\.generated\.json\n {4}Why: Generated file out of sync: AGENTS\.md: notes index out of date/);
 });
 
-test('mergeSettings: removes entries reins no longer wants, keeps everything else in place', () => {
+test('mergeSettings: removes entries reins no longer wants (the old commit/push deny), keeps everything else in place', () => {
   const previous = { deny: ['Bash(git commit:*)', 'Bash(old:*)'], hooks: [{ event: 'PreToolUse', matcher: 'Edit', command: 'old hook' }] };
   const current = JSON.stringify({ permissions: { deny: ['A', 'Bash(old:*)', 'Bash(git commit:*)', 'B'] }, hooks: { PreToolUse: [{ matcher: 'Edit', hooks: [{ type: 'command', command: 'old hook' }] }, { matcher: 'X', hooks: [] }] } });
   const r = mergeSettings(current, previous);
   const s = JSON.parse(r.text);
-  assert.deepEqual(s.permissions.deny, ['A', 'Bash(git commit:*)', 'B', 'Bash(git push:*)']);
+  assert.deepEqual(s.permissions.deny, ['A', 'B'], 'the deny reins owned is gone, the rest stays in order');
+  assert.deepEqual(s.permissions.ask, ['Bash(git commit:*)', 'Bash(git push:*)'], 'commit and push ask the person instead');
   assert.deepEqual(s.hooks.PreToolUse.map((e) => e.matcher), ['X', 'Read|Edit|Write|MultiEdit|Grep|Glob|Bash|Shell']);
-  assert.deepEqual(r.owned.deny, SETTINGS.deny);
+  assert.deepEqual(r.owned.deny, []);
+  assert.deepEqual(r.owned.ask, SETTINGS.ask);
+  const onlyOwned = mergeSettings(JSON.stringify({ permissions: { deny: ['Bash(git commit:*)', 'Bash(git push:*)'] } }), { deny: ['Bash(git commit:*)', 'Bash(git push:*)'], hooks: [] });
+  assert.equal(JSON.parse(onlyOwned.text ?? '{}').permissions.deny, undefined, 'an emptied deny list is removed, not left as []');
   assert.equal(mergeSettings(r.text, r.owned).changed, false);
 });
 
