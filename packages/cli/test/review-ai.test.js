@@ -8,7 +8,7 @@ import { cli, git, tempDir } from './helpers.js';
 import { parseReviewConfig } from '../src/review/config.js';
 import { hashFileDiff, parseMarker, planRange, renderMarker, splitDiff, unquoteGitPath } from '../src/review/marker.js';
 import { OPENCODE_CONFIG, parseEvents } from '../src/review/opencode.js';
-import { extractJson, validateFindings } from '../src/review/passes.js';
+import { extractJson, findingId, validateFindings } from '../src/review/passes.js';
 import { renderFindingsList, renderSummary, neutralize } from '../src/review/render.js';
 import { hunksOf, inlinePlan, placeAnchor } from '../src/review/inline.js';
 import { budgetDiff } from '../src/review/run.js';
@@ -88,6 +88,8 @@ test('checklist: the team file adds to the base one; lines copied from the base 
   assert.equal(reviewChecklist(dir), base, 'a full copy of the base adds nothing');
   writeFileSync(path.join(dir, '.reins/review/checklist.md'), '\n  - [ ] Indented first item.\n');
   assert.match(reviewChecklist(dir), /## This team's checklist\n\n {2}- \[ \] Indented first item\.\n$/);
+  writeFileSync(path.join(dir, '.reins/review/checklist.md'), '- [ ] Base item one, old wording.\n- [ ] Our rule.\n');
+  assert.match(reviewChecklist(dir, ['- [ ] Base item one, old wording.']), /## This team's checklist\n\n- \[ \] Our rule\.\n$/, 'an item in a former base wording is not the team\'s');
 });
 
 test('opencode events: final text after the last tool call, tokens and cost summed, errors', () => {
@@ -129,6 +131,20 @@ test('passes: last JSON block wins; findings validated, unknown files dropped, d
   const open = new Map([['f1', { id: 'f1', file: 'src/gone.js', line: 2, kind: 'bug', title: 'Old', found: 'old1234' }]]);
   const rechecked = validateFindings([{ id: 'f1', status: 'fixed' }], { files, openIds: open, stage: 'final', sha: 'new' });
   assert.deepEqual([rechecked[0].id, rechecked[0].status, rechecked[0].found, rechecked[0].previous], ['f1', 'fixed', 'old1234', true]);
+
+  // two findings with one title in one file, far apart: two ids, each kept across pushes even without its id
+  const twice = validateFindings([
+    { file: 'src/a.js', line: 10, title: 'Email not validated', status: 'confirmed' },
+    { file: 'src/a.js', line: 80, title: 'Email not validated', status: 'confirmed' },
+  ], { files, stage: 'final', sha: 's1' });
+  assert.equal(twice.length, 2);
+  assert.notEqual(twice[0].id, twice[1].id, 'one thread each');
+  assert.equal(twice[0].id, findingId('src/a.js', 'Email not validated'), 'the first keeps the plain id');
+  const openTwice = new Map(twice.map((f) => [f.id, f]));
+  const onlySecond = validateFindings([{ file: 'src/a.js', line: 82, title: 'Email not validated', status: 'confirmed' }], { files, openIds: openTwice, stage: 'final', sha: 's2' });
+  assert.equal(onlySecond[0].id, twice[1].id, 'found again near line 80: the second one, not the first');
+  const secondOnlyOpen = new Map([[twice[1].id, twice[1]]]);
+  assert.equal(validateFindings([{ file: 'src/a.js', line: 80, title: 'Email not validated' }], { files, openIds: secondOnlyOpen, stage: 'final', sha: 's3' })[0].id, twice[1].id, 'the first closed, the second still matched');
 });
 
 test('render: mentions neutralized, severities filtered, max-findings collapses, incremental headline', () => {
@@ -486,14 +502,14 @@ test('review --executor opencode: a non-ASCII file name, and a PR that only dele
   assert.match(calls()[before].input, /Deleted files \(names only; search the repository for what still imports[^\n]*\n- src\/b\.js/);
 });
 
-test('review --executor opencode: a provider that reports no cost is said, not taken as under max-cost-per-run', async () => {
+test('review --executor opencode: a model with no price is said, not taken as under max-cost-per-run', async () => {
   const { dir, env, calls } = reviewRepo();
   mkdirSync(path.join(dir, '.reins/review'), { recursive: true });
   writeFileSync(path.join(dir, '.reins/review/config.yml'), `${CONFIG}max-cost-per-run: 0.5\n`);
   const r = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main'], { env: { ...env, FAKE_NOCOST: '1' } });
   assert.equal(r.code, 0, r.stderr);
   assert.equal(calls().length, 2, 'the verify pass still runs');
-  assert.match(r.stdout, /> \[!NOTE\]\n> max-cost-per-run was not applied: google\/gemini-3\.8-flash reported no cost\./);
+  assert.match(r.stdout, /> \[!NOTE\]\n> max-cost-per-run was not applied: google\/gemini-3\.8-flash has no price in opencode's model catalog \(models\.dev\)/);
 });
 
 test('review --executor opencode: a finding a person closed leaves the open list for good, even when found again', async () => {

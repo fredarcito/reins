@@ -197,10 +197,11 @@ export async function reviewWithOpencode(ctx, collected) {
       final = candidates.map((c) => ({ ...c, status: 'plausible', severity: c.kind === 'bug' ? 'major' : 'minor', why: c.trigger, fix: '', reason: 'not verified (cost cap)', found: head }));
       final.push(...recheck.map((f) => ({ ...f, previous: true })));
     } else {
-      // a provider that reports no cost leaves nothing to compare with the cap: say so instead of implying it held
+      // opencode prices tokens with its models.dev catalog: a cost of 0 means the model has no price there (local, free
+      // or not listed), so there is nothing to compare with the cap; say so instead of implying it held
       const usedTokens = usage.some((p) => p.tokens.input + p.tokens.output + p.tokens.cacheRead > 0);
       if (config.maxCostPerRun !== null && usedTokens && spent() === 0) {
-        result.message = `max-cost-per-run was not applied: ${[...new Set(usage.map((p) => p.model))].join(', ')} reported no cost.`;
+        result.message = `max-cost-per-run was not applied: ${[...new Set(usage.map((p) => p.model))].join(', ')} has no price in opencode's model catalog (models.dev), so the cost of this review is unknown.`;
       }
       const { run, json } = runStage('verify', verifyInstructions(prefix, change, candidates, recheck), stage, usage);
       const unverified = candidates.map((c) => ({ ...c, status: 'plausible', severity: c.kind === 'bug' ? 'major' : 'minor', why: c.trigger, fix: '', reason: 'not verified', found: head }));

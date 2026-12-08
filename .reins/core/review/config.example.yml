@@ -11,7 +11,7 @@ models:                         # opencode model ids: <provider>/<model>
   verify: anthropic/claude-haiku-5-5  # optional: the second pass, which checks each candidate in the code; without it, one pass
   # fallback: groq/openai/gpt-oss-120b  # optional: re-runs a pass when the main model fails (no credit, rate limit, 5xx)
 opencode: 1.1.31                # required: the opencode version the CI step installs (pinned)
-# max-cost-per-run: 1.00        # optional, USD: the verify pass is skipped when the find pass already spent this
+# max-cost-per-run: 1.00        # optional, USD: the verify pass is skipped when the find pass already spent this (priced by opencode from models.dev; a model with no price there cannot be capped)
 # timeout-minutes: 8            # optional, per pass
 # severities: [critical, major] # optional, default: shown in full in the summary; the rest are listed collapsed
 # inline: [critical, major]     # optional, default: only these get a comment on their line, so the PR stays quiet ([] for none)

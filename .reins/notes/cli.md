@@ -60,4 +60,4 @@ The `reins` command line: wires the provider-neutral core and language adapter t
 - `confirm` is undefined without a TTY (CI, hooks, agents): commands that would overwrite must refuse and suggest `--force`/`--dry-run`.
 - Report goes to stdout (pass or fail); usage and setup errors to stderr.
 - `review --map` leaves nothing behind: the worktree is removed in `finally` and on SIGINT/SIGTERM, and a leftover from a killed run is removed first. The .reins/tmp folder is gitignored here; consumer repos see an untracked folder only while it runs.
-- `templates/` lives at the repo root and is copied into the package only at pack time.
+- `templates/` lives at the repo root and is copied into the package only at pack time. Rewording an item of its base review checklist (`templates/.reins/core/review/checklist.md`) after a release: add the old line to `FORMER_BASE_ITEMS` in `commands/review.js`, or team copies made from that release list it twice.

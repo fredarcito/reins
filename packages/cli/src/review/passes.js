@@ -193,27 +193,53 @@ export function extractJson(text) {
 const positive = (value) => (Number.isInteger(Number(value)) && Number(value) > 0 ? Number(value) : null);
 const clip = (value) => (typeof value === 'string' ? value.trim().slice(0, TEXT_LIMIT) : '');
 
-/** A stable id for a finding: same file and title → same id across pushes. */
-export const findingId = (file, title) => createHash('sha256').update(`${file}\n${title.toLowerCase()}`).digest('hex').slice(0, 8);
+/**
+ * A stable id for a finding: same file and title → same id across pushes. A second finding with the same title in the
+ * same file (further than 3 lines away) is occurrence 2, and so on, so each one gets its own thread.
+ */
+export const findingId = (file, title, occurrence = 1) =>
+  createHash('sha256').update(`${file}\n${title.toLowerCase()}${occurrence > 1 ? `\n#${occurrence}` : ''}`).digest('hex').slice(0, 8);
+
+const MAX_OCCURRENCES = 20; // same title in one file: the occurrences looked up among the open findings
 
 /**
- * Keeps the fields reins knows, drops findings on files that were not reviewed, merges duplicates.
+ * Keeps the fields reins knows, drops findings on files that were not reviewed, merges duplicates, and gives each
+ * finding its own id (the open finding it continues, or a new occurrence).
  * @param {unknown[]} raw
  * @param {{ files: Set<string>, openIds?: Map<string, object>, stage: 'find' | 'final', sha: string }} options
  */
 export function validateFindings(raw, { files, openIds = new Map(), stage, sha }) {
   const out = [];
+  const used = new Set(); // ids already given in this answer: one id per finding
+  // the open finding with this file and title (any occurrence) still free, the closest to `line`
+  const openMatch = (file, title, line) => {
+    let best;
+    for (let occurrence = 1; occurrence <= MAX_OCCURRENCES; occurrence++) {
+      const open = openIds.get(findingId(file, title, occurrence)); // occurrence 1 may be closed while 2 is open
+      if (!open || used.has(open.id)) continue;
+      if (!best || Math.abs((open.line ?? 0) - (line ?? 0)) < Math.abs((best.line ?? 0) - (line ?? 0))) best = open;
+    }
+    return best;
+  };
+  const freshId = (file, title) => {
+    let occurrence = 1;
+    while (used.has(findingId(file, title, occurrence)) || openIds.has(findingId(file, title, occurrence))) occurrence++;
+    return findingId(file, title, occurrence);
+  };
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue;
-    let previous = typeof item.id === 'string' ? openIds.get(item.id) : undefined;
+    let previous = typeof item.id === 'string' && !used.has(item.id) ? openIds.get(item.id) : undefined;
     const file = typeof item.file === 'string' ? item.file.replace(/^\.?\//, '') : previous?.file;
     const title = clip(item.title) || previous?.title;
     if (!file || !title) continue;
-    previous ??= openIds.get(findingId(file, title)); // found again without its id: still the same finding
+    previous ??= openMatch(file, title, positive(item.line)); // found again without its id: still the same finding
     if (!files.has(file) && !previous) continue;
     const line = Number.isInteger(Number(item.line)) && Number(item.line) > 0 ? Number(item.line) : previous?.line ?? null;
+    const duplicate = out.find((o) => o.file === file && o.title.toLowerCase() === title.toLowerCase() && Math.abs((o.line ?? 0) - (line ?? 0)) <= 3);
+    if (duplicate) continue;
     const kind = KINDS.includes(item.kind) ? item.kind : previous?.kind ?? 'bug';
-    const finding = { id: previous?.id ?? findingId(file, title), file, line, kind, title };
+    const finding = { id: previous?.id ?? freshId(file, title), file, line, kind, title };
+    used.add(finding.id);
     if (stage === 'find') {
       Object.assign(finding, { trigger: clip(item.trigger), evidence: clip(item.evidence) });
     } else {
@@ -231,8 +257,7 @@ export function validateFindings(raw, { files, openIds = new Map(), stage, sha }
         ...(previous ? { previous: true } : {}),
       });
     }
-    const duplicate = out.find((o) => o.file === finding.file && o.title.toLowerCase() === finding.title.toLowerCase() && Math.abs((o.line ?? 0) - (finding.line ?? 0)) <= 3);
-    if (!duplicate) out.push(finding);
+    out.push(finding);
   }
   return out;
 }

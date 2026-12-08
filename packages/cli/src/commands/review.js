@@ -22,16 +22,24 @@ export const CHECKLIST_FILE = '.reins/review/checklist.md';
 export const CORE_CHECKLIST_FILE = '.reins/core/review/checklist.md';
 
 /**
+ * Items of the base checklist in a wording a published reins version shipped and a later one changed. A team copy made
+ * from that version holds the old line; it is the base's item, not the team's. When an item of
+ * templates/.reins/core/review/checklist.md is reworded after a release, add its old line here.
+ */
+export const FORMER_BASE_ITEMS = [];
+
+/**
  * The review checklist: reins' base one, then the team's own items from .reins/review/checklist.md. The team's file adds
  * to the base instead of replacing it, so improvements to the base reach every repo; lines it copied from the base
- * (an older full copy) are left out so nothing is listed twice.
+ * (an older full copy, in the current or a former wording) are left out so nothing is listed twice.
  * @param {string} root
+ * @param {string[]} [formerItems]
  */
-export function reviewChecklist(root) {
+export function reviewChecklist(root, formerItems = FORMER_BASE_ITEMS) {
   const base = readText(root, CORE_CHECKLIST_FILE) ?? readTemplate(CORE_CHECKLIST_FILE);
   const team = readText(root, CHECKLIST_FILE);
   if (!team?.trim()) return base;
-  const baseLines = new Set(base.split('\n').map((line) => line.trim()).filter(Boolean));
+  const baseLines = new Set([...base.split('\n'), ...formerItems].map((line) => line.trim()).filter(Boolean));
   const extra = team
     .split('\n')
     .filter((line) => !baseLines.has(line.trim()) && !/^#\s/.test(line.trim()))
