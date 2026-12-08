@@ -24,6 +24,8 @@ const OUTPUT_LINE = 'resolve: ${{ steps.ai-review.outputs.resolve }} # review th
  */
 export const PROVIDERS = {
   anthropic: { find: 'anthropic/claude-haiku-5-5', verify: 'anthropic/claude-haiku-5-5', key: 'ANTHROPIC_API_KEY' },
+  // OpenAI's cheapest current tier, priced like Haiku in models.dev (2026-12-08); not yet run end to end
+  openai: { find: 'openai/gpt-6-luna', verify: 'openai/gpt-6-luna', key: 'OPENAI_API_KEY' },
   google: { find: 'google/gemini-3.8-flash', verify: 'google/gemini-3.8-flash', key: 'GOOGLE_GENERATIVE_AI_API_KEY' },
   groq: { find: 'groq/openai/gpt-oss-120b', verify: 'groq/openai/gpt-oss-120b', key: 'GROQ_API_KEY' },
 };
@@ -59,7 +61,8 @@ export function resolveJobText(jobKey, keyColumn = 2) {
 /**
  * Adds the AI review step at the end of the steps of the job that runs `reins check` (the first job otherwise).
  * @param {string} text the workflow
- * @returns {{ text: string | null, notes: string[] }} text null when the step is already there
+ * @returns {{ text: string | null, notes: string[], keySwitched?: boolean }} text null when the step is already there
+ *   and needs nothing; when it is there with the template's Anthropic key line, that line is switched to the provider's
  */
 export function addReviewStep(text, provider) {
   const doc = parseDocument(text);
@@ -76,11 +79,22 @@ export function addReviewStep(text, provider) {
   if (existing) {
     const { key } = PROVIDERS[provider];
     const env = existing.get('env')?.toJSON?.() ?? {};
-    if (!(key in env)) notes.push(`${WORKFLOW_FILE}: the "${REVIEW_STEP_NAME}" step does not map ${key}; for ${provider}, change its provider key line to \`${key}: \${{ secrets.${key} }}\`.`);
+    let updated = null;
+    if (!(key in env)) {
+      // the template's own key line, untouched (`reins install` writes the step with it): switch it to the provider's
+      const templateLine = `${TEMPLATE_KEY}: \${{ secrets.${TEMPLATE_KEY} }}`;
+      const providerKeys = Object.keys(env).filter((name) => name.endsWith('_API_KEY'));
+      const stepText = text.slice(existing.range[0], existing.range[1]);
+      if (providerKeys.length === 1 && providerKeys[0] === TEMPLATE_KEY && stepText.split(templateLine).length === 2) {
+        updated = text.slice(0, existing.range[0]) + stepText.replace(templateLine, `${key}: \${{ secrets.${key} }}`) + text.slice(existing.range[1]);
+      } else {
+        notes.push(`${WORKFLOW_FILE}: the "${REVIEW_STEP_NAME}" step does not map ${key}; for ${provider}, change its provider key line to \`${key}: \${{ secrets.${key} }}\`.`);
+      }
+    }
     if (!jobs.items.some((j) => String(j.key) === RESOLVE_JOB)) {
       notes.push(`${WORKFLOW_FILE}: the "${REVIEW_STEP_NAME}" step predates the ${RESOLVE_JOB} job that resolves the threads of fixed findings; delete the step (from its "# AI review (optional)" comment) and run this again.`);
     }
-    return { text: null, notes };
+    return { text: updated, notes, keySwitched: updated !== null };
   }
 
   const lineStartOf = (offset) => text.lastIndexOf('\n', offset - 1) + 1;
@@ -158,7 +172,7 @@ export function reviewConfigText(provider) {
  */
 export function installReview(root, { provider: requested, dryRun = false } = {}) {
   let provider = requested ?? 'anthropic';
-  if (!PROVIDERS[provider]) throw new CliError(`Unknown provider "${provider}". Available: ${Object.keys(PROVIDERS).join(', ')} (another one: edit the models in ${CONFIG_FILE} and the key in the workflow step).`);
+  if (!PROVIDERS[provider]) throw new CliError(`Unknown provider "${provider}". Available: ${Object.keys(PROVIDERS).join(', ')} (another one, such as DeepSeek or Qwen: run this without --provider, then set its models in ${CONFIG_FILE} and its key in the workflow step; see docs/getting-started.md).`);
   const workflow = readText(root, WORKFLOW_FILE);
   if (workflow === null) throw new CliError(`No ${WORKFLOW_FILE}: run \`reins install\` first (its workflow already includes the AI review step).`);
   const actions = [];
@@ -187,7 +201,10 @@ export function installReview(root, { provider: requested, dryRun = false } = {}
 
   const added = addReviewStep(workflow, provider);
   if (added.text === null) actions.push(`CI workflow: ${WORKFLOW_FILE} already has the "${REVIEW_STEP_NAME}" step (kept)`);
-  else {
+  else if (added.keySwitched) {
+    write(WORKFLOW_FILE, added.text);
+    actions.push(`CI workflow: ${dryRun ? 'would map' : 'mapped'} ${PROVIDERS[provider].key} in the "${REVIEW_STEP_NAME}" step of ${WORKFLOW_FILE} (nothing else changed)`);
+  } else {
     write(WORKFLOW_FILE, added.text);
     actions.push(`CI workflow: ${dryRun ? 'would add' : 'added'} the "${REVIEW_STEP_NAME}" step, its job's \`outputs\` and the ${RESOLVE_JOB} job to ${WORKFLOW_FILE} (nothing else changed)`);
   }

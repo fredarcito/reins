@@ -31,7 +31,7 @@ export const options = {
 };
 
 export const help = `Usage: reins install [--dry-run] [--force] [--skip-hook] [--skip-ci] [--claude | --skip-claude]
-       reins install --review [--provider anthropic|google|groq] [--dry-run]
+       reins install --review [--provider anthropic|openai|google|groq] [--dry-run]
 
 Wires reins into this repo without overwriting user-owned files:
   - .reins/ starter sources (pre-commit script, doctor.yml)

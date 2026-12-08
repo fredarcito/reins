@@ -74,9 +74,10 @@ jobs:
           PR_NUMBER: ${{ github.event.number }}
           REPO: ${{ github.repository }}
           FULL_REVIEW: ${{ contains(github.event.pull_request.labels.*.name, 'reins:full-review') }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }} # or GOOGLE_GENERATIVE_AI_API_KEY, OPENAI_API_KEY, GROQ_API_KEY...
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }} # your provider's key, named as opencode reads it: OPENAI_API_KEY, DEEPSEEK_API_KEY...
         run: |
-          if [ -z "$ANTHROPIC_API_KEY$GOOGLE_GENERATIVE_AI_API_KEY$OPENAI_API_KEY$GROQ_API_KEY" ]; then
+          # any provider: the step maps one secret named *_API_KEY (ANTHROPIC_, OPENAI_, DEEPSEEK_...)
+          if ! env | grep -q '_API_KEY=.'; then
             echo "No provider key (forks get no secrets): AI review skipped."; exit 0
           fi
           gh label create reins:skip-review --description "Skip the reins AI review" --color ededed 2>/dev/null || true

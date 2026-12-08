@@ -204,12 +204,12 @@ A new cross-area import stands out instead of hiding in the diff. If nothing str
 
 ## AI review of each PR (optional)
 
-An AI reviewer that knows the repo's notes and plan. It is off until someone turns it on, and it works with the provider the team already pays for (Anthropic, Google, Groq, or any other opencode supports).
+An AI reviewer that knows the repo's notes and plan. It is off until someone turns it on, and it works with the provider the team already pays for (Anthropic, OpenAI, Google, Groq, DeepSeek, Qwen or any other opencode supports).
 
-**Turning it on (once, one person).** Step by step, with what to do when it fails: [Getting started, part 2](getting-started.md#part-2--turn-on-the-ai-review-optional). In short:
+**Turning it on (once, one person).** Step by step, with what to do when it fails: [Getting started, part 2](getting-started.md#part-2--turn-on-the-ai-review). In short:
 
-1. Ask your agent: *"turn on the reins AI review with Google"* (or Anthropic, Groq). It runs `reins install --review`, which writes `.reins/review/config.yml` and adds one step to `.github/workflows/reins.yml` without touching the rest. If the workflow is missing permissions or the full git history, the agent adds them.
-2. In GitHub: **Settings → Secrets and variables → Actions → New repository secret**, with the name the agent gives you (`GOOGLE_GENERATIVE_AI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY`…) and the provider's API key. This is the one thing an agent can't do, and the key never goes in the repo.
+1. Ask your agent: *"turn on the reins AI review with OpenAI"* (or Anthropic, Google, Groq, DeepSeek…). It runs `reins install --review`, which writes `.reins/review/config.yml` and adds one step to `.github/workflows/reins.yml` without touching the rest. If the workflow is missing permissions or the full git history, the agent adds them.
+2. In GitHub: **Settings → Secrets and variables → Actions → New repository secret**, with the name the agent gives you (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`…) and the provider's API key. This is the one thing an agent can't do, and the key never goes in the repo.
 3. Commit and open a PR. That PR gets the first review.
 
 **On every PR.** Drafts are skipped. One comment, edited on every push: a few lines on what the PR changes, then what it found: bugs, security and performance problems first, then maintainability, each with why and how to fix. The most serious ones also get a comment on their line, often with a fix you can apply in one click. Each one has a collapsed prompt you can paste into any coding agent; minor findings are listed collapsed at the end. A problem that was already there, in code your PR moved or rewrote, is listed apart under "Already there": it does not block, but it is cheap to fix while you are in that code. Each push reviews only what changed since the last one, and a finding you fix gets its thread resolved on the next push. A review costs cents; a push with nothing new costs nothing.

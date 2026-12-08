@@ -628,9 +628,34 @@ test('install --review: config for the provider and the step added to an existin
   assert.equal(readded.env.GOOGLE_GENERATIVE_AI_API_KEY, '${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}', 'the key of the kept config, not the default provider');
   assert.equal(readded.env.ANTHROPIC_API_KEY, undefined);
   writeFileSync(path.join(dir, '.github/workflows/reins.yml'), text);
-  assert.match((await cli(dir, ['install', '--review', '--provider', 'mistral'])).stderr, /Unknown provider "mistral"\. Available: anthropic, google, groq/);
+  assert.match((await cli(dir, ['install', '--review', '--provider', 'mistral'])).stderr, /Unknown provider "mistral"\. Available: anthropic, openai, google, groq/);
   assert.match((await cli(dir, ['install', '--provider', 'google'])).stderr, /--provider goes with --review/);
   assert.match((await cli(tempDir(), ['install', '--review'])).stderr, /No \.github\/workflows\/reins\.yml: run `reins install` first/);
+});
+
+test('install --review --provider openai after install: the template step gets the provider key, nothing else changes', async () => {
+  const { parse } = await import('yaml');
+  const dir = tempDir({ 'package.json': '{"name":"app","devDependencies":{"@agentreins/cli":"*"}}' });
+  git(dir, 'init', '-q', '-b', 'main');
+  assert.equal((await cli(dir, ['install', '--skip-claude'])).code, 0);
+  const workflow = path.join(dir, '.github/workflows/reins.yml');
+  const before = readFileSync(workflow, 'utf8');
+  const r = await cli(dir, ['install', '--review', '--provider', 'openai']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /find: openai\/gpt-6-luna/);
+  assert.match(r.stdout, /mapped OPENAI_API_KEY in the "AI review" step/);
+  assert.doesNotMatch(r.stdout, /change its provider key line/, 'no edit by hand');
+  const after = readFileSync(workflow, 'utf8');
+  assert.equal(after, before.replace('ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}', 'OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}'));
+  const step = parse(after).jobs.reins.steps.find((s) => s.name === 'AI review');
+  assert.equal(step.env.OPENAI_API_KEY, '${{ secrets.OPENAI_API_KEY }}');
+  assert.equal(step.env.ANTHROPIC_API_KEY, undefined);
+  assert.match(step.run, /env \| grep -q '_API_KEY=\.'/, 'the skip check takes any provider key');
+  // a step a person already changed is left alone
+  writeFileSync(workflow, after);
+  const custom = await cli(dir, ['install', '--review', '--provider', 'openai']);
+  assert.match(custom.stdout, /already has the "AI review" step \(kept\)/);
+  assert.equal(readFileSync(workflow, 'utf8'), after);
 });
 
 test('review --executor opencode: a non-ASCII file name, and a PR that only deletes a file still gets a pass', async () => {
