@@ -69,8 +69,8 @@ export function commentBody(finding, suggestion) {
  * @returns {{ comments: { path: string, line: number, start_line?: number, side: 'RIGHT', start_side?: 'RIGHT', body: string, id: string }[], resolve: string[] }}
  */
 export function inlinePlan(findings, { inline, severities, hunks, previousOpen }) {
-  // a problem that was already there (origin touched) never gets a thread: it is listed apart in the summary
-  const onLine = (finding) => finding.origin !== 'touched' && inline.includes(finding.severity) && severities.includes(finding.severity);
+  // a problem that was already there (origin touched) or not verified never gets a thread: it is listed in the summary
+  const onLine = (finding) => finding.origin !== 'touched' && !finding.unverified && inline.includes(finding.severity) && severities.includes(finding.severity);
   const comments = [];
   const active = new Map();
   for (const finding of findings) {

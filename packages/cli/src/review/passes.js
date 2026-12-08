@@ -62,7 +62,9 @@ const BAR = [
 
 /**
  * What each severity means. Without it a small model rated bugs a user sees (a banner hidden, a menu item never active)
- * as minor, which the summary collapses: found but not seen (bench of 2026-12-08, 7 of 18 caught bugs).
+ * as minor, which the summary collapses: found but not seen (bench of 2026-12-08, 7 of 18 caught bugs). The other way,
+ * crashes that need an API to change its answer were rated major and outnumbered the real ones (bench on recent PRs,
+ * same day): normal use is spelled out.
  */
 const SEVERITY = [
   '"severity", judged by what a user or the system ends up with, not by how small the code change is:',
@@ -73,7 +75,15 @@ const SEVERITY = [
   '  values, a page or request that gets slow as the data grows (one request per item, one per keystroke). A bug whose',
   '  effect a user can see is at least major;',
   '- "minor": no visible effect in normal use (a rare case with a harmless result, a log, a missing test) and maintainability.',
+  'Normal use includes a request that fails or times out, a slow network, an empty list and a user clicking twice. It does',
+  'not include an API, backend or other system answering in another shape than it does today (null where it sends a list,',
+  'a field it always sends left out): a problem that needs that is "minor", unless the code or a note shows the value can',
+  'really be missing (other code already checks it, the field is optional in a type or schema).',
 ].join('\n');
+
+/** What the change does, for the summary's first lines: someone who has not read the diff should get its shape. */
+const OVERVIEW =
+  '"overview": two to four short sentences on what this change does, by the behavior a user or caller sees (not file by file), for someone who has not read it.';
 
 /** Problems already there in lines the change moves or rewrites: reported apart, never blocking, never rejected for that. */
 const ORIGIN = [
@@ -103,6 +113,9 @@ const LENSES = [
   '7. Cost as data grows: a request or query inside a loop (one per item), work repeated on every keystroke, render or',
   '   scroll, a loop over a list inside a loop over another, a whole list loaded with no limit or page, a new query that',
   '   filters or sorts on a field, heavy work on the main thread or inside a request?',
+  '8. State kept between runs: what does this code save for next time (a cache, local storage, a stored marker or file, a',
+  '   row), and does the next run, a retry or a run that sees only part of the work read it the same way? Can a later run',
+  '   that sees less overwrite what an earlier one decided?',
 ].join('\n');
 
 const FINDING_FIELDS = '"file", "line" (a line in the new version of the file), "kind" ("bug", "security", "performance" or "maintainability"), "title" (one line)';
@@ -126,8 +139,9 @@ export function findInstructions(prefix, change) {
     '',
     LENSES,
     '',
-    `End your answer with one fenced \`\`\`json block: {"findings": [ ... ]}, each finding with ${FINDING_FIELDS},`,
+    `End your answer with one fenced \`\`\`json block: {"findings": [ ... ], "overview": "..."}, each finding with ${FINDING_FIELDS},`,
     '"trigger" (the situation that makes it happen) and "evidence" (the code you read that shows it). An empty list if there is nothing.',
+    OVERVIEW,
     '',
   ].join('\n');
 }
@@ -156,9 +170,10 @@ export function verifyInstructions(prefix, change, candidates, open) {
     SEVERITY,
     ORIGIN,
     '',
-    `End your answer with one fenced \`\`\`json block: {"findings": [ ... ]}, one entry per candidate and per open finding, each with`,
-    `${FINDING_FIELDS}, "status", "severity", "origin", "why" (what goes wrong and when), "fix", "reason",`,
+    `End your answer with one fenced \`\`\`json block: {"findings": [ ... ], "overview": "..."}, one entry per candidate and per open`,
+    `finding, each with ${FINDING_FIELDS}, "status", "severity", "origin", "why" (what goes wrong and when), "fix", "reason",`,
     'and "id" for the open findings (keep it).',
+    OVERVIEW,
     ANCHOR_FIELDS,
     '',
     '## Candidates',
@@ -188,9 +203,10 @@ export function singleInstructions(prefix, change, open) {
     SEVERITY,
     ORIGIN,
     '',
-    `End your answer with one fenced \`\`\`json block: {"findings": [ ... ]}, each finding with ${FINDING_FIELDS}, "status",`,
-    '"severity", "origin", "why" (what goes wrong and when), "fix", "reason", and "id" for the open findings',
+    `End your answer with one fenced \`\`\`json block: {"findings": [ ... ], "overview": "..."}, each finding with ${FINDING_FIELDS},`,
+    '"status", "severity", "origin", "why" (what goes wrong and when), "fix", "reason", and "id" for the open findings',
     '(keep it). An empty list if there is nothing.',
+    OVERVIEW,
     ANCHOR_FIELDS,
     '',
   ].join('\n');
@@ -222,9 +238,19 @@ export function extractJson(text) {
   }
   // No fenced block parsed: a fence inside a JSON string (a review of Markdown or of code that writes fences) cuts the
   // block early, and some answers leave the closing fence out. Look for the object itself, the last one first.
-  const starts = [...text.matchAll(/\{\s*"findings"\s*:/g)].map((m) => m.index).reverse();
-  for (const start of starts) {
-    const value = parseFindings(balancedObject(text, start));
+  // Only objects not nested in another one count, the last first: a "findings" key inside a finding (quoted code, a
+  // cut answer) is not the answer. When the last top-level one never closes, the answer was cut: no result, so it retries.
+  const topLevel = [];
+  let coveredUntil = -1;
+  for (const { index } of text.matchAll(/\{\s*"findings"\s*:/g)) {
+    if (index < coveredUntil) continue;
+    const body = balancedObject(text, index);
+    topLevel.push(body);
+    coveredUntil = body === null ? Infinity : index + body.length;
+  }
+  for (const body of topLevel.reverse()) {
+    if (body === null) return null;
+    const value = parseFindings(body);
     if (value) return value;
   }
   return null;
@@ -255,6 +281,13 @@ function balancedObject(text, start) {
     else if (char === '}' && --depth === 0) return text.slice(start, i + 1);
   }
   return null;
+}
+
+/** The answer's overview as one paragraph, or null: plain text, at most 600 characters. */
+export function overviewOf(json) {
+  const text = typeof json?.overview === 'string' ? json.overview.replace(/\s+/g, ' ').trim() : '';
+  if (!text) return null;
+  return text.length > 600 ? `${text.slice(0, 599).trimEnd()}…` : text;
 }
 
 const positive = (value) => (Number.isInteger(Number(value)) && Number(value) > 0 ? Number(value) : null);
@@ -313,7 +346,9 @@ export function validateFindings(raw, { files, openIds = new Map(), stage, sha }
       Object.assign(finding, {
         status: STATUSES.includes(item.status) ? item.status : 'confirmed',
         severity: SEVERITY_ORDER.includes(item.severity) ? item.severity : kind === 'maintainability' ? 'minor' : 'major',
-        origin: ORIGINS.includes(item.origin) ? item.origin : previous?.origin ?? 'change',
+        // A finding first seen as the change's own stays so: on a later push the model sees only that push, and the
+        // lines this pull request wrote look "already there" to it. Only a finding first seen as touched can be corrected.
+        origin: previous && previous.origin !== 'touched' ? 'change' : ORIGINS.includes(item.origin) ? item.origin : previous?.origin ?? 'change',
         why: clip(item.why),
         fix: clip(item.fix),
         reason: clip(item.reason),

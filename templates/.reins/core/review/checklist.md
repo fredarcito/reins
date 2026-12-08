@@ -17,3 +17,4 @@ Used by the `reins-reviewer` agent and by `reins review`. Short and general on p
 - [ ] Concurrency and order: two at once, or answers out of order (two requests on one record, a stale response over a newer one).
 - [ ] Security: no secret, token or personal data in code, logs, URLs or the browser; a value from outside never reaches HTML, a redirect or a query unchecked; a new route or action keeps the sign-in and permission checks of its neighbours.
 - [ ] Cost as data grows: no request or query per item in a loop, no work on every keystroke or render that could wait, no whole list loaded without a limit or page (a list of candidates that is 20 today and 20,000 next year).
+- [ ] State kept between runs: what is saved for next time (a cache, local storage, a stored marker or file, a database row) means the same on the next run, a retry or a run that saw only part of the work; a later run that sees less does not overwrite what an earlier one decided.

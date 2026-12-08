@@ -8,7 +8,7 @@ import { CliError } from '../context.js';
 import { CONFIG_FILE, CONFIG_TEMPLATE, loadReviewConfig } from './config.js';
 import { hashFileDiff, parseMarker, planRange, splitDiff } from './marker.js';
 import { opencodeInstalled, runPass } from './opencode.js';
-import { extractJson, findInstructions, singleInstructions, stablePrefix, validateFindings, verifyInstructions } from './passes.js';
+import { extractJson, findInstructions, overviewOf, singleInstructions, stablePrefix, validateFindings, verifyInstructions } from './passes.js';
 import { renderJson, renderSummary } from './render.js';
 import { hunksOf, inlinePlan } from './inline.js';
 
@@ -75,8 +75,8 @@ function runStage(stage, instructions, { root, config, env, warn }, usage) {
 }
 
 /** What the marker keeps of an open finding: enough to list it for the agent and to re-check it next push. */
-const keep = ({ id, file, line, kind, title, severity, origin, status, why, fix, reason, found, anchor, anchor_start, suggestion, posted }) =>
-  ({ id, file, line, kind, title, severity, ...(origin === 'touched' ? { origin } : {}), status, why, fix, reason, found, anchor, anchor_start, suggestion, ...(posted ? { posted } : {}) });
+const keep = ({ id, file, line, kind, title, severity, origin, status, why, fix, reason, found, anchor, anchor_start, suggestion, posted, unverified }) =>
+  ({ id, file, line, kind, title, severity, ...(origin === 'touched' ? { origin } : {}), status, why, fix, reason, found, anchor, anchor_start, suggestion, ...(posted ? { posted } : {}), ...(unverified ? { unverified } : {}) });
 
 /**
  * @param {{ root: string, values: Record<string, any>, out: (s: string) => void, err?: (s: string) => void, env: NodeJS.ProcessEnv }} ctx
@@ -141,6 +141,7 @@ export async function reviewWithOpencode(ctx, collected) {
     notes: [],
     passes: usage,
     message: null,
+    overview: null,
     // links to the reviewed lines, when the CLI runs in GitHub Actions (the workflow checks out the PR head)
     linkBase: env.GITHUB_REPOSITORY ? `${env.GITHUB_SERVER_URL ?? 'https://github.com'}/${env.GITHUB_REPOSITORY}/blob/${head}` : null,
     inline: { comments: [], resolve: [] },
@@ -189,18 +190,21 @@ export async function reviewWithOpencode(ctx, collected) {
   if (!config.models.verify) {
     const { run, json } = runStage('find', singleInstructions(prefix, change, recheck), stage, usage);
     if (!json) return fail('review', run);
+    result.overview = overviewOf(json);
     final = validateFindings(json.findings, { files, openIds, stage: 'final', sha: head });
   } else {
     let candidates = [];
     if (toRead.length || deleted.length) {
       const { run, json } = runStage('find', findInstructions(prefix, change), stage, usage);
       if (!json) return fail('find pass', run);
+      result.overview = overviewOf(json);
       candidates = validateFindings(json.findings, { files, stage: 'find', sha: head });
     }
     if (!candidates.length && !recheck.length) final = [];
     else if (config.maxCostPerRun !== null && spent() >= config.maxCostPerRun) {
       result.message = `Not verified: the find pass already spent $${spent().toFixed(2)} of max-cost-per-run ($${config.maxCostPerRun.toFixed(2)}).`;
-      final = candidates.map((c) => ({ ...c, status: 'plausible', severity: c.kind === 'maintainability' ? 'minor' : 'major', why: c.trigger, fix: '', reason: 'not verified (cost cap)', found: head }));
+      // not verified, so not known to be the change's own (it may predate it): listed, never blocking, no thread
+      final = candidates.map((c) => ({ ...c, status: 'plausible', severity: c.kind === 'maintainability' ? 'minor' : 'major', why: c.trigger, fix: '', reason: 'not verified (cost cap)', found: head, unverified: true }));
       final.push(...recheck.map((f) => ({ ...f, previous: true })));
     } else {
       // opencode prices tokens with its models.dev catalog: a cost of 0 means the model has no price there (local, free
@@ -210,8 +214,9 @@ export async function reviewWithOpencode(ctx, collected) {
         result.message = `max-cost-per-run was not applied: ${[...new Set(usage.map((p) => p.model))].join(', ')} has no price in opencode's model catalog (models.dev), so the cost of this review is unknown.`;
       }
       const { run, json } = runStage('verify', verifyInstructions(prefix, change, candidates, recheck), stage, usage);
-      const unverified = candidates.map((c) => ({ ...c, status: 'plausible', severity: c.kind === 'maintainability' ? 'minor' : 'major', why: c.trigger, fix: '', reason: 'not verified', found: head }));
+      const unverified = candidates.map((c) => ({ ...c, status: 'plausible', severity: c.kind === 'maintainability' ? 'minor' : 'major', why: c.trigger, fix: '', reason: 'not verified', found: head, unverified: true }));
       if (!json) return fail('verify pass', run, unverified);
+      result.overview = overviewOf(json) ?? result.overview; // the verify pass read the code around it: its words first
       final = validateFindings(json.findings, { files, openIds, stage: 'final', sha: head });
     }
   }

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="77" height="18" viewBox="0 0 77 18" role="img" aria-label="critical">
+<rect x="0.5" y="0.5" width="76" height="17" rx="8.5" fill="#cf222e" fill-opacity="0.12" stroke="#cf222e" stroke-opacity="0.45"/>
+<circle cx="10" cy="9" r="3.5" fill="#cf222e"/>
+<text x="18" y="12.8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#cf222e">critical</text>
+</svg>

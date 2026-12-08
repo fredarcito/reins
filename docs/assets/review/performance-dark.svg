@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="18" viewBox="0 0 96 18" role="img" aria-label="performance">
+<rect x="0.5" y="0.5" width="95" height="17" rx="8.5" fill="#e3b341" fill-opacity="0.12" stroke="#e3b341" stroke-opacity="0.45"/>
+<circle cx="10" cy="9" r="3.5" fill="#e3b341"/>
+<text x="18" y="12.8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#e3b341">performance</text>
+</svg>

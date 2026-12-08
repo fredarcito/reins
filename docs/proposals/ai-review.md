@@ -103,6 +103,15 @@ The product itself (`reins review --executor opencode`, Haiku 5.5 in both passes
 - Seeded, version 3: security 9 of 9 (critical · security), performance 6 of 6 (major · performance, none speculative), phase 0's bugs 14 of 15; no false finding on the clean PRs. Phase 0's note trap (S6) 0 of 3: these runs had no notes.
 - Still missed by every version: an old library API (needs comparing with the rest of the repo), an error state not reset on close, and a product rule (a fixed 1–5 axis).
 
+### 3.7 Recent PRs, a feature PR and another reviewer (2026-12-08)
+
+Version 3, Haiku 5.5 in both passes, same stand-in for `opencode`, graded blind.
+
+- **Recent PRs with current notes.** Five bugs seeded in four PRs merged between 2026-11-30 and 2026-12-03, when the module notes already described the code; 2 runs each. Without notes 8 of 10, with notes 10 of 10: the one that only a note explains (a URL missing from the plan gate's allow list) was caught only with notes. False findings: 1 of 73 without notes, 0 of 70 with them. The earlier mixed result with notes (3.6) came from notes newer than the old PRs.
+- **Noise.** Two of every three visible findings were true but of little value, most of them crashes that need an API to answer in another shape than it does today. The instructions now call that minor and say that a failed request is normal use: on the same PRs the visible major findings dropped from 4–5 to 1–2 per review, with the seeded bug still caught.
+- **A feature PR** (+630 lines, 18 files, no seeded bug), judged by a reviewer who wrote their own list first: no false findings; one run found the most visible failure (a failed request shown as an empty catalogue), the other did not. Both missed silent download errors, the missing loading state and the missing tests. The summary listed defects but did not say what the PR does: every pass now returns an `overview`, shown under the status line.
+- **Another reviewer on reins' own PR #3.** CodeRabbit found five real bugs where reins said all clear: a cut answer with a nested `findings` key read as a clean review, an origin that a later push could turn into "already there", unverified candidates blocking, "already there" outside `max-findings`, and a collapsed minor one without its label. All five fixed. On the same range, with a question on state kept between runs added, reins found 0–1 of the five with Haiku and 0–2 with Sonnet 5.5 in both passes (2 runs each), all rated minor; neither found the parser case. The gap is not only the model: bugs in state kept across runs and in parser edge cases are a weak spot of these instructions.
+
 ## 4. Phase 1: the product (only if phase 0 passes)
 
 reins does not run its own model loop. It builds the instructions, launches **opencode** headless with read-only permissions, reads what it returns and renders the comment. That is the setup phase 0 measured (an agent run headless, not a custom engine), and opencode talks to most providers (Anthropic, Google, OpenAI, Groq, Bedrock, open models), so the review is not tied to one vendor. Decided 2026-12-07.

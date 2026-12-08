@@ -6,9 +6,11 @@ import { renderMarker } from './marker.js';
 export const neutralize = (text) => String(text ?? '').replace(/@(?=[\w-])/g, '@​');
 
 const OPEN = new Set(['confirmed', 'plausible']);
-/** Problems (bug, security, performance) block; maintainability never does. */
-export const blocks = (finding) => finding.kind !== 'maintainability';
-const rank = (finding) => SEVERITY_ORDER.indexOf(finding.severity) * 2 + (blocks(finding) ? 0 : 1);
+/** A problem (bug, security, performance), not maintainability: its alert color and its place in the order. */
+const isProblem = (finding) => finding.kind !== 'maintainability';
+/** Problems block, unless they were already there before the change or were never verified (cost cap, failed pass). */
+export const blocks = (finding) => isProblem(finding) && finding.origin !== 'touched' && !finding.unverified;
+const rank = (finding) => SEVERITY_ORDER.indexOf(finding.severity) * 2 + (isProblem(finding) ? 0 : 1);
 const where = (finding) => `\`${finding.file}${finding.line ? `:${finding.line}` : ''}\``; // plain, for the agent's list
 
 /**
@@ -16,7 +18,7 @@ const where = (finding) => `\`${finding.file}${finding.line ? `:${finding.line}`
  *   tokens: { input: number, output: number, reasoning: number, cacheRead: number, cacheWrite: number } }} PassUsage
  * @typedef {{ status: 'done' | 'nothing' | 'incomplete', incremental: boolean, since: string | null, findings: object[],
  *   severities: string[], maxFindings: number, files: { reviewed: number, total: number, unchanged: number, ignored: number },
- *   notes: string[], passes: PassUsage[], message: string | null, linkBase?: string | null, dismissed?: { id: string, title?: string, file?: string, reason: string }[], inline?: { comments: object[], resolve: string[] }, marker: import('./marker.js').MarkerState }} ReviewResult
+ *   notes: string[], passes: PassUsage[], message: string | null, overview?: string | null, linkBase?: string | null, dismissed?: { id: string, title?: string, file?: string, reason: string }[], inline?: { comments: object[], resolve: string[] }, marker: import('./marker.js').MarkerState }} ReviewResult
  */
 
 /** Splits the findings for display. */
@@ -42,9 +44,25 @@ export function classify(result) {
  */
 export const MASCOT_URL = 'https://raw.githubusercontent.com/fredarcito/reins/main/docs/assets/reins-mascot.svg';
 
+/** The severity and kind pills and the robot icon (docs/assets/review-badges.mjs), from the main branch like the rider. */
+export const ASSETS_URL = 'https://raw.githubusercontent.com/fredarcito/reins/main/docs/assets/review';
+const BADGES = new Set(['critical', 'major', 'minor', 'maintainability', 'security', 'performance']);
+
+/**
+ * An image in the light or dark version of the reader's theme. Its alt text is the word itself, so the line still reads
+ * where images are not shown (mail notifications, a terminal).
+ * @param {string} name
+ * @param {number} height
+ */
+export function themedImage(name, height = 18) {
+  return `<picture><source media="(prefers-color-scheme: dark)" srcset="${ASSETS_URL}/${name}-dark.svg"><img src="${ASSETS_URL}/${name}.svg" alt="${name}" height="${height}" align="absmiddle"></picture>`;
+}
+const badge = (name) => (BADGES.has(name) ? themedImage(name) : name);
+const PROMPT_SUMMARY = `<summary>${themedImage('robot', 16)} Prompt for your coding agent</summary>`;
+
 /** GitHub alert per finding: red for critical, orange for major, blue for minor, green for maintainability. */
 const ALERT = { critical: 'CAUTION', major: 'WARNING', minor: 'NOTE' };
-const alertOf = (finding) => (blocks(finding) ? ALERT[finding.severity] ?? 'NOTE' : 'TIP');
+const alertOf = (finding) => (isProblem(finding) ? ALERT[finding.severity] ?? 'NOTE' : 'TIP');
 const flat = (text) => neutralize(text).replace(/\s*\n\s*/g, ' ').trim();
 
 /** `file:line`, linked to the reviewed commit when the repo is known (CI). */
@@ -66,7 +84,7 @@ export function agentPrompt(finding) {
     'Check it against the current code first. If it still applies, make the smallest change that fixes it and run the related tests. If it does not, say why and leave the code as it is.',
   ].filter(Boolean).join('\n\n');
   const fence = text.includes('```') ? '~~~~' : '```';
-  return ['<details><summary>Prompt for your coding agent</summary>', '', `${fence}text`, text, fence, '', '</details>', ''];
+  return [`<details>${PROMPT_SUMMARY}`, '', `${fence}text`, text, fence, '', '</details>', ''];
 }
 
 /**
@@ -76,7 +94,7 @@ export function agentPrompt(finding) {
  */
 export function findingBlock(finding, { where = null, extra = [], prompt = true } = {}) {
   const kind = finding.kind === 'security' || finding.kind === 'performance' ? finding.kind : null; // a bug needs no label
-  const meta = [where, finding.severity, kind, finding.status === 'plausible' ? 'plausible' : null, ...extra].filter(Boolean).join(' · ');
+  const meta = [where, badge(finding.severity), kind && badge(kind), finding.status === 'plausible' ? 'plausible' : null, ...extra].filter(Boolean).join(' · ');
   const body = [
     finding.why && `**Why:** ${flat(finding.why)}`,
     finding.fix && `**Fix:** ${flat(finding.fix)}`,
@@ -115,7 +133,18 @@ function status(result, groups) {
   return others ? `**Nothing blocking** in ${files}${others}` : `**No findings** in ${files}.`;
 }
 
-const oneLine = (finding, linkBase, extra = '') => `- **${finding.severity ?? finding.kind}** ${location(finding, linkBase)} ${flat(finding.title)}${extra}`;
+/** One pill per severity with its count, problems first, then maintainability: what the review holds at a glance. */
+function countsRow(groups) {
+  const open = [...groups.full, ...groups.collapsed, ...groups.touched, ...groups.hidden];
+  const count = (test) => open.filter(test).length;
+  const cells = [
+    ...SEVERITY_ORDER.map((severity) => [severity, count((f) => isProblem(f) && f.severity === severity)]),
+    ['maintainability', count((f) => !isProblem(f))],
+  ].filter(([, n]) => n > 0);
+  return cells.length ? cells.map(([name, n]) => `${themedImage(name)} **${n}**`).join(' &nbsp; ') : null;
+}
+
+const oneLine = (finding, linkBase, extra = '') => `- ${badge(finding.severity ?? finding.kind)} ${location(finding, linkBase)} ${flat(finding.title)}${extra}`;
 
 function details(summary, lines) {
   return lines.length ? ['<details><summary>' + summary + '</summary>', '', ...lines, '', '</details>', ''] : [];
@@ -141,20 +170,27 @@ export function usageLine(passes) {
 export function renderSummary(result) {
   const groups = classify(result);
   const linkBase = result.linkBase ?? null;
-  const bugs = groups.full.filter(blocks);
-  const maintainability = groups.full.filter((f) => !blocks(f));
+  const bugs = groups.full.filter(isProblem);
+  const maintainability = groups.full.filter((f) => !isProblem(f));
   const block = (f) => findingBlock(f, { where: location(f, linkBase), extra: f.found ? [`found in ${f.found.slice(0, 7)}`] : [] });
   const lines = [renderMarker(result.marker), `### <img src="${MASCOT_URL}" width="48" height="36" alt=""> reins review · ${headline(result, groups)}`, '', status(result, groups), ''];
+  const counts = countsRow(groups);
+  if (counts && result.status !== 'incomplete') lines.push(counts, '');
+  // what the change does, by behavior, so the findings land on a shape the reader already has
+  if (result.overview && result.status !== 'incomplete') lines.push(`**What this ${result.incremental ? 'push' : 'pull request'} changes:** ${flat(result.overview)}`, '');
   if (result.message && result.status !== 'incomplete') lines.push('> [!NOTE]', `> ${flat(result.message)}`, '');
   for (const finding of bugs) lines.push(...block(finding));
   if (maintainability.length) lines.push('**Maintainability** (does not block)', '', ...maintainability.flatMap(block));
   if (groups.touched.length) {
+    // max-findings counts these too, after the change's own: the rest is listed collapsed
+    const room = Math.max(0, result.maxFindings - groups.full.length);
     lines.push('**Already there, in code this change touched** (does not block: fix it while you are here)', '');
-    lines.push(...groups.touched.flatMap((f) => findingBlock(f, { where: location(f, linkBase), extra: ['already there'] })));
+    lines.push(...groups.touched.slice(0, room).flatMap((f) => findingBlock(f, { where: location(f, linkBase), extra: ['already there'] })));
+    lines.push(...details(`More already there (${groups.touched.length - Math.min(room, groups.touched.length)})`, groups.touched.slice(room).map((f) => oneLine(f, linkBase))));
   }
   lines.push(...details(`More findings (${groups.collapsed.length})`, groups.collapsed.map((f) => oneLine(f, linkBase))));
   const hiddenSeverities = [...new Set(groups.hidden.map((f) => f.severity))].join('/');
-  lines.push(...details(`${hiddenSeverities.charAt(0).toUpperCase()}${hiddenSeverities.slice(1)} findings (${groups.hidden.length})`, groups.hidden.map((f) => oneLine(f, linkBase))));
+  lines.push(...details(`${hiddenSeverities.charAt(0).toUpperCase()}${hiddenSeverities.slice(1)} findings (${groups.hidden.length})`, groups.hidden.map((f) => oneLine(f, linkBase, f.origin === 'touched' ? ' (already there)' : ''))));
   lines.push(...details(`Fixed by this push (${groups.fixed.length})`, groups.fixed.map((f) => oneLine(f, linkBase))));
   const dismissed = result.dismissed ?? [];
   lines.push(...details(`Closed by a person (${dismissed.length})`, dismissed.map((d) => `- \`${d.file ?? '?'}\` ${flat(d.title ?? d.id)}${d.reason ? `: ${flat(d.reason)}` : ''}`)));
@@ -179,6 +215,7 @@ export function renderJson(result) {
       incremental: result.incremental,
       since: result.since,
       message: result.message,
+      overview: result.overview ?? null,
       findings: [...groups.full, ...groups.collapsed],
       touched: groups.touched,
       hidden: groups.hidden,
