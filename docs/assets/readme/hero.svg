@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="672" height="211" viewBox="0 0 672 211" role="img" aria-label="A commit stopped by reins check: the rule it breaks, why, and how to fix it">
+  <rect x="0.5" y="0.5" width="671" height="210" rx="8" fill="#ffffff" stroke="#d0d7de"/>
+  <path d="M0.5 30 H671.5 V8.5 a8 8 0 0 0 -8 -8 H8.5 a8 8 0 0 0 -8 8 Z" fill="#f6f8fa" stroke="#d0d7de"/>
+  <circle cx="18" cy="15" r="5" fill="#ff5f57"/><circle cx="34" cy="15" r="5" fill="#febc2e"/><circle cx="50" cy="15" r="5" fill="#28c840"/>
+  <text x="336" y="19" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#59636e">pre-commit · reins check</text>
+  <g font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="13">
+  <text x="20" y="60" fill="#1f2328" textLength="234.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan fill="#8c959f">$ </tspan>git commit -m "money helper"</text>
+  <text x="20" y="81" fill="#cf222e" font-weight="700" textLength="546.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">✖ error layer-direction  src/lib/money.js → src/features/cart/index.js</text>
+  <text x="20" y="102" fill="#59636e" textLength="631.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">    Why: src/lib/money.js (shared) imports src/features/cart/index.js (features),</text>
+  <text x="20" y="123" fill="#59636e" textLength="296.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">         but features is above shared.</text>
+  <text x="20" y="144" fill="#1a7f37" textLength="631.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">    Fix: Move what src/lib/money.js needs from features down to shared or a lower</text>
+  <text x="20" y="165" fill="#1a7f37" textLength="592.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">         layer, or invert the dependency (pass it in as props or callbacks).</text>
+  <text x="20" y="186" fill="#cf222e" font-weight="700" textLength="195.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Result: FAIL (new errors)</text>
+  </g>
+</svg>

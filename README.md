@@ -1,24 +1,38 @@
+<div align="center">
+
+<img src="docs/assets/reins-mascot.svg" alt="reins: a rider holding the reins of a galloping horse" width="168" height="126">
+
 # reins
 
-[![npm downloads](https://img.shields.io/npm/dt/@agentreins/cli?label=downloads)](https://www.npmjs.com/package/@agentreins/cli) [![npm version](https://img.shields.io/npm/v/@agentreins/cli)](https://www.npmjs.com/package/@agentreins/cli) [![ci](https://github.com/fredarcito/reins/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fredarcito/reins/actions/workflows/ci.yml) [![reins check](https://github.com/fredarcito/reins/actions/workflows/reins.yml/badge.svg?branch=main)](https://github.com/fredarcito/reins/actions/workflows/reins.yml) [![license](https://img.shields.io/npm/l/@agentreins/cli)](LICENSE) [![node](https://img.shields.io/node/v/@agentreins/cli)](https://nodejs.org)
+**Hold the reins of your coding agents.**
 
-**Hold the reins of your coding agents.** reins makes the agents you already use (Claude Code, Codex, Cursor or any other) respect your architecture and work from what the team already knows about the code, and reviews every pull request they open.
+Your architecture as a check, your project's context in files, and an AI review of every pull request,<br>
+for the agents you already use: Claude Code, Codex, Cursor or any other.
+
+[![downloads](https://img.shields.io/npm/dt/@agentreins/cli?style=flat-square&labelColor=30363d&logoColor=white&label=downloads&logo=npm&color=57606a)](https://www.npmjs.com/package/@agentreins/cli)
+[![version](https://img.shields.io/npm/v/@agentreins/cli?style=flat-square&labelColor=30363d&logoColor=white&label=npm&logo=npm&color=57606a)](https://www.npmjs.com/package/@agentreins/cli)
+[![ci](https://img.shields.io/github/actions/workflow/status/fredarcito/reins/ci.yml?branch=main&style=flat-square&labelColor=30363d&logoColor=white&label=ci&logo=githubactions)](https://github.com/fredarcito/reins/actions/workflows/ci.yml)
+[![reins check](https://img.shields.io/github/actions/workflow/status/fredarcito/reins/reins.yml?branch=main&style=flat-square&labelColor=30363d&logoColor=white&label=reins%20check&logo=githubactions)](https://github.com/fredarcito/reins/actions/workflows/reins.yml)
+[![node](https://img.shields.io/node/v/@agentreins/cli?style=flat-square&labelColor=30363d&logoColor=white&label=node&logo=nodedotjs&color=57606a)](https://nodejs.org)
+
+**[Website](https://fredarcito.github.io/reins/)** · **[Getting started](docs/getting-started.md)** · **[Team guide](docs/team-guide.md)** · **[Docs](docs/README.md)** · **[npm](https://www.npmjs.com/package/@agentreins/cli)**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.svg">
+  <img src="docs/assets/readme/hero.svg" alt="A commit stopped by reins check: the rule it breaks, why, and how to fix it" width="640">
+</picture>
+
+<br><sub>An agent tried to commit a helper that imports a feature. reins stopped it with the rule, the reason and the fix.</sub>
+
+</div>
+
+## What it does
+
+- 🔒 **Your architecture becomes a check.** You write down which code may use which. A commit that breaks it is stopped, with the reason and the fix, whatever agent wrote it.
+- 🧠 **Your project's context lives in files.** Each area of the code gets a short note (what it does, why, its traps) in `.reins/notes/`, kept in git. When the agent works on that area, reins hands it the note first. No hidden memory: anyone can read and edit the notes.
+- 🤖 **Every pull request gets an AI review** *(optional)*. One comment per push: what the change does, then bugs, security and performance problems first, each with the fix. It knows your plan and your notes, runs on your own AI provider (Anthropic, OpenAI, Google, DeepSeek…) and costs a few cents per push.
 
 **Who it is for:** teams that write code with AI agents, in a project with several areas or layers (a frontend with features and shared code, a Rails app, a Rust workspace), and that want those boundaries to hold no matter who or what writes the code.
-
-What it does:
-
-- **It turns your architecture into a check.** You write down which code may use which. A commit that breaks it is stopped, with the reason and the fix, whatever agent wrote it.
-- **It keeps the project's context in files, in your repo.** Each area of the code gets a short note (what it does, why it was built that way, its traps), saved as Markdown in `.reins/notes/` and kept in git. When the agent works on that area, reins hands it the note first. There is no hidden memory: anyone can read and edit the notes.
-- **It reviews every pull request with AI** (optional). One comment per push: what the change does, then the bugs, security and performance problems it found, most serious first, each with how to fix it and a prompt to paste into your agent. It reads your plan and your notes, so it knows your project's rules. It runs on your own AI provider (Anthropic, OpenAI, Google, DeepSeek…) and costs a few cents per push.
-
-Project site: **[fredarcito.github.io/reins](https://fredarcito.github.io/reins/)** · npm: [`@agentreins/cli`](https://www.npmjs.com/package/@agentreins/cli)
-
-| You want to | Go to |
-| --- | --- |
-| **Try reins in your repo** | **[Install](#install)**, right below. Every step explained: **[getting started guide](docs/getting-started.md)** |
-| Work in a repo that already uses reins | The **[team guide](docs/team-guide.md)** |
-| Find any other guide | The **[documentation map](docs/README.md)** |
 
 ## Install
 
