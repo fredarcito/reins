@@ -49,7 +49,7 @@ export function budgetDiff(files, chunks, budget = DIFF_BUDGET) {
 }
 
 /** Runs a pass; on a provider failure, once more with the fallback model; on an answer without JSON, once more. */
-function runStage(stage, instructions, { root, config, env }, usage) {
+function runStage(stage, instructions, { root, config, env, warn }, usage) {
   const attempt = (model) => {
     const run = runPass({ root, model, instructions, timeoutMinutes: config.timeoutMinutes, env });
     usage.push({ stage, model, steps: run.steps, tokens: run.tokens, cost: run.cost });
@@ -59,11 +59,17 @@ function runStage(stage, instructions, { root, config, env }, usage) {
   if (run.missing) return { run, json: null };
   if (!run.ok && run.providerError && config.models.fallback) run = attempt(config.models.fallback);
   if (!run.ok) return { run, json: null };
+  // what an answer without JSON looked like, for the CI log: its size and how it ended (cut by a limit, or prose only)
+  const noJson = (text) => warn?.(`! warning  the ${stage} pass answered without a valid JSON block (${text.length} characters); it ended with: ${JSON.stringify(text.slice(-300))}`);
   let json = extractJson(run.text);
   if (!json) {
+    noJson(run.text);
     run = attempt(run.model);
     json = run.ok ? extractJson(run.text) : null;
-    if (run.ok && !json) run = { ...run, ok: false, error: 'the answer had no valid JSON block, twice' };
+    if (run.ok && !json) {
+      noJson(run.text);
+      run = { ...run, ok: false, error: 'the answer had no valid JSON block, twice' };
+    }
   }
   return { run, json };
 }
@@ -168,7 +174,7 @@ export async function reviewWithOpencode(ctx, collected) {
   const change = { files: toRead, diff, omitted, deleted, since: shownSince, base: collected.label };
   const files = new Set(plan.review);
   const openIds = new Map(previousOpen.map((f) => [f.id, f]));
-  const stage = { root, config, env };
+  const stage = { root, config, env, warn: ctx.err };
   const spent = () => usage.reduce((total, p) => total + p.cost, 0);
   const fail = (what, run, partial = []) => {
     result.status = 'incomplete';

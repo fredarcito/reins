@@ -147,6 +147,14 @@ test('passes: last JSON block wins; findings validated, unknown files dropped, d
   assert.equal(validateFindings([{ file: 'src/a.js', line: 80, title: 'Email not validated' }], { files, openIds: secondOnlyOpen, stage: 'final', sha: 's3' })[0].id, twice[1].id, 'the first closed, the second still matched');
 });
 
+test('passes: the findings object is found when a fence inside a string cuts the block, or the closing fence is missing', () => {
+  const inside = 'Done.\n```json\n{"findings": [{"file": "a.md", "title": "Fence", "evidence": "line\\n```\\nnext {x}"}]}\n```\n';
+  assert.equal(extractJson(inside)?.findings[0].title, 'Fence');
+  const unclosed = 'Here:\n```json\n{"findings": [{"file": "a.js", "title": "Brace } in \\"text\\""}]}';
+  assert.equal(extractJson(unclosed)?.findings[0].title, 'Brace } in "text"');
+  assert.equal(extractJson('```json\n{"findings": [{"file": "a.js", "title": "cut'), null, 'a cut answer stays unparsed');
+});
+
 test('render: mentions neutralized, severities filtered, max-findings collapses, incremental headline', () => {
   assert.equal(neutralize('ask @octocat'), 'ask @\u200boctocat');
   const finding = (n, severity, extra = {}) => ({ id: `f${n}`, file: 'src/a.js', line: n, kind: 'bug', title: `Problem ${n} @team`, severity, status: 'confirmed', why: 'w', fix: 'f', found: 'abcdef1234', ...extra });

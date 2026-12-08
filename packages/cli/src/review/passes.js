@@ -217,12 +217,42 @@ function openSection(open) {
 export function extractJson(text) {
   const blocks = [...text.matchAll(/```(json)?[ \t]*\n([\s\S]*?)\n```/g)].reverse();
   for (const [, , body] of blocks) {
-    try {
-      const value = JSON.parse(body);
-      if (value && Array.isArray(value.findings)) return value;
-    } catch {
-      /* try the previous block */
-    }
+    const value = parseFindings(body);
+    if (value) return value;
+  }
+  // No fenced block parsed: a fence inside a JSON string (a review of Markdown or of code that writes fences) cuts the
+  // block early, and some answers leave the closing fence out. Look for the object itself, the last one first.
+  const starts = [...text.matchAll(/\{\s*"findings"\s*:/g)].map((m) => m.index).reverse();
+  for (const start of starts) {
+    const value = parseFindings(balancedObject(text, start));
+    if (value) return value;
+  }
+  return null;
+}
+
+/** @returns {{ findings: unknown[] } | null} */
+function parseFindings(body) {
+  if (!body) return null;
+  try {
+    const value = JSON.parse(body);
+    return value && Array.isArray(value.findings) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The text of the JSON object that opens at `start`, braces inside strings ignored; null when it never closes. */
+function balancedObject(text, start) {
+  let depth = 0;
+  let inString = false;
+  for (let i = start; i < text.length; i++) {
+    const char = text[i];
+    if (inString) {
+      if (char === '\\') i++;
+      else if (char === '"') inString = false;
+    } else if (char === '"') inString = true;
+    else if (char === '{') depth++;
+    else if (char === '}' && --depth === 0) return text.slice(start, i + 1);
   }
   return null;
 }
