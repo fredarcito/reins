@@ -15,6 +15,7 @@ npx reins install --review   # only in repos that already have the AI review: ad
 - **AI review: a pull request that pins another opencode version installs it outside the cache**, so the cache keeps only the version of its key; a version folder left without opencode in it is replaced instead of getting the new install nested inside.
 - **AI review: the opencode version is read quoted or not.** `opencode: '1.1.31'` (single quotes, valid YAML) was read as no version by the workflow; `install --review` also fixes that line in a step written by an older reins, and only switches the install line inside the review step itself (both found by CodeRabbit on reins' own pull request).
 - **AI review: maintainability is purple.** Its pill and its alert were green, like "fixed"; security, which was purple, is now pink.
+- **Docs: where a provider's key name is.** models.dev's table does not show it: the getting-started guide and the config example now point to the provider's `env` field in models.dev/api.json.
 
 ## 0.22.0 · 2026-12-08
 

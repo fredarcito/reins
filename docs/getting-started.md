@@ -314,7 +314,13 @@ The review works with any provider that [opencode](https://opencode.ai) supports
 | GLM (Z.ai) | `zai/glm-5.3` | `ZHIPU_API_KEY` |
 | OpenRouter (hundreds of models with one key) | `openrouter/<model>`, e.g. `openrouter/qwen/qwen4-max` | `OPENROUTER_API_KEY` |
 
-Another provider, or a newer model? Search for it on [models.dev](https://models.dev). The model name is `<provider id>/<model id>`, and the page lists the key's name (its environment variable).
+Another provider, or a newer model? Search for it on [models.dev](https://models.dev): the model name is `<provider id>/<model id>`. The site's table does not show the key's name (its environment variable); its catalog does, in the provider's `env` field:
+
+```bash
+curl -s https://models.dev/api.json | jq '.deepseek.env'   # ["DEEPSEEK_API_KEY"]
+```
+
+Without `jq`, open [models.dev/api.json](https://models.dev/api.json) in the browser and search for `"env"` under the provider.
 
 ### Step 2 · Turn the review on
 
