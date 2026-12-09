@@ -374,12 +374,14 @@ export const findingId = (file, title, occurrence = 1) =>
 
 /**
  * The model's likelihood and what it needs. "Very rare", "very-rare" or "VERY_RARE" read as "very rare". A finding found
- * again without a known step keeps the last push's step and phrase together; a new step never takes an old phrase.
+ * again without a known step keeps the last push's step and phrase together; a new step never takes an old phrase, the same
+ * step without one keeps it.
  */
 function likelihoodOf(item, previous) {
   const step = typeof item.likelihood === 'string' ? item.likelihood.trim().toLowerCase().replace(/[\s_-]+/g, ' ') : '';
   if (!LIKELIHOOD_ORDER.includes(step)) return { likelihood: previous?.likelihood ?? null, needs: previous?.needs ?? null };
-  return { likelihood: step, needs: clip(item.needs).replace(/^needs\s+/i, '').replace(/\.$/, '') || null };
+  const needs = clip(item.needs).replace(/^needs\s+/i, '').replace(/\.$/, '');
+  return { likelihood: step, needs: needs || (step === previous?.likelihood ? previous.needs ?? null : null) }; // same step: its phrase still fits
 }
 
 const MAX_OCCURRENCES = 20; // same title in one file: the occurrences looked up among the open findings

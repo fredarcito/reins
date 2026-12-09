@@ -241,6 +241,8 @@ test('likelihood: asked in verify and single passes, kept by the parser, shown s
   // reins' review of this change: another spelling still reads; a new step never takes the old phrase
   const [spelled] = validateFindings([{ id: rated.id, status: 'confirmed', severity: 'minor', likelihood: 'Very-Rare' }], { files, openIds: open, stage: 'final', sha: 's3' });
   assert.deepEqual([spelled.likelihood, spelled.needs], ['very rare', null]);
+  const [same] = validateFindings([{ id: rated.id, status: 'confirmed', severity: 'minor', likelihood: 'rare' }], { files, openIds: open, stage: 'final', sha: 's4' });
+  assert.equal(same.needs, 'a key mapped by hand', 'the same step without a phrase keeps the last one');
 
   const finding = (n, severity, likelihood, extra = {}) => ({ id: `l${n}`, file: 'src/a.js', line: n, kind: 'bug', title: `Case ${n}`, severity, status: 'confirmed', likelihood, needs: `thing ${n}`, why: 'w', fix: 'f', ...extra });
   const base = { status: 'done', incremental: false, since: null, severities: ['critical', 'major'], maxFindings: 6, files: { reviewed: 1, total: 1, unchanged: 0, ignored: 0 }, notes: [], passes: [], message: null, marker: { v: 1, sha: 'def', files: {}, open: [] } };
@@ -263,6 +265,11 @@ test('likelihood: asked in verify and single passes, kept by the parser, shown s
   const tagged = renderSummary({ ...base, findings: [finding(10, 'major', 'rare', { title: 'Raw HTML of the <sub> line in `a<b`', needs: 'a <b> in the text' })] });
   assert.ok(tagged.includes('> **Raw HTML of the &lt;sub> line in `a<b`**'));
   assert.ok(tagged.includes('needs a &lt;b> in the text</sub>'));
+  // reins' review: runs of different lengths are not a code span (CommonMark), so a tag between them is escaped too
+  const uneven = renderSummary({ ...base, findings: [finding(11, 'major', 'rare', { title: 'x `` <img src=y> ` z <i>' })] });
+  assert.ok(uneven.includes('> **x `` &lt;img src=y> ` z &lt;i>**'), 'a `` never closed by `` is not code: escaped');
+  const spans = renderSummary({ ...base, findings: [finding(12, 'major', 'rare', { title: 'keep ``a`<b>`` and `<c>`, escape <d>' })] });
+  assert.ok(spans.includes('> **keep ``a`<b>`` and `<c>`, escape &lt;d>**'), 'real spans, with a backtick inside, are kept');
   assert.match(tagged, /```text\nIn `src\/a\.js` around line 10: Raw HTML of the <sub> line/, 'the agent prompt is a code fence: kept as written');
   // an older review without it: no line, and it sorts as likely
   assert.doesNotMatch(renderSummary({ ...base, findings: [finding(9, 'major', undefined)] }), /<sub><picture>/);

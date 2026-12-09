@@ -86,7 +86,17 @@ const flat = (text) => neutralize(text).replace(/\s*\n\s*/g, ' ').trim();
  * (`the <sub> line`) shows as text instead of opening it (reins' review of PR #4 found it, and its own title showed it).
  * Inside backticks GitHub prints entities as typed, so code spans keep their `<`. The agent prompt (a code fence) uses flat.
  */
-const prose = (text) => flat(text).split(/(`+[^`]*`+)/).map((part, index) => (index % 2 ? part : part.replace(/</g, '&lt;'))).join('');
+const CODE_SPAN = /(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g; // CommonMark: closed by a run of the same length only
+const prose = (text) => {
+  const plain = flat(text);
+  let out = '';
+  let last = 0;
+  for (const span of plain.matchAll(CODE_SPAN)) {
+    out += plain.slice(last, span.index).replace(/</g, '&lt;') + span[0];
+    last = span.index + span[0].length;
+  }
+  return out + plain.slice(last).replace(/</g, '&lt;'); // a run never closed is plain text: escaped like the rest
+};
 
 /** `file:line`, linked to the reviewed commit when the repo is known (CI). */
 export function location(finding, linkBase) {
