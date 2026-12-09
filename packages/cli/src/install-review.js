@@ -216,7 +216,11 @@ export function addReviewStep(text, provider, { explicit = false } = {}) {
       if (keptLine && stepText.split(keptLine).length === 2) {
         updated = text.slice(0, existing.range[0]) + stepText.replace(keptLine, `${key}: \${{ secrets.${key} }}`) + text.slice(existing.range[1]);
       } else {
-        notes.push(`${WORKFLOW_FILE}: the "${REVIEW_STEP_NAME}" step does not map ${key}; for ${setup.name}, change its provider key line to \`${key}: \${{ secrets.${key} }}\`.`);
+        // a key the person mapped by hand stays: point at the command that matches the config to it, not at undoing it
+        const byHand = providerKeys.length > 0 && !explicit;
+        notes.push(byHand
+          ? `${WORKFLOW_FILE}: the "${REVIEW_STEP_NAME}" step maps ${providerKeys.join(', ')}, kept as you set it, but the config is for ${setup.name} (${key}); to review with your key's provider, run \`npx reins install --review --model <provider>/<model>\` (models.dev names it), or for ${setup.name} change the key line to \`${key}: \${{ secrets.${key} }}\`.`
+          : `${WORKFLOW_FILE}: the "${REVIEW_STEP_NAME}" step does not map ${key}; for ${setup.name}, change its provider key line to \`${key}: \${{ secrets.${key} }}\`.`);
       }
     }
     if (!jobs.items.some((j) => String(j.key) === RESOLVE_JOB)) {
@@ -358,7 +362,7 @@ export function installReview(root, { provider: requested, model: fromCatalog, d
   if (added.text === null) actions.push(`CI workflow: ${WORKFLOW_FILE} already has the "${REVIEW_STEP_NAME}" step (kept)`);
   else if (added.keySwitched || added.toolsAdded || added.checkSynced) {
     write(WORKFLOW_FILE, added.text);
-    if (added.keySwitched) actions.push(`CI workflow: ${dryRun ? 'would map' : 'mapped'} ${setup.key} in the "${REVIEW_STEP_NAME}" step of ${WORKFLOW_FILE}${added.toolsAdded ? '' : ' (nothing else changed)'}`);
+    if (added.keySwitched) actions.push(`CI workflow: ${dryRun ? 'would map' : 'mapped'} ${setup.key} in the "${REVIEW_STEP_NAME}" step of ${WORKFLOW_FILE}${added.toolsAdded || added.checkSynced ? '' : ' (nothing else changed)'}`);
     if (added.checkSynced) actions.push(`CI workflow: ${dryRun ? 'would point' : 'pointed'} the "${TOOLS_STEP_NAME}" key check at ${added.mapped}, the key the "${REVIEW_STEP_NAME}" step maps`);
     if (added.toolsAdded) actions.push(`CI workflow: ${dryRun ? 'would keep' : 'keeps'} opencode in the Actions cache: ${dryRun ? 'would add' : 'added'} the "${TOOLS_STEP_NAME}" steps before the "${REVIEW_STEP_NAME}" step of ${WORKFLOW_FILE}`);
   } else {
