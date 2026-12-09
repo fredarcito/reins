@@ -83,10 +83,13 @@ jobs:
         env:
           version: ${{ steps.opencode.outputs.version }}
         run: |
-          tools="$HOME/.cache/reins-opencode"
-          if [ "$(cat "$tools/version" 2>/dev/null)" != "$version" ]; then
-            npm i -g --prefix "$tools" "opencode-ai@$version"
-            echo "$version" > "$tools/version"
+          # one folder per version, renamed into place only after npm finished: the cache never holds a half install
+          tools="$HOME/.cache/reins-opencode/$version"
+          if [ ! -x "$tools/bin/opencode" ]; then
+            fresh="$HOME/.cache/reins-opencode-new-$$"
+            npm i -g --prefix "$fresh" "opencode-ai@$version"
+            mkdir -p "$HOME/.cache/reins-opencode"
+            mv "$fresh" "$tools"
           fi
       - name: AI review
         id: ai-review
@@ -111,11 +114,14 @@ jobs:
           # line numbers of inline comments are the PR head's, not the merge commit's that checkout made
           git checkout -q "$HEAD_SHA"
           version=$(sed -n 's/^opencode: *"\{0,1\}\([0-9][^" #]*\).*/\1/p' .reins/review/config.yml)
-          # the PR head may pin another version than the merge commit the steps above read: the cache's is checked
-          tools="$HOME/.cache/reins-opencode"
-          if [ "$(cat "$tools/version" 2>/dev/null)" != "$version" ]; then
-            npm i -g --prefix "$tools" "opencode-ai@$version"
-            echo "$version" > "$tools/version"
+          # the PR head may pin another version than the merge commit the steps above read: installed apart if so
+          # one folder per version, renamed into place only after npm finished: the cache never holds a half install
+          tools="$HOME/.cache/reins-opencode/$version"
+          if [ ! -x "$tools/bin/opencode" ]; then
+            fresh="$HOME/.cache/reins-opencode-new-$$"
+            npm i -g --prefix "$fresh" "opencode-ai@$version"
+            mkdir -p "$HOME/.cache/reins-opencode"
+            mv "$fresh" "$tools"
           fi
           export PATH="$tools/bin:$PATH"
           id=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --paginate \

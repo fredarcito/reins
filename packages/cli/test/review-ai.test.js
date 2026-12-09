@@ -625,7 +625,11 @@ test('install --review: config for the provider and the step added to an existin
   assert.equal(tools[1].uses, 'actions/cache@v4');
   assert.match(tools[1].with.key, /steps\.opencode\.outputs\.version/);
   assert.doesNotMatch(tools[2].run, /\$\{\{/, 'the version reaches the script through env');
-  assert.match(step.run, /npm i -g --prefix "\$tools" "opencode-ai@\$version"/, 'the review step installs it itself when the cache has another version');
+  assert.match(step.run, /npm i -g --prefix "\$fresh" "opencode-ai@\$version"/, 'the review step installs it itself when the cache does not have that version');
+  for (const run of [tools[2].run, step.run]) {
+    assert.match(run, /tools="\$HOME\/\.cache\/reins-opencode\/\$version"/, 'one folder per version: the cached one is never overwritten');
+    assert.match(run, /mv "\$fresh" "\$tools"/, 'renamed into place after npm finished: a failed install is never cached');
+  }
   assert.match(step.run, /export PATH="\$tools\/bin:\$PATH"/);
   // a step written by an older reins: install --review adds the tools steps and switches its install line, nothing else
   const older = text
