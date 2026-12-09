@@ -190,9 +190,10 @@ export function resolveJobText(jobKey, keyColumn = 2) {
  * @param {{ explicit?: boolean, keyAdvice?: boolean }} [options] explicit: the person named the provider, so a key line
  *   another provider's setup wrote may be switched; keyAdvice false: the caller already said which key to map, so no note
  * @returns {{ text: string | null, notes: string[], keySwitched?: boolean, toolsAdded?: boolean, checkSynced?: boolean,
- *   mapped?: string, handKeys?: string[] | null }} text null when the step is already there and needs nothing; when it is
+ *   mapped?: string, handKeys?: string[] | null, stepAdded?: boolean }} text null when the step is already there and needs nothing; when it is
  *   there with the template's Anthropic key line, that line is switched to the provider's. checkSynced: only the tools
- *   step's key check moved. mapped: the key that check reads. handKeys: the step's keys of another provider, kept
+ *   step's key check moved. mapped: the key that check reads. handKeys: the step's keys of another provider, kept.
+ *   stepAdded: the step was not there and was written with the provider's key
  */
 export function addReviewStep(text, provider, { explicit = false, keyAdvice = true } = {}) {
   const setup = setupOf(provider);
@@ -298,7 +299,7 @@ export function addReviewStep(text, provider, { explicit = false, keyAdvice = tr
   if (!checkout || Number(checkout.getIn?.(['with', 'fetch-depth'])) !== 0) {
     notes.push(`${WORKFLOW_FILE}: the checkout step needs \`with: { fetch-depth: 0 }\` (the review compares with the base branch).`);
   }
-  return { text: updated, notes };
+  return { text: updated, notes, stepAdded: true };
 }
 
 /** The provider of an opencode model id (`google/gemini-…` → google), when reins knows its key. */
@@ -370,7 +371,12 @@ export function installReview(root, { provider: requested, model: fromCatalog, d
     actions.push(`AI review config: ${dryRun ? 'would write' : 'wrote'} ${CONFIG_FILE} (find: ${setup.find}, verify: ${setup.verify})`);
   }
 
+  // reins never writes a key the config does not use: with a config on a model it has no shortcut for, a new step would
+  // map the default provider's key, so it stops instead (writes are queued: nothing is written; reins' review of PR #4)
   const added = addReviewStep(workflow, setup, { explicit: Boolean(asked), keyAdvice: !configWins });
+  if (configWins && added.stepAdded) {
+    throw new CliError(`${CONFIG_FILE} uses ${keptModel}, and ${WORKFLOW_FILE} has no "${REVIEW_STEP_NAME}" step: run \`reins install --review --model ${keptModel}\`, which adds the step with that provider's key. Nothing was written.`);
+  }
   // no config and no provider named, but the step maps another provider's key by hand: the default config would not
   // work with it, so write nothing and name the command that matches the two (found by reins' review of PR 4)
   if (configText === null && !asked && added.handKeys) {

@@ -897,6 +897,11 @@ test('install --review --model: model and key variable from models.dev, closest 
   writeFileSync(handFile, 'name: ci\non: [pull_request]\njobs:\n  reins:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npx reins check\n');
   assert.notEqual((await cli(handDir, ['install', '--review', '--provider', 'openai'])).code, 0);
   assert.doesNotMatch(readFileSync(handFile, 'utf8'), /AI review/, 'no step added with the named provider\'s key');
+  // and with no provider named: a new step would map the default key, so it stops too
+  const plainNoStep = await cli(handDir, ['install', '--review']);
+  assert.notEqual(plainNoStep.code, 0);
+  assert.match(plainNoStep.stderr, /uses deepseek\/deepseek-v4-flash, and \.github\/workflows\/reins\.yml has no "AI review" step: run `reins install --review --model deepseek\/deepseek-v4-flash`/);
+  assert.doesNotMatch(readFileSync(handFile, 'utf8'), /AI review/, 'no step with the default key');
   // a workflow saved with Windows line endings is edited and keeps them
   const crlfDir = tempDir({ 'package.json': '{"name":"app","devDependencies":{"@agentreins/cli":"*"}}' });
   git(crlfDir, 'init', '-q', '-b', 'main');
