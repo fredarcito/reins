@@ -629,6 +629,7 @@ test('install --review: config for the provider and the step added to an existin
   for (const run of [tools[2].run, step.run]) {
     assert.match(run, /tools="\$HOME\/\.cache\/reins-opencode\/\$version"/, 'one folder per version: the cached one is never overwritten');
     assert.match(run, /mv "\$fresh" "\$tools"/, 'renamed into place after npm finished: a failed install is never cached');
+    assert.match(run, /if \[ -n "\$version" \] && \[ ! -x "\$tools\/bin\/opencode" \]/, 'no pinned version: nothing installed (the config error is reported)');
   }
   assert.match(step.run, /export PATH="\$tools\/bin:\$PATH"/);
   // a step written by an older reins: install --review adds the tools steps and switches its install line, nothing else

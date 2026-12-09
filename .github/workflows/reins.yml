@@ -76,7 +76,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/reins-opencode
-          key: reins-opencode-${{ runner.os }}-${{ runner.arch }}-${{ steps.opencode.outputs.version }}
+          key: reins-opencode-${{ steps.opencode.outputs.version }}-${{ runner.os }}-${{ runner.arch }}
       - name: AI review tools install
         if: "!cancelled() && steps.opencode.outputs.version != ''"
         continue-on-error: true
@@ -85,7 +85,7 @@ jobs:
         run: |
           # one folder per version, renamed into place only after npm finished: the cache never holds a half install
           tools="$HOME/.cache/reins-opencode/$version"
-          if [ ! -x "$tools/bin/opencode" ]; then
+          if [ -n "$version" ] && [ ! -x "$tools/bin/opencode" ]; then
             fresh="$HOME/.cache/reins-opencode-new-$$"
             npm i -g --prefix "$fresh" "opencode-ai@$version"
             mkdir -p "$HOME/.cache/reins-opencode"
@@ -115,9 +115,10 @@ jobs:
           git checkout -q "$HEAD_SHA"
           version=$(sed -n 's/^opencode: *"\{0,1\}\([0-9][^" #]*\).*/\1/p' .reins/review/config.yml)
           # the PR head may pin another version than the merge commit the steps above read: installed apart if so
+          # (no version: nothing to install, reins review reports the config error)
           # one folder per version, renamed into place only after npm finished: the cache never holds a half install
           tools="$HOME/.cache/reins-opencode/$version"
-          if [ ! -x "$tools/bin/opencode" ]; then
+          if [ -n "$version" ] && [ ! -x "$tools/bin/opencode" ]; then
             fresh="$HOME/.cache/reins-opencode-new-$$"
             npm i -g --prefix "$fresh" "opencode-ai@$version"
             mkdir -p "$HOME/.cache/reins-opencode"
