@@ -632,7 +632,7 @@ test('install --review: config for the provider and the step added to an existin
   assert.ok(tools.every((s) => s['continue-on-error'] === true), 'a cache or install failure never fails the job');
   assert.match(tools[0].if, /github\.event_name == 'push'/, 'pushes to the main branch fill the cache every PR reads');
   assert.equal(tools[1].uses, 'actions/cache@v4');
-  assert.match(tools[1].with.key, /steps\.opencode\.outputs\.version/);
+  assert.match(tools[1].with.key, /steps\.reins-opencode\.outputs\.version/);
   assert.doesNotMatch(tools[2].run, /\$\{\{/, 'the version reaches the script through env');
   assert.match(step.run, /npm i -g --prefix "\$fresh" "opencode-ai@\$version"/, 'the review step installs it itself when the cache does not have that version');
   assert.match(tools[0].run, /echo "REINS_OPENCODE_CACHED=\$version" >> "\$GITHUB_ENV"/, 'the review step knows which version the cache holds');
@@ -664,7 +664,7 @@ test('install --review: config for the provider and the step added to an existin
   assert.match((await cli(dir, ['install', '--review'])).stdout, /installs opencode on every run; to keep it in the Actions cache, copy/, 'a step edited by hand is left as it is');
   // CodeRabbit on PR 4: only the review step's own install line is switched, never a later step's
   const laterStep = `${older.trimEnd()}\n  other:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          npm i -g "opencode-ai@$version"\n`;
-  const upgraded = upgradeToolsSteps(laterStep);
+  const upgraded = upgradeToolsSteps(laterStep, 'GOOGLE_GENERATIVE_AI_API_KEY'); // the key this workflow's review step maps
   assert.ok(upgraded?.endsWith('      - run: |\n          npm i -g "opencode-ai@$version"\n'), 'the later step keeps its line');
   assert.equal(upgraded.slice(0, upgraded.indexOf('\n  other:')), text.trimEnd());
   // CodeRabbit on PR 4: the version is read quoted or not, as YAML allows (`reins` validates it with a real parser)
@@ -710,7 +710,9 @@ test('install --review --provider openai after install: the template step gets t
   assert.match(r.stdout, /mapped OPENAI_API_KEY in the "AI review" step/);
   assert.doesNotMatch(r.stdout, /change its provider key line/, 'no edit by hand');
   const after = readFileSync(workflow, 'utf8');
-  assert.equal(after, before.replace('ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}', 'OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}'));
+  assert.equal(after, before.replace('ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}', 'OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}').replace("secrets.ANTHROPIC_API_KEY != ''", "secrets.OPENAI_API_KEY != ''"));
+  // CodeRabbit on PR 4: the tools steps check the same secret the review step maps (true or false, never the key)
+  assert.equal(parse(after).jobs.reins.steps.find((s) => s.name === 'AI review tools').env.REINS_HAS_KEY, "${{ secrets.OPENAI_API_KEY != '' }}");
   const step = parse(after).jobs.reins.steps.find((s) => s.name === 'AI review');
   assert.equal(step.env.OPENAI_API_KEY, '${{ secrets.OPENAI_API_KEY }}');
   assert.equal(step.env.ANTHROPIC_API_KEY, undefined);
@@ -755,7 +757,7 @@ test('install --review --model: model and key variable from models.dev, closest 
   assert.match(r.stdout, /wrote \.reins\/review\/config\.yml \(find: deepseek\/deepseek-v4-flash, verify: deepseek\/deepseek-v4-flash\)/);
   assert.match(r.stdout, /mapped DEEPSEEK_API_KEY in the "AI review" step/);
   assert.match(r.stdout, /New repository secret named DEEPSEEK_API_KEY/);
-  assert.equal(readFileSync(workflow, 'utf8'), before.replace('ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}', 'DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}'));
+  assert.equal(readFileSync(workflow, 'utf8'), before.replace('ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}', 'DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}').replace("secrets.ANTHROPIC_API_KEY != ''", "secrets.DEEPSEEK_API_KEY != ''"));
   assert.deepEqual(parseReviewConfig(readFileSync(path.join(dir, '.reins/review/config.yml'), 'utf8')).errors, [], 'the written config is valid');
 
   // switching provider in a repo that already has the review: the two model lines and the key line reins wrote change
@@ -768,7 +770,7 @@ test('install --review --model: model and key variable from models.dev, closest 
   assert.match(switched.stdout, /switched the models in \.reins\/review\/config\.yml from deepseek\/deepseek-v4-flash to alibaba\/qwen4-max \(the rest kept\)/);
   assert.match(switched.stdout, /mapped DASHSCOPE_API_KEY in the "AI review" step/);
   assert.equal(readFileSync(configFile, 'utf8'), configBefore.replaceAll('deepseek/deepseek-v4-flash', 'alibaba/qwen4-max'), 'every other setting stays');
-  assert.equal(readFileSync(workflow, 'utf8'), workflowBefore.replace('DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}', 'DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}'));
+  assert.equal(readFileSync(workflow, 'utf8'), workflowBefore.replace('DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}', 'DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}').replace("secrets.DEEPSEEK_API_KEY != ''", "secrets.DASHSCOPE_API_KEY != ''"));
   assert.match((await cli(dir, ['install', '--review', '--model', 'alibaba/qwen4-max'], { fetch })).stdout, /already exists \(kept\)[\s\S]*already has the "AI review" step \(kept\)/, 'the same model again changes nothing');
   writeFileSync(configFile, readFileSync(configFile, 'utf8').replace(/^( {2}verify: *)\S+/m, '$1deepseek/deepseek-v4-flash'));
   assert.match((await cli(dir, ['install', '--review', '--model', 'alibaba/qwen4-max'], { fetch })).stdout, /switched the models/, 'a verify model from another provider is switched too');

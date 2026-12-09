@@ -145,7 +145,7 @@ function templateParts() {
  * @param {string} text the workflow
  * @returns {string | null} null when there is nothing to upgrade or the step was edited by hand (left as it is)
  */
-export function upgradeToolsSteps(text) {
+export function upgradeToolsSteps(text, key = TEMPLATE_KEY) {
   if (new RegExp(`^\\s*- name: ${TOOLS_STEP_NAME}$`, 'm').test(text)) return null;
   const stepLine = [...text.matchAll(new RegExp(`^( *)- name: ${REVIEW_STEP_NAME}$`, 'gm'))];
   if (stepLine.length !== 1) return null;
@@ -163,13 +163,16 @@ export function upgradeToolsSteps(text) {
     stepText.slice(0, installLine[0].index).replace(`${' '.repeat(runColumn)}${LEGACY_VERSION_LINE}\n`, `${' '.repeat(runColumn)}${versionLine}\n`) +
     reindent(install, runColumn - 10) +
     stepText.slice(installLine[0].index + installLine[0][0].length);
-  return text.slice(0, stepStart) + `${reindent(tools, dashColumn - 6)}\n` + upgradedStep + text.slice(stepStart + stepText.length);
+  return text.slice(0, stepStart) + `${reindent(withKeyCheck(tools, key), dashColumn - 6)}\n` + upgradedStep + text.slice(stepStart + stepText.length);
 }
+
+/** The tools step only asks whether the review's secret is set (`secrets.<KEY> != ''`): the same key as the review step. */
+const withKeyCheck = (text, key, from = TEMPLATE_KEY) => text.replace(`secrets.${from} != ''`, `secrets.${key} != ''`);
 
 /** The AI review step of the workflow template, with the provider's key, re-indented so its `-` sits at `dashColumn`. */
 export function reviewStepText(provider, dashColumn = 6) {
   const { key } = setupOf(provider);
-  const step = templateParts().step.replaceAll(`${TEMPLATE_KEY}: \${{ secrets.${TEMPLATE_KEY} }}`, `${key}: \${{ secrets.${key} }}`);
+  const step = withKeyCheck(templateParts().step, key).replaceAll(`${TEMPLATE_KEY}: \${{ secrets.${TEMPLATE_KEY} }}`, `${key}: \${{ secrets.${key} }}`);
   return reindent(step, dashColumn - 6);
 }
 
@@ -210,6 +213,7 @@ export function addReviewStep(text, provider) {
       const stepText = text.slice(existing.range[0], existing.range[1]);
       if (keptLine && stepText.split(keptLine).length === 2) {
         updated = text.slice(0, existing.range[0]) + stepText.replace(keptLine, `${key}: \${{ secrets.${key} }}`) + text.slice(existing.range[1]);
+        updated = withKeyCheck(updated, key, providerKeys[0]); // the tools step's check, when it is there already
       } else {
         notes.push(`${WORKFLOW_FILE}: the "${REVIEW_STEP_NAME}" step does not map ${key}; for ${setup.name}, change its provider key line to \`${key}: \${{ secrets.${key} }}\`.`);
       }
@@ -217,7 +221,9 @@ export function addReviewStep(text, provider) {
     if (!jobs.items.some((j) => String(j.key) === RESOLVE_JOB)) {
       notes.push(`${WORKFLOW_FILE}: the "${REVIEW_STEP_NAME}" step predates the ${RESOLVE_JOB} job that resolves the threads of fixed findings; delete the step (from its "# AI review (optional)" comment) and run this again.`);
     }
-    const upgraded = upgradeToolsSteps(updated ?? text);
+    // the tools steps check the same secret the review step maps: the provider's, or the one a person mapped by hand
+    const mapped = key in env || updated !== null ? key : (Object.keys(env).find((name) => name.endsWith('_API_KEY')) ?? key);
+    const upgraded = upgradeToolsSteps(updated ?? text, mapped);
     // the tools step and the review step each read the version with the template's line; a line a person changed stays
     if (upgraded !== null && upgraded.split(templateParts().versionLine).length < 3) {
       notes.push(`${WORKFLOW_FILE}: the "${REVIEW_STEP_NAME}" step reads the opencode version with a line reins did not write, so it was kept; check it reads a quoted version too, or copy the line from the "${TOOLS_STEP_NAME}" step.`);

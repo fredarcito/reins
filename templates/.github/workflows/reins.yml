@@ -59,27 +59,31 @@ jobs:
       # opencode is kept in the Actions cache, keyed by the version pinned in the config: a push restores it in seconds
       # instead of installing it. Pushes to the main branch fill the cache too, so every new PR finds it.
       - name: AI review tools
-        id: opencode
+        id: reins-opencode
         if: "!cancelled() && hashFiles('.reins/review/config.yml') != '' && (github.event_name == 'push' || (github.event_name == 'pull_request' && !github.event.pull_request.draft && !contains(github.event.pull_request.labels.*.name, 'reins:skip-review')))"
         continue-on-error: true # the review step installs opencode itself when these steps fail: never fail the job
+        env:
+          REINS_HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }} # true or false only, never the key: the same secret as the "AI review" step
         run: |
+          # without the provider's key the review skips, so nothing to install (forks get no secrets)
+          if [ "$REINS_HAS_KEY" != true ]; then echo "No provider key: AI review tools skipped."; exit 0; fi
           version=$(sed -n "s/^opencode: *[\"']\{0,1\}\([0-9][^\"'[:space:]#]*\).*/\1/p" .reins/review/config.yml | head -n 1) # quoted or not, CRLF or not; the first one
           case "$version" in *[!0-9A-Za-z.+-]*) version= ;; esac # only a version reaches paths and npm: the PR writes this file
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "REINS_OPENCODE_CACHED=$version" >> "$GITHUB_ENV" # the review step installs any other version outside the cache
       - name: AI review tools cache
-        if: "!cancelled() && steps.opencode.outputs.version != ''"
+        if: "!cancelled() && steps.reins-opencode.outputs.version != ''"
         continue-on-error: true
         uses: actions/cache@v4
         with:
           path: ~/.cache/reins-opencode
-          key: reins-opencode-${{ steps.opencode.outputs.version }}-${{ runner.os }}-${{ runner.arch }}
+          key: reins-opencode-${{ steps.reins-opencode.outputs.version }}-${{ runner.os }}-${{ runner.arch }}
       - name: AI review tools install
-        if: "!cancelled() && steps.opencode.outputs.version != ''"
+        if: "!cancelled() && steps.reins-opencode.outputs.version != ''"
         timeout-minutes: 5 # a stalled npm would otherwise hold the job for hours; the review step then installs it itself
         continue-on-error: true
         env:
-          version: ${{ steps.opencode.outputs.version }}
+          version: ${{ steps.reins-opencode.outputs.version }}
         run: |
           # one folder per version, renamed into place only after npm finished: the cache never holds a half install
           tools="$HOME/.cache/reins-opencode/$version"
