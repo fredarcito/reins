@@ -200,8 +200,12 @@ const oneLine = (finding, linkBase, extra = '', { pill = true } = {}) => {
 /** A collapsed section's title: its pill and the words after it (the pill's alt text starts the phrase), then the count. */
 const sectionTitle = (pill, words, count) => `${themedImage(pill)} ${words} (${count})`;
 
+/**
+ * A collapsed list. Its items are separated by a blank line (a loose list): GitHub then gives each one its paragraph
+ * margin, so the first does not sit tight under the title and a finding with its likelihood line has room around it.
+ */
 function details(summary, lines) {
-  return lines.length ? ['<details><summary>' + summary + '</summary>', '', ...lines, '', '</details>', ''] : [];
+  return lines.length ? ['<details><summary>' + summary + '</summary>', '', ...lines.flatMap((line) => [line, '']), '</details>', ''] : [];
 }
 
 const thousands = (n) => (n >= 10_000 ? `${Math.round(n / 1000)}k` : String(n));

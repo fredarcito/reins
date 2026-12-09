@@ -252,7 +252,7 @@ test('likelihood: asked in verify and single passes, kept by the parser, shown s
   assert.ok(md.includes(`<br><sub><picture><source media="(prefers-color-scheme: dark)" srcset="${ASSETS_URL}/likelihood-likely-dark.svg"><img src="${meter('likely')}" alt="" height="11" align="absmiddle"></picture> **Likely** · needs thing 1</sub>`), 'the alert carries it');
   // a one-severity list: no pill per line, the likelihood under the title, most likely first
   const minors = md.slice(md.indexOf(`${themedImage('minor')} findings (2)`));
-  assert.match(minors, /^[^\n]*\n\n- `src\/a\.js:3` Case 3<br><sub>[^\n]* \*\*Uncommon\*\* · needs thing 3<\/sub>\n- `src\/a\.js:2` Case 2<br><sub>[^\n]* \*\*Very rare\*\* · needs thing 2<\/sub>/);
+  assert.match(minors, /^[^\n]*\n\n- `src\/a\.js:3` Case 3<br><sub>[^\n]* \*\*Uncommon\*\* · needs thing 3<\/sub>\n\n- `src\/a\.js:2` Case 2<br><sub>[^\n]* \*\*Very rare\*\* · needs thing 2<\/sub>/);
   assert.ok(md.includes(meter('very-rare')), 'the very rare meter: a hyphen in its file name');
   // the agent prompt and the findings list name it too
   assert.match(md, /Likelihood \(the review's estimate\): likely, needs thing 1/);
@@ -290,7 +290,7 @@ test('fixes from the review of PR 3: cut nested answers retry, origin sticks, ma
   const base = { status: 'done', incremental: false, since: null, severities: ['critical', 'major'], maxFindings: 1, files: { reviewed: 1, total: 1, unchanged: 0, ignored: 0 }, notes: [], passes: [], message: null, marker: { v: 1, sha: 'def', files: {}, open: [] } };
   const md = asText(renderSummary({ ...base, findings: [finding(1, 'major'), finding(2, 'major', { origin: 'touched' }), finding(3, 'major', { origin: 'touched' }), finding(4, 'minor', { origin: 'touched' })] }));
   assert.doesNotMatch(md, /> \*\*Fix 2\*\*/, 'no room left: not shown in full');
-  assert.match(md, /<details><summary>More already there \(2\)<\/summary>\n\n- major `src\/a\.js:2` Fix 2\n- major `src\/a\.js:3` Fix 3/);
+  assert.match(md, /<details><summary>More already there \(2\)<\/summary>\n\n- major `src\/a\.js:2` Fix 2\n\n- major `src\/a\.js:3` Fix 3/, 'a blank line between items: GitHub spaces them');
   assert.match(md, /- `src\/a\.js:4` Fix 4 \(already there\)/, 'a collapsed minor one says it was already there');
   const unverified = finding(5, 'major', { status: 'plausible', unverified: true, anchor: 5 });
   assert.equal(blocks(unverified), false);
