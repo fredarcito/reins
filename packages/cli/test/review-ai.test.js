@@ -874,14 +874,19 @@ test('install --review --model: model and key variable from models.dev, closest 
   // reins' review of PR 4: the note does not advise undoing the hand-mapped key
   assert.match(plain.stdout, /maps DEEPSEEK_API_KEY \(kept\), but the config is for anthropic \(ANTHROPIC_API_KEY\): the review fails until they match[^\n]*install --review --model/);
   assert.match(plain.stdout, /pointed the "AI review tools" key check at DEEPSEEK_API_KEY/);
+  assert.equal(readFileSync(handFile, 'utf8'), byHand.replace("secrets.ANTHROPIC_API_KEY != ''", "secrets.DEEPSEEK_API_KEY != ''"), 'only the tools check changed');
   // reins' review of PR 4: a kept config with a model reins has no shortcut for gets one note, the right one
   const template = readFileSync(new URL('../../../templates/.reins/core/review/config.example.yml', import.meta.url), 'utf8');
   writeFileSync(path.join(handDir, '.reins/review/config.yml'), template.replaceAll('anthropic/claude-haiku-5-5', 'deepseek/deepseek-v4-flash'));
   const kept = await cli(handDir, ['install', '--review']);
   assert.equal(kept.code, 0, kept.stderr);
   assert.match(kept.stdout, /uses deepseek\/deepseek-v4-flash: run `reins install --review --model deepseek\/deepseek-v4-flash`/);
-  assert.doesNotMatch(kept.stdout, /config is for anthropic|does not map ANTHROPIC_API_KEY/, 'no advice to map the default key');
-  assert.equal(readFileSync(handFile, 'utf8'), byHand.replace("secrets.ANTHROPIC_API_KEY != ''", "secrets.DEEPSEEK_API_KEY != ''"), 'only the tools check changed');
+  assert.doesNotMatch(kept.stdout, /config is for anthropic|does not map ANTHROPIC_API_KEY|it has /, 'no advice to map the default key, no key the step may not have');
+  // reins' review: with a provider named, its key advice stays and the note says the config wins
+  const named = await cli(handDir, ['install', '--review', '--provider', 'openai']);
+  assert.equal(named.code, 0, named.stderr);
+  assert.match(named.stdout, /uses deepseek\/deepseek-v4-flash, not openai: the config's models win: run `reins install --review --model deepseek\/deepseek-v4-flash`[^\n]*, or set the models there for openai/);
+  assert.match(named.stdout, /OPENAI_API_KEY/, 'the step\'s key advice for the provider named is not silenced');
   // a workflow saved with Windows line endings is edited and keeps them
   const crlfDir = tempDir({ 'package.json': '{"name":"app","devDependencies":{"@agentreins/cli":"*"}}' });
   git(crlfDir, 'init', '-q', '-b', 'main');

@@ -359,8 +359,10 @@ export function installReview(root, { provider: requested, model: fromCatalog, d
       if (asked) notes.push(`${CONFIG_FILE} uses ${model} (${kept}), not ${asked}: the workflow step and the secret follow the config. To switch, set its models there (for example find: ${setup.find}) and run this again.`);
       setup = setupOf(kept);
     } else if (model && !kept && !fromCatalog) {
-      modelNamed = true; // this note says which key to map: addReviewStep's own key advice would name the default one
-      notes.push(`${CONFIG_FILE} uses ${model}: run \`reins install --review --model ${model}\` to map that provider's key in the "${REVIEW_STEP_NAME}" step (it has ${setup.key}).`);
+      // this note says which key to map; addReviewStep's own key advice would name the default provider's, unless the
+      // person named one: then its advice stays, and this note says the config wins over it
+      modelNamed = !asked;
+      notes.push(`${CONFIG_FILE} uses ${model}${asked ? `, not ${asked}: the config's models win` : ''}: run \`reins install --review --model ${model}\` to map that provider's key in the "${REVIEW_STEP_NAME}" step${asked ? `, or set the models there for ${asked} and run this again` : ''}.`);
     }
   } else {
     write(CONFIG_FILE, reviewConfigText(setup));
