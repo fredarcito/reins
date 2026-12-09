@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **AI review: opencode from the Actions cache.** The workflow no longer installs opencode on every push: it keeps it in the GitHub Actions cache, keyed by the version pinned in `.reins/review/config.yml`, and pushes to the main branch fill that cache, so a new pull request finds it too. If the cache fails, the review installs opencode itself, as before. A repo that already has the AI review gets the cache with `npx reins install --review`: it adds the "AI review tools" steps before the "AI review" step and changes its install line, nothing else (a step edited by hand is left as it is, with a note on what to copy).
+
 ## 0.22.0 · 2026-12-08
 
 An AI review of every pull request that knows your plan and your notes, and one guide to set everything up.

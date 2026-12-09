@@ -617,6 +617,27 @@ test('install --review: config for the provider and the step added to an existin
   assert.doesNotMatch(again.stdout, /predates the reins-resolve job/);
   writeFileSync(path.join(dir, '.github/workflows/reins.yml'), text.slice(0, text.indexOf('\n\n  # AI review threads')) + '\n');
   assert.match((await cli(dir, ['install', '--review'])).stdout, /step predates the reins-resolve job that resolves the threads of fixed findings; delete the step/, 'an older step is told to update');
+  // opencode from the Actions cache: the steps that restore it come before the review step, which uses what they left
+  const tools = wf.jobs.reins.steps.filter((s) => s.name?.startsWith('AI review tools'));
+  assert.deepEqual(tools.map((s) => s.name), ['AI review tools', 'AI review tools cache', 'AI review tools install']);
+  assert.ok(tools.every((s) => s['continue-on-error'] === true), 'a cache or install failure never fails the job');
+  assert.match(tools[0].if, /github\.event_name == 'push'/, 'pushes to the main branch fill the cache every PR reads');
+  assert.equal(tools[1].uses, 'actions/cache@v4');
+  assert.match(tools[1].with.key, /steps\.opencode\.outputs\.version/);
+  assert.doesNotMatch(tools[2].run, /\$\{\{/, 'the version reaches the script through env');
+  assert.match(step.run, /npm i -g --prefix "\$tools" "opencode-ai@\$version"/, 'the review step installs it itself when the cache has another version');
+  assert.match(step.run, /export PATH="\$tools\/bin:\$PATH"/);
+  // a step written by an older reins: install --review adds the tools steps and switches its install line, nothing else
+  const older = text
+    .replace(/^ *# opencode is kept in the Actions cache[\s\S]*?(?=^ *- name: AI review$)/m, '')
+    .replace(/^( *)# the PR head may pin another version[\s\S]*?export PATH="\$tools\/bin:\$PATH"/m, '$1npm i -g "opencode-ai@$version"');
+  assert.notEqual(older, text);
+  writeFileSync(path.join(dir, '.github/workflows/reins.yml'), older);
+  const upgrade = await cli(dir, ['install', '--review']);
+  assert.match(upgrade.stdout, /keeps opencode in the Actions cache: added the "AI review tools" steps/);
+  assert.equal(readFileSync(path.join(dir, '.github/workflows/reins.yml'), 'utf8'), text, 'the upgraded workflow is the one a new install writes');
+  writeFileSync(path.join(dir, '.github/workflows/reins.yml'), older.replace('npm i -g "opencode-ai@$version"', 'npm i -g opencode-ai'));
+  assert.match((await cli(dir, ['install', '--review'])).stdout, /installs opencode on every run; to keep it in the Actions cache, copy/, 'a step edited by hand is left as it is');
   writeFileSync(path.join(dir, '.github/workflows/reins.yml'), text);
   const groq = await cli(dir, ['install', '--review', '--provider', 'groq']);
   assert.match(groq.stdout, /uses google\/gemini-3\.8-flash \(google\), not groq: the workflow step and the secret follow the config/, 'the kept config decides the provider');

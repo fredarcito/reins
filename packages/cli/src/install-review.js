@@ -16,6 +16,12 @@ const STEP_START = '      # AI review (optional)';
 const JOB_START = '  # AI review threads (optional)';
 export const RESOLVE_JOB = 'reins-resolve';
 const OUTPUT_LINE = 'resolve: ${{ steps.ai-review.outputs.resolve }} # review threads of fixed findings, for reins-resolve below';
+// opencode from the Actions cache (2026-12-09): the steps that restore it before the review step, and the review step's
+// install lines before and after. A step written by an older reins has the old line; install --review upgrades it.
+const TOOLS_START = '      # opencode is kept in the Actions cache';
+export const TOOLS_STEP_NAME = 'AI review tools';
+const INSTALL_START = '          # the PR head may pin another version';
+const INSTALL_END = 'export PATH="$tools/bin:$PATH"';
 
 /**
  * Providers the review was tried with in phase 0: the model of each pass and the variable opencode reads.
@@ -42,7 +48,40 @@ function templateParts() {
   const step = template.indexOf(STEP_START);
   const job = template.indexOf(JOB_START);
   if (step === -1 || job === -1 || job < step) throw new Error('the workflow template has no AI review step and job');
-  return { step: template.slice(step, job).replace(/\n+$/, ''), job: template.slice(job).replace(/\n+$/, '') };
+  const tools = template.indexOf(TOOLS_START);
+  const review = template.indexOf(`      - name: ${REVIEW_STEP_NAME}\n`);
+  const installStart = template.indexOf(INSTALL_START);
+  const installEnd = template.indexOf(INSTALL_END, installStart);
+  if (tools === -1 || review < tools || installStart === -1 || installEnd === -1) throw new Error('the workflow template has no AI review tools steps');
+  return {
+    step: template.slice(step, job).replace(/\n+$/, ''),
+    job: template.slice(job).replace(/\n+$/, ''),
+    tools: template.slice(tools, review).replace(/\n+$/, ''),
+    install: template.slice(installStart, installEnd + INSTALL_END.length),
+  };
+}
+
+/**
+ * A review step written before the cache: the tools steps go before it and its install line becomes the cached one.
+ * @param {string} text the workflow
+ * @returns {string | null} null when there is nothing to upgrade or the step was edited by hand (left as it is)
+ */
+export function upgradeToolsSteps(text) {
+  if (new RegExp(`^\\s*- name: ${TOOLS_STEP_NAME}$`, 'm').test(text)) return null;
+  const stepLine = [...text.matchAll(new RegExp(`^( *)- name: ${REVIEW_STEP_NAME}$`, 'gm'))];
+  const installLine = [...text.matchAll(/^( *)npm i -g "opencode-ai@\$version"$/gm)];
+  if (stepLine.length !== 1 || installLine.length !== 1 || installLine[0].index < stepLine[0].index) return null;
+  const { tools, install } = templateParts();
+  const dashColumn = stepLine[0][1].length;
+  const runColumn = installLine[0][1].length;
+  const newInstall = reindent(install, runColumn - 10);
+  return (
+    text.slice(0, stepLine[0].index) +
+    `${reindent(tools, dashColumn - 6)}\n` +
+    text.slice(stepLine[0].index, installLine[0].index) +
+    newInstall +
+    text.slice(installLine[0].index + installLine[0][0].length)
+  );
 }
 
 /** The AI review step of the workflow template, with the provider's key, re-indented so its `-` sits at `dashColumn`. */
@@ -61,7 +100,7 @@ export function resolveJobText(jobKey, keyColumn = 2) {
 /**
  * Adds the AI review step at the end of the steps of the job that runs `reins check` (the first job otherwise).
  * @param {string} text the workflow
- * @returns {{ text: string | null, notes: string[], keySwitched?: boolean }} text null when the step is already there
+ * @returns {{ text: string | null, notes: string[], keySwitched?: boolean, toolsAdded?: boolean }} text null when the step is already there
  *   and needs nothing; when it is there with the template's Anthropic key line, that line is switched to the provider's
  */
 export function addReviewStep(text, provider) {
@@ -94,7 +133,11 @@ export function addReviewStep(text, provider) {
     if (!jobs.items.some((j) => String(j.key) === RESOLVE_JOB)) {
       notes.push(`${WORKFLOW_FILE}: the "${REVIEW_STEP_NAME}" step predates the ${RESOLVE_JOB} job that resolves the threads of fixed findings; delete the step (from its "# AI review (optional)" comment) and run this again.`);
     }
-    return { text: updated, notes, keySwitched: updated !== null };
+    const upgraded = upgradeToolsSteps(updated ?? text);
+    if (upgraded === null && !new RegExp(`^\\s*- name: ${TOOLS_STEP_NAME}$`, 'm').test(updated ?? text)) {
+      notes.push(`${WORKFLOW_FILE}: the "${REVIEW_STEP_NAME}" step installs opencode on every run; to keep it in the Actions cache, copy the "${TOOLS_STEP_NAME}" steps and the install lines of reins' workflow template (templates/${WORKFLOW_FILE}).`);
+    }
+    return { text: upgraded ?? updated, notes, keySwitched: updated !== null, toolsAdded: upgraded !== null };
   }
 
   const lineStartOf = (offset) => text.lastIndexOf('\n', offset - 1) + 1;
@@ -201,9 +244,10 @@ export function installReview(root, { provider: requested, dryRun = false } = {}
 
   const added = addReviewStep(workflow, provider);
   if (added.text === null) actions.push(`CI workflow: ${WORKFLOW_FILE} already has the "${REVIEW_STEP_NAME}" step (kept)`);
-  else if (added.keySwitched) {
+  else if (added.keySwitched || added.toolsAdded) {
     write(WORKFLOW_FILE, added.text);
-    actions.push(`CI workflow: ${dryRun ? 'would map' : 'mapped'} ${PROVIDERS[provider].key} in the "${REVIEW_STEP_NAME}" step of ${WORKFLOW_FILE} (nothing else changed)`);
+    if (added.keySwitched) actions.push(`CI workflow: ${dryRun ? 'would map' : 'mapped'} ${PROVIDERS[provider].key} in the "${REVIEW_STEP_NAME}" step of ${WORKFLOW_FILE}${added.toolsAdded ? '' : ' (nothing else changed)'}`);
+    if (added.toolsAdded) actions.push(`CI workflow: ${dryRun ? 'would keep' : 'keeps'} opencode in the Actions cache: ${dryRun ? 'would add' : 'added'} the "${TOOLS_STEP_NAME}" steps before the "${REVIEW_STEP_NAME}" step of ${WORKFLOW_FILE}`);
   } else {
     write(WORKFLOW_FILE, added.text);
     actions.push(`CI workflow: ${dryRun ? 'would add' : 'added'} the "${REVIEW_STEP_NAME}" step, its job's \`outputs\` and the ${RESOLVE_JOB} job to ${WORKFLOW_FILE} (nothing else changed)`);

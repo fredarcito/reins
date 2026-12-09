@@ -56,6 +56,32 @@ jobs:
       # reins:skip-review; review the whole PR again with reins:full-review. Each push reviews only what changed.
       # It edits one summary comment, posts critical and major findings on their line (one review, never approve) and
       # resolves the threads of findings fixed since the last push.
+      # opencode is kept in the Actions cache, keyed by the version pinned in the config: a push restores it in seconds
+      # instead of installing it. Pushes to the main branch fill the cache too, so every new PR finds it.
+      - name: AI review tools
+        id: opencode
+        if: "!cancelled() && hashFiles('.reins/review/config.yml') != '' && (github.event_name == 'push' || (github.event_name == 'pull_request' && !github.event.pull_request.draft && !contains(github.event.pull_request.labels.*.name, 'reins:skip-review')))"
+        continue-on-error: true # the review step installs opencode itself when these steps fail: never fail the job
+        run: |
+          echo "version=$(sed -n 's/^opencode: *"\{0,1\}\([0-9][^" #]*\).*/\1/p' .reins/review/config.yml)" >> "$GITHUB_OUTPUT"
+      - name: AI review tools cache
+        if: "!cancelled() && steps.opencode.outputs.version != ''"
+        continue-on-error: true
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/reins-opencode
+          key: reins-opencode-${{ runner.os }}-${{ runner.arch }}-${{ steps.opencode.outputs.version }}
+      - name: AI review tools install
+        if: "!cancelled() && steps.opencode.outputs.version != ''"
+        continue-on-error: true
+        env:
+          version: ${{ steps.opencode.outputs.version }}
+        run: |
+          tools="$HOME/.cache/reins-opencode"
+          if [ "$(cat "$tools/version" 2>/dev/null)" != "$version" ]; then
+            npm i -g --prefix "$tools" "opencode-ai@$version"
+            echo "$version" > "$tools/version"
+          fi
       - name: AI review
         id: ai-review
         if: "!cancelled() && github.event_name == 'pull_request' && !github.event.pull_request.draft && hashFiles('.reins/review/config.yml') != '' && !contains(github.event.pull_request.labels.*.name, 'reins:skip-review')"
@@ -79,7 +105,13 @@ jobs:
           # line numbers of inline comments are the PR head's, not the merge commit's that checkout made
           git checkout -q "$HEAD_SHA"
           version=$(sed -n 's/^opencode: *"\{0,1\}\([0-9][^" #]*\).*/\1/p' .reins/review/config.yml)
-          npm i -g "opencode-ai@$version"
+          # the PR head may pin another version than the merge commit the steps above read: the cache's is checked
+          tools="$HOME/.cache/reins-opencode"
+          if [ "$(cat "$tools/version" 2>/dev/null)" != "$version" ]; then
+            npm i -g --prefix "$tools" "opencode-ai@$version"
+            echo "$version" > "$tools/version"
+          fi
+          export PATH="$tools/bin:$PATH"
           id=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --paginate \
             --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- reins:review "))) | .id' | sed -n 1p)
           # only the workflow's own comment: anyone who can comment could post a marker that skips the review
