@@ -167,7 +167,8 @@ export function upgradeToolsSteps(text, key = TEMPLATE_KEY) {
 }
 
 /** The tools step only asks whether the review's secret is set (`secrets.<KEY> != ''`): the same key as the review step. */
-const withKeyCheck = (text, key, from = TEMPLATE_KEY) => text.replace(`secrets.${from} != ''`, `secrets.${key} != ''`);
+const KEY_CHECK = /^( *REINS_HAS_KEY: \$\{\{ secrets\.)[A-Z][A-Z0-9_]*( != '' \}\})/m;
+const withKeyCheck = (text, key) => text.replace(KEY_CHECK, (_, before, after) => `${before}${key}${after}`);
 
 /** The AI review step of the workflow template, with the provider's key, re-indented so its `-` sits at `dashColumn`. */
 export function reviewStepText(provider, dashColumn = 6) {
@@ -188,7 +189,7 @@ export function resolveJobText(jobKey, keyColumn = 2) {
  * @returns {{ text: string | null, notes: string[], keySwitched?: boolean, toolsAdded?: boolean }} text null when the step is already there
  *   and needs nothing; when it is there with the template's Anthropic key line, that line is switched to the provider's
  */
-export function addReviewStep(text, provider) {
+export function addReviewStep(text, provider, { explicit = false } = {}) {
   const setup = setupOf(provider);
   const doc = parseDocument(text);
   if (doc.errors.length) throw new CliError(`${WORKFLOW_FILE} is not valid YAML: ${doc.errors[0].message.split('\n')[0]}`);
@@ -206,14 +207,14 @@ export function addReviewStep(text, provider) {
     const env = existing.get('env')?.toJSON?.() ?? {};
     let updated = null;
     if (!(key in env)) {
-      // the one key line reins writes (`<KEY>: ${{ secrets.<KEY> }}`, the template's Anthropic one or another provider's
-      // from an earlier --provider or --model), untouched: switch it to this provider's
+      // the one key line reins writes (`<KEY>: ${{ secrets.<KEY> }}`), untouched: switch it to this provider's. Another
+      // provider's line only when the person named one (--provider, --model): it may be a key they mapped by hand
       const providerKeys = Object.keys(env).filter((name) => name.endsWith('_API_KEY'));
-      const keptLine = providerKeys.length === 1 ? `${providerKeys[0]}: \${{ secrets.${providerKeys[0]} }}` : null;
+      const switchable = providerKeys.length === 1 && (explicit || providerKeys[0] === TEMPLATE_KEY);
+      const keptLine = switchable ? `${providerKeys[0]}: \${{ secrets.${providerKeys[0]} }}` : null;
       const stepText = text.slice(existing.range[0], existing.range[1]);
       if (keptLine && stepText.split(keptLine).length === 2) {
         updated = text.slice(0, existing.range[0]) + stepText.replace(keptLine, `${key}: \${{ secrets.${key} }}`) + text.slice(existing.range[1]);
-        updated = withKeyCheck(updated, key, providerKeys[0]); // the tools step's check, when it is there already
       } else {
         notes.push(`${WORKFLOW_FILE}: the "${REVIEW_STEP_NAME}" step does not map ${key}; for ${setup.name}, change its provider key line to \`${key}: \${{ secrets.${key} }}\`.`);
       }
@@ -224,6 +225,9 @@ export function addReviewStep(text, provider) {
     // the tools steps check the same secret the review step maps: the provider's, or the one a person mapped by hand
     const mapped = key in env || updated !== null ? key : (Object.keys(env).find((name) => name.endsWith('_API_KEY')) ?? key);
     const upgraded = upgradeToolsSteps(updated ?? text, mapped);
+    // tools steps already there check the key the review step maps, also when a person mapped it by hand
+    const current = upgraded ?? updated ?? text;
+    const synced = withKeyCheck(current, mapped);
     // the tools step and the review step each read the version with the template's line; a line a person changed stays
     if (upgraded !== null && upgraded.split(templateParts().versionLine).length < 3) {
       notes.push(`${WORKFLOW_FILE}: the "${REVIEW_STEP_NAME}" step reads the opencode version with a line reins did not write, so it was kept; check it reads a quoted version too, or copy the line from the "${TOOLS_STEP_NAME}" step.`);
@@ -231,7 +235,8 @@ export function addReviewStep(text, provider) {
     if (upgraded === null && !new RegExp(`^\\s*- name: ${TOOLS_STEP_NAME}$`, 'm').test(updated ?? text)) {
       notes.push(`${WORKFLOW_FILE}: the "${REVIEW_STEP_NAME}" step installs opencode on every run; to keep it in the Actions cache, copy the "${TOOLS_STEP_NAME}" steps and the install lines of reins' workflow template (templates/${WORKFLOW_FILE}).`);
     }
-    return { text: upgraded ?? updated, notes, keySwitched: updated !== null, toolsAdded: upgraded !== null };
+    const changed = updated !== null || upgraded !== null || synced !== current;
+    return { text: changed ? synced : null, notes, keySwitched: updated !== null, toolsAdded: upgraded !== null, checkSynced: upgraded === null && synced !== current, mapped };
   }
 
   const lineStartOf = (offset) => text.lastIndexOf('\n', offset - 1) + 1;
@@ -349,11 +354,12 @@ export function installReview(root, { provider: requested, model: fromCatalog, d
     actions.push(`AI review config: ${dryRun ? 'would write' : 'wrote'} ${CONFIG_FILE} (find: ${setup.find}, verify: ${setup.verify})`);
   }
 
-  const added = addReviewStep(workflow, setup);
+  const added = addReviewStep(workflow, setup, { explicit: Boolean(asked) });
   if (added.text === null) actions.push(`CI workflow: ${WORKFLOW_FILE} already has the "${REVIEW_STEP_NAME}" step (kept)`);
-  else if (added.keySwitched || added.toolsAdded) {
+  else if (added.keySwitched || added.toolsAdded || added.checkSynced) {
     write(WORKFLOW_FILE, added.text);
     if (added.keySwitched) actions.push(`CI workflow: ${dryRun ? 'would map' : 'mapped'} ${setup.key} in the "${REVIEW_STEP_NAME}" step of ${WORKFLOW_FILE}${added.toolsAdded ? '' : ' (nothing else changed)'}`);
+    if (added.checkSynced) actions.push(`CI workflow: ${dryRun ? 'would point' : 'pointed'} the "${TOOLS_STEP_NAME}" key check at ${added.mapped}, the key the "${REVIEW_STEP_NAME}" step maps`);
     if (added.toolsAdded) actions.push(`CI workflow: ${dryRun ? 'would keep' : 'keeps'} opencode in the Actions cache: ${dryRun ? 'would add' : 'added'} the "${TOOLS_STEP_NAME}" steps before the "${REVIEW_STEP_NAME}" step of ${WORKFLOW_FILE}`);
   } else {
     write(WORKFLOW_FILE, added.text);

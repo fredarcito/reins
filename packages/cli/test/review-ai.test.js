@@ -672,9 +672,13 @@ test('install --review: config for the provider and the step added to an existin
   const configDir = tempDir();
   mkdirSync(path.join(configDir, '.reins/review'), { recursive: true });
   // reins' review of PR 4: a CRLF file or a tab before a comment left \r or \t in the version; a key written twice, two lines
-  for (const written of ['1.1.31', '"1.1.31"', "'1.1.31'", "'1.1.31' # pinned", '1.1.31\r', '1.1.31\t# pinned', '1.1.31\nopencode: 1.2.0']) {
+  for (const written of ['1.1.31', '"1.1.31"', "'1.1.31'", "'1.1.31' # pinned", '1.1.31\r', '1.1.31\t# pinned', '1.1.31\nopencode: 1.2.0', '\t1.1.31']) {
     writeFileSync(path.join(configDir, '.reins/review/config.yml'), `models:\n  find: a/b\nopencode: ${written}\n`);
     assert.equal(execFileSync('bash', ['-c', `${versionLine}\nprintf %s "$version"`], { cwd: configDir, encoding: 'utf8' }), '1.1.31', written);
+  }
+  for (const line of [`"opencode": '1.1.31'`, `'opencode':\t1.1.31`]) {
+    writeFileSync(path.join(configDir, '.reins/review/config.yml'), `${line}\n`);
+    assert.equal(execFileSync('bash', ['-c', `${versionLine}\nprintf %s "$version"`], { cwd: configDir, encoding: 'utf8' }), '1.1.31', line);
   }
   // reins' review of PR 4: the PR writes this file, and the version goes into rm -rf and npm: anything else reads as none
   for (const written of ['1.1.31/../../x', '1.1.31;id', '1.1.31$(id)']) {
@@ -791,6 +795,19 @@ test('install --review --model: model and key variable from models.dev, closest 
   const broken = await cli(brokenDir, ['install', '--review', '--model', 'deepseek/deepseek-v4-flash'], { fetch });
   assert.match(broken.stderr, /is not valid YAML/);
   assert.equal(existsSync(path.join(brokenDir, '.reins/review/config.yml')), false, 'no config written');
+  // reins' review of PR 4: plain `install --review` never replaces a key a person mapped by hand, and the tools steps
+  // check that key too
+  const handDir = tempDir({ 'package.json': '{"name":"app","devDependencies":{"@agentreins/cli":"*"}}' });
+  git(handDir, 'init', '-q', '-b', 'main');
+  await cli(handDir, ['install', '--skip-claude']);
+  const handFile = path.join(handDir, '.github/workflows/reins.yml');
+  const byHand = readFileSync(handFile, 'utf8').replace('ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}', 'DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}');
+  writeFileSync(handFile, byHand);
+  const plain = await cli(handDir, ['install', '--review']);
+  assert.equal(plain.code, 0, plain.stderr);
+  assert.match(plain.stdout, /does not map ANTHROPIC_API_KEY/);
+  assert.match(plain.stdout, /pointed the "AI review tools" key check at DEEPSEEK_API_KEY/);
+  assert.equal(readFileSync(handFile, 'utf8'), byHand.replace("secrets.ANTHROPIC_API_KEY != ''", "secrets.DEEPSEEK_API_KEY != ''"), 'only the tools check changed');
   // a workflow saved with Windows line endings is edited and keeps them
   const crlfDir = tempDir({ 'package.json': '{"name":"app","devDependencies":{"@agentreins/cli":"*"}}' });
   git(crlfDir, 'init', '-q', '-b', 'main');

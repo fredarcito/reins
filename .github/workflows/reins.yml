@@ -73,7 +73,7 @@ jobs:
         run: |
           # without the provider's key the review skips, so nothing to install (forks get no secrets)
           if [ "$REINS_HAS_KEY" != true ]; then echo "No provider key: AI review tools skipped."; exit 0; fi
-          version=$(sed -n "s/^opencode: *[\"']\{0,1\}\([0-9][^\"'[:space:]#]*\).*/\1/p" .reins/review/config.yml | head -n 1) # quoted or not, CRLF or not; the first one
+          version=$(sed -n "s/^[\"']\{0,1\}opencode[\"']\{0,1\}:[[:space:]]*[\"']\{0,1\}\([0-9][^\"'[:space:]#]*\).*/\1/p" .reins/review/config.yml | head -n 1) # quoted or not, CRLF or not; the first one
           case "$version" in *[!0-9A-Za-z.+-]*) version= ;; esac # only a version reaches paths and npm: the PR writes this file
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "REINS_OPENCODE_CACHED=$version" >> "$GITHUB_ENV" # the review step installs any other version outside the cache
@@ -122,7 +122,7 @@ jobs:
           gh label create reins:full-review --description "reins AI review of the whole PR, not only the last push" --color ededed 2>/dev/null || true
           # line numbers of inline comments are the PR head's, not the merge commit's that checkout made
           git checkout -q "$HEAD_SHA"
-          version=$(sed -n "s/^opencode: *[\"']\{0,1\}\([0-9][^\"'[:space:]#]*\).*/\1/p" .reins/review/config.yml | head -n 1) # quoted or not, CRLF or not; the first one
+          version=$(sed -n "s/^[\"']\{0,1\}opencode[\"']\{0,1\}:[[:space:]]*[\"']\{0,1\}\([0-9][^\"'[:space:]#]*\).*/\1/p" .reins/review/config.yml | head -n 1) # quoted or not, CRLF or not; the first one
           # the PR head may pin another version than the merge commit the steps above read and cached: that one goes to a
           # temporary folder, so the cache saved after the job holds only its own key's version
           # (no version: nothing to install, reins review reports the config error)
