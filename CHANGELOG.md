@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **AI review: opencode from the Actions cache.** The workflow no longer installs opencode on every push: it keeps it in the GitHub Actions cache, keyed by the version pinned in `.reins/review/config.yml`, and pushes to the main branch fill that cache, so a new pull request finds it too. If the cache fails, the review installs opencode itself, as before. A repo that already has the AI review gets the cache with `npx reins install --review`: it adds the "AI review tools" steps before the "AI review" step and changes its install line, nothing else (a step edited by hand is left as it is, with a note on what to copy).
+- **AI review: one more rare-case question.** The edge pass now also asks about valid input written another way (quotes, spaces, a trailing comment) when the change parses by hand what another part reads with a real parser, and about a line found by a pattern that can match elsewhere. Both kinds of bug slipped past the review on reins' own pull request.
 
 ## 0.22.0 · 2026-12-08
 
