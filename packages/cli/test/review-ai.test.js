@@ -803,10 +803,18 @@ test('install --review --model: model and key variable from models.dev, closest 
   const handFile = path.join(handDir, '.github/workflows/reins.yml');
   const byHand = readFileSync(handFile, 'utf8').replace('ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}', 'DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}');
   writeFileSync(handFile, byHand);
+  // no config: the default (Anthropic) config would not work with that key, so nothing is written
+  const refused = await cli(handDir, ['install', '--review']);
+  assert.notEqual(refused.code, 0);
+  assert.match(refused.stderr, /maps DEEPSEEK_API_KEY, not ANTHROPIC_API_KEY: name its provider's model[^\n]*--model/);
+  assert.equal(existsSync(path.join(handDir, '.reins/review/config.yml')), false, 'no config written');
+  assert.equal(readFileSync(handFile, 'utf8'), byHand, 'workflow unchanged');
+  // with a config already there (a person's), the key stays with a note that says the review fails until they match
+  writeFileSync(path.join(handDir, '.reins/review/config.yml'), 'models:\n  find: anthropic/claude-haiku-5-5\n');
   const plain = await cli(handDir, ['install', '--review']);
   assert.equal(plain.code, 0, plain.stderr);
   // reins' review of PR 4: the note does not advise undoing the hand-mapped key
-  assert.match(plain.stdout, /maps DEEPSEEK_API_KEY, kept as you set it, but the config is for anthropic[^\n]*install --review --model/);
+  assert.match(plain.stdout, /maps DEEPSEEK_API_KEY \(kept\), but the config is for anthropic \(ANTHROPIC_API_KEY\): the review fails until they match[^\n]*install --review --model/);
   assert.match(plain.stdout, /pointed the "AI review tools" key check at DEEPSEEK_API_KEY/);
   assert.equal(readFileSync(handFile, 'utf8'), byHand.replace("secrets.ANTHROPIC_API_KEY != ''", "secrets.DEEPSEEK_API_KEY != ''"), 'only the tools check changed');
   // a workflow saved with Windows line endings is edited and keeps them

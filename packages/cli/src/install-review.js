@@ -206,6 +206,7 @@ export function addReviewStep(text, provider, { explicit = false } = {}) {
     const { key } = setup;
     const env = existing.get('env')?.toJSON?.() ?? {};
     let updated = null;
+    let handKeys = null;
     if (!(key in env)) {
       // the one key line reins writes (`<KEY>: ${{ secrets.<KEY> }}`), untouched: switch it to this provider's. Another
       // provider's line only when the person named one (--provider, --model): it may be a key they mapped by hand
@@ -218,8 +219,9 @@ export function addReviewStep(text, provider, { explicit = false } = {}) {
       } else {
         // a key the person mapped by hand stays: point at the command that matches the config to it, not at undoing it
         const byHand = providerKeys.length > 0 && !explicit;
+        if (byHand) handKeys = providerKeys;
         notes.push(byHand
-          ? `${WORKFLOW_FILE}: the "${REVIEW_STEP_NAME}" step maps ${providerKeys.join(', ')}, kept as you set it, but the config is for ${setup.name} (${key}); to review with your key's provider, run \`npx reins install --review --model <provider>/<model>\` (models.dev names it), or for ${setup.name} change the key line to \`${key}: \${{ secrets.${key} }}\`.`
+          ? `${WORKFLOW_FILE}: the "${REVIEW_STEP_NAME}" step maps ${providerKeys.join(', ')} (kept), but the config is for ${setup.name} (${key}): the review fails until they match. To review with your key's provider, run \`npx reins install --review --model <provider>/<model>\` (models.dev names it); for ${setup.name}, change the key line to \`${key}: \${{ secrets.${key} }}\`.`
           : `${WORKFLOW_FILE}: the "${REVIEW_STEP_NAME}" step does not map ${key}; for ${setup.name}, change its provider key line to \`${key}: \${{ secrets.${key} }}\`.`);
       }
     }
@@ -240,7 +242,7 @@ export function addReviewStep(text, provider, { explicit = false } = {}) {
       notes.push(`${WORKFLOW_FILE}: the "${REVIEW_STEP_NAME}" step installs opencode on every run; to keep it in the Actions cache, copy the "${TOOLS_STEP_NAME}" steps and the install lines of reins' workflow template (templates/${WORKFLOW_FILE}).`);
     }
     const changed = updated !== null || upgraded !== null || synced !== current;
-    return { text: changed ? synced : null, notes, keySwitched: updated !== null, toolsAdded: upgraded !== null, checkSynced: upgraded === null && synced !== current, mapped };
+    return { text: changed ? synced : null, notes, keySwitched: updated !== null, toolsAdded: upgraded !== null, checkSynced: upgraded === null && synced !== current, mapped, handKeys };
   }
 
   const lineStartOf = (offset) => text.lastIndexOf('\n', offset - 1) + 1;
@@ -359,6 +361,11 @@ export function installReview(root, { provider: requested, model: fromCatalog, d
   }
 
   const added = addReviewStep(workflow, setup, { explicit: Boolean(asked) });
+  // no config and no provider named, but the step maps another provider's key by hand: the default config would not
+  // work with it, so write nothing and name the command that matches the two (found by reins' review of PR 4)
+  if (configText === null && !asked && added.handKeys) {
+    throw new CliError(`The "${REVIEW_STEP_NAME}" step in ${WORKFLOW_FILE} maps ${added.handKeys.join(', ')}, not ${setup.key}: name its provider's model, for example \`reins install --review --model deepseek/deepseek-v4-flash\` (as models.dev names it), so the config matches that key. Nothing was written.`);
+  }
   if (added.text === null) actions.push(`CI workflow: ${WORKFLOW_FILE} already has the "${REVIEW_STEP_NAME}" step (kept)`);
   else if (added.keySwitched || added.toolsAdded || added.checkSynced) {
     write(WORKFLOW_FILE, added.text);
