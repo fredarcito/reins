@@ -666,7 +666,8 @@ test('install --review: config for the provider and the step added to an existin
   const versionLine = text.match(/version=\$\(sed -n "[^\n]*/)[0];
   const configDir = tempDir();
   mkdirSync(path.join(configDir, '.reins/review'), { recursive: true });
-  for (const written of ['1.1.31', '"1.1.31"', "'1.1.31'", "'1.1.31' # pinned"]) {
+  // reins' review of PR 4: a CRLF file or a tab before a comment left \r or \t in the version; a key written twice, two lines
+  for (const written of ['1.1.31', '"1.1.31"', "'1.1.31'", "'1.1.31' # pinned", '1.1.31\r', '1.1.31\t# pinned', '1.1.31\nopencode: 1.2.0']) {
     writeFileSync(path.join(configDir, '.reins/review/config.yml'), `models:\n  find: a/b\nopencode: ${written}\n`);
     assert.equal(execFileSync('bash', ['-c', `${versionLine}\nprintf %s "$version"`], { cwd: configDir, encoding: 'utf8' }), '1.1.31', written);
   }
