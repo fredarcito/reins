@@ -882,11 +882,13 @@ test('install --review --model: model and key variable from models.dev, closest 
   assert.equal(kept.code, 0, kept.stderr);
   assert.match(kept.stdout, /uses deepseek\/deepseek-v4-flash: run `reins install --review --model deepseek\/deepseek-v4-flash`/);
   assert.doesNotMatch(kept.stdout, /config is for anthropic|does not map ANTHROPIC_API_KEY|it has /, 'no advice to map the default key, no key the step may not have');
-  // reins' review: with a provider named, its key advice stays and the note says the config wins
+  // reins' review: with a provider named, the config still wins: the note says so and the workflow's key is not touched
+  const beforeNamed = readFileSync(handFile, 'utf8');
   const named = await cli(handDir, ['install', '--review', '--provider', 'openai']);
   assert.equal(named.code, 0, named.stderr);
   assert.match(named.stdout, /uses deepseek\/deepseek-v4-flash, not openai: the config's models win: run `reins install --review --model deepseek\/deepseek-v4-flash`[^\n]*, or set the models there for openai/);
-  assert.match(named.stdout, /OPENAI_API_KEY/, 'the step\'s key advice for the provider named is not silenced');
+  assert.equal(readFileSync(handFile, 'utf8'), beforeNamed, 'the key stays DEEPSEEK_API_KEY: the config uses deepseek');
+  assert.doesNotMatch(named.stdout, /mapped OPENAI_API_KEY/);
   // a workflow saved with Windows line endings is edited and keeps them
   const crlfDir = tempDir({ 'package.json': '{"name":"app","devDependencies":{"@agentreins/cli":"*"}}' });
   git(crlfDir, 'init', '-q', '-b', 'main');
