@@ -73,7 +73,7 @@ export function likelihoodLine(finding) {
   if (!LIKELIHOOD_ORDER.includes(finding.likelihood)) return null;
   const file = `likelihood-${finding.likelihood.replace(' ', '-')}`;
   const meter = `<picture><source media="(prefers-color-scheme: dark)" srcset="${ASSETS_URL}/${file}-dark.svg"><img src="${ASSETS_URL}/${file}.svg" alt="" height="11" align="absmiddle"></picture>`;
-  return `<sub>${meter} **${LIKELIHOOD_WORD[finding.likelihood]}**${finding.needs ? ` · needs ${flat(finding.needs)}` : ''}</sub>`;
+  return `<sub>${meter} **${LIKELIHOOD_WORD[finding.likelihood]}**${finding.needs ? ` · needs ${prose(finding.needs)}` : ''}</sub>`;
 }
 const PROMPT_SUMMARY = `<summary>${themedImage('robot', 16)} Prompt for your coding agent</summary>`;
 
@@ -81,6 +81,12 @@ const PROMPT_SUMMARY = `<summary>${themedImage('robot', 16)} Prompt for your cod
 const ALERT = { critical: 'CAUTION', major: 'WARNING', minor: 'NOTE' };
 const alertOf = (finding) => (isProblem(finding) ? ALERT[finding.severity] ?? 'NOTE' : 'IMPORTANT');
 const flat = (text) => neutralize(text).replace(/\s*\n\s*/g, ' ').trim();
+/**
+ * Model text placed in the comment's Markdown: `<` outside code spans becomes `&lt;`, so a title that names a tag
+ * (`the <sub> line`) shows as text instead of opening it (reins' review of PR #4 found it, and its own title showed it).
+ * Inside backticks GitHub prints entities as typed, so code spans keep their `<`. The agent prompt (a code fence) uses flat.
+ */
+const prose = (text) => flat(text).split(/(`+[^`]*`+)/).map((part, index) => (index % 2 ? part : part.replace(/</g, '&lt;'))).join('');
 
 /** `file:line`, linked to the reviewed commit when the repo is known (CI). */
 export function location(finding, linkBase) {
@@ -114,12 +120,12 @@ export function findingBlock(finding, { where = null, extra = [], prompt = true 
   const kind = finding.kind === 'security' || finding.kind === 'performance' ? finding.kind : null; // a bug needs no label
   const meta = [where, badge(finding.severity), kind && badge(kind), finding.status === 'plausible' ? 'plausible' : null, ...extra].filter(Boolean).join(' · ');
   const body = [
-    finding.why && `**Why:** ${flat(finding.why)}`,
-    finding.fix && `**Fix:** ${flat(finding.fix)}`,
-    finding.status === 'plausible' && `**To check:** ${flat(finding.reason || 'it depends on something the review could not see')}`,
+    finding.why && `**Why:** ${prose(finding.why)}`,
+    finding.fix && `**Fix:** ${prose(finding.fix)}`,
+    finding.status === 'plausible' && `**To check:** ${prose(finding.reason || 'it depends on something the review could not see')}`,
   ].filter(Boolean);
   const likelihood = likelihoodLine(finding);
-  return [`> [!${alertOf(finding)}]`, `> **${flat(finding.title)}**`, `> ${meta}${likelihood ? `<br>${likelihood}` : ''}`, ...(body.length ? ['>', ...body.map((line) => `> ${line}`)] : []), '', ...(prompt ? agentPrompt(finding) : [])];
+  return [`> [!${alertOf(finding)}]`, `> **${prose(finding.title)}**`, `> ${meta}${likelihood ? `<br>${likelihood}` : ''}`, ...(body.length ? ['>', ...body.map((line) => `> ${line}`)] : []), '', ...(prompt ? agentPrompt(finding) : [])];
 }
 
 /**
@@ -178,7 +184,7 @@ const pillOf = (finding) => (isProblem(finding) ? (finding.severity ?? finding.k
  */
 const oneLine = (finding, linkBase, extra = '', { pill = true } = {}) => {
   const likelihood = likelihoodLine(finding);
-  return `- ${pill ? `${badge(pillOf(finding))} ` : ''}${location(finding, linkBase)} ${flat(finding.title)}${extra}${likelihood ? `<br>${likelihood}` : ''}`;
+  return `- ${pill ? `${badge(pillOf(finding))} ` : ''}${location(finding, linkBase)} ${prose(finding.title)}${extra}${likelihood ? `<br>${likelihood}` : ''}`;
 };
 
 /** A collapsed section's title: its pill and the words after it (the pill's alt text starts the phrase), then the count. */
@@ -215,8 +221,8 @@ export function renderSummary(result) {
   const counts = countsRow(groups);
   if (counts && result.status !== 'incomplete') lines.push(counts, '');
   // what the change does, by behavior, so the findings land on a shape the reader already has
-  if (result.overview && result.status !== 'incomplete') lines.push(`**What this ${result.incremental ? 'push' : 'pull request'} changes:** ${flat(result.overview)}`, '');
-  if (result.message && result.status !== 'incomplete') lines.push('> [!NOTE]', `> ${flat(result.message)}`, '');
+  if (result.overview && result.status !== 'incomplete') lines.push(`**What this ${result.incremental ? 'push' : 'pull request'} changes:** ${prose(result.overview)}`, '');
+  if (result.message && result.status !== 'incomplete') lines.push('> [!NOTE]', `> ${prose(result.message)}`, '');
   for (const finding of bugs) lines.push(...block(finding));
   if (groups.touched.length) {
     // max-findings counts these too, after the change's own: the rest is listed collapsed
@@ -236,8 +242,8 @@ export function renderSummary(result) {
   }
   lines.push(...details(sectionTitle('fixed', 'by this push', groups.fixed.length), groups.fixed.map((f) => oneLine(f, linkBase))));
   const dismissed = result.dismissed ?? [];
-  lines.push(...details(sectionTitle('closed', 'by a person', dismissed.length), dismissed.map((d) => `- \`${d.file ?? '?'}\` ${flat(d.title ?? d.id)}${d.reason ? `: ${flat(d.reason)}` : ''}`)));
-  lines.push(...details(sectionTitle('rejected', 'after checking', groups.rejected.length), groups.rejected.map((f) => oneLine(f, linkBase, f.reason ? `: ${flat(f.reason)}` : ''))));
+  lines.push(...details(sectionTitle('closed', 'by a person', dismissed.length), dismissed.map((d) => `- \`${d.file ?? '?'}\` ${prose(d.title ?? d.id)}${d.reason ? `: ${prose(d.reason)}` : ''}`)));
+  lines.push(...details(sectionTitle('rejected', 'after checking', groups.rejected.length), groups.rejected.map((f) => oneLine(f, linkBase, f.reason ? `: ${prose(f.reason)}` : ''))));
   const { reviewed, total, unchanged, ignored } = result.files;
   const skipped = [unchanged && `${unchanged} unchanged since the last review`, ignored && `${ignored} ignored`].filter(Boolean).join(', ');
   const footer = [

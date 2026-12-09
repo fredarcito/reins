@@ -372,6 +372,16 @@ const clip = (value) => (typeof value === 'string' ? value.trim().slice(0, TEXT_
 export const findingId = (file, title, occurrence = 1) =>
   createHash('sha256').update(`${file}\n${title.toLowerCase()}${occurrence > 1 ? `\n#${occurrence}` : ''}`).digest('hex').slice(0, 8);
 
+/**
+ * The model's likelihood and what it needs. "Very rare", "very-rare" or "VERY_RARE" read as "very rare". A finding found
+ * again without a known step keeps the last push's step and phrase together; a new step never takes an old phrase.
+ */
+function likelihoodOf(item, previous) {
+  const step = typeof item.likelihood === 'string' ? item.likelihood.trim().toLowerCase().replace(/[\s_-]+/g, ' ') : '';
+  if (!LIKELIHOOD_ORDER.includes(step)) return { likelihood: previous?.likelihood ?? null, needs: previous?.needs ?? null };
+  return { likelihood: step, needs: clip(item.needs).replace(/^needs\s+/i, '').replace(/\.$/, '') || null };
+}
+
 const MAX_OCCURRENCES = 20; // same title in one file: the occurrences looked up among the open findings
 
 /**
@@ -422,8 +432,7 @@ export function validateFindings(raw, { files, openIds = new Map(), stage, sha }
         // lines this pull request wrote look "already there" to it. Only a finding first seen as touched can be corrected.
         origin: previous && previous.origin !== 'touched' ? 'change' : ORIGINS.includes(item.origin) ? item.origin : previous?.origin ?? 'change',
         // the model's estimate; a finding found again without one keeps the last push's
-        likelihood: LIKELIHOOD_ORDER.includes(item.likelihood) ? item.likelihood : previous?.likelihood ?? null,
-        needs: clip(item.needs).replace(/^needs\s+/i, '').replace(/\.$/, '') || previous?.needs || null,
+        ...likelihoodOf(item, previous),
         why: clip(item.why),
         fix: clip(item.fix),
         reason: clip(item.reason),

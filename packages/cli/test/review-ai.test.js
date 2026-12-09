@@ -238,6 +238,9 @@ test('likelihood: asked in verify and single passes, kept by the parser, shown s
   const open = new Map([[rated.id, { ...rated, origin: 'change' }]]);
   const [again] = validateFindings([{ id: rated.id, status: 'confirmed', severity: 'minor' }], { files, openIds: open, stage: 'final', sha: 's2' });
   assert.deepEqual([again.likelihood, again.needs], ['rare', 'a key mapped by hand'], 'found again without it: the last push\'s estimate stays');
+  // reins' review of this change: another spelling still reads; a new step never takes the old phrase
+  const [spelled] = validateFindings([{ id: rated.id, status: 'confirmed', severity: 'minor', likelihood: 'Very-Rare' }], { files, openIds: open, stage: 'final', sha: 's3' });
+  assert.deepEqual([spelled.likelihood, spelled.needs], ['very rare', null]);
 
   const finding = (n, severity, likelihood, extra = {}) => ({ id: `l${n}`, file: 'src/a.js', line: n, kind: 'bug', title: `Case ${n}`, severity, status: 'confirmed', likelihood, needs: `thing ${n}`, why: 'w', fix: 'f', ...extra });
   const base = { status: 'done', incremental: false, since: null, severities: ['critical', 'major'], maxFindings: 6, files: { reviewed: 1, total: 1, unchanged: 0, ignored: 0 }, notes: [], passes: [], message: null, marker: { v: 1, sha: 'def', files: {}, open: [] } };
@@ -256,6 +259,11 @@ test('likelihood: asked in verify and single passes, kept by the parser, shown s
   const head = (findings) => renderSummary({ ...base, findings }).split('\n')[1].replace(/^.*> reins review · /, '');
   assert.equal(head([finding(6, 'minor', 'rare'), finding(7, 'minor', 'very rare')]), 'nothing blocking · 2 to consider, all rare');
   assert.equal(head([finding(6, 'minor', 'rare'), finding(8, 'minor', 'uncommon')]), 'nothing blocking · 2 to consider');
+  // a tag named in model text shows as text (it once opened a <sub> and shrank the rest); a code span keeps its <
+  const tagged = renderSummary({ ...base, findings: [finding(10, 'major', 'rare', { title: 'Raw HTML of the <sub> line in `a<b`', needs: 'a <b> in the text' })] });
+  assert.ok(tagged.includes('> **Raw HTML of the &lt;sub> line in `a<b`**'));
+  assert.ok(tagged.includes('needs a &lt;b> in the text</sub>'));
+  assert.match(tagged, /```text\nIn `src\/a\.js` around line 10: Raw HTML of the <sub> line/, 'the agent prompt is a code fence: kept as written');
   // an older review without it: no line, and it sorts as likely
   assert.doesNotMatch(renderSummary({ ...base, findings: [finding(9, 'major', undefined)] }), /<sub><picture>/);
 });
