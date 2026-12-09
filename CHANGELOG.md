@@ -15,7 +15,7 @@ npx reins install --review   # only in repos that already have the AI review: ad
 - **AI review: a pull request that pins another opencode version installs it outside the cache**, so the cache keeps only the version of its key; a version folder left without opencode in it is replaced instead of getting the new install nested inside.
 - **AI review: the opencode version is read quoted or not.** `opencode: '1.1.31'` (single quotes, valid YAML) was read as no version by the workflow; `install --review` also fixes that line in a step written by an older reins, and only switches the install line inside the review step itself (both found by CodeRabbit on reins' own pull request).
 - **AI review: maintainability is purple.** Its pill and its alert were green, like "fixed"; security, which was purple, is now pink.
-- **Docs: where a provider's key name is.** models.dev's table does not show it: the getting-started guide and the config example now point to the provider's `env` field in models.dev/api.json.
+- **`reins install --review --model <provider>/<model>`: any model, without looking up its key.** reins checks the model in models.dev's catalog, suggests the closest names on a typo, writes it in the config and maps the provider's key variable in the workflow (`--model deepseek/deepseek-v4-flash` → `DEEPSEEK_API_KEY`). In a repo that already has the review it switches the model and the key line, and keeps every other setting. Part 3 of the getting-started guide is now three steps, with no file to edit. It needs internet; the guide also shows how to do it by hand. Providers that sign in with something other than an API key (Bedrock, Vertex, a token) are not supported yet.
 
 ## 0.22.0 · 2026-12-08
 

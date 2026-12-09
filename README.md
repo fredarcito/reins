@@ -128,7 +128,7 @@ Once reins works for you, you can add an AI that reviews every pull request. It 
 It runs on your own account with an AI provider (Anthropic, OpenAI, Google, Groq, DeepSeek, Qwen…), so it needs that provider's API key, saved as a secret on GitHub. With the default model it costs a few cents per push.
 
 ```bash
-npx reins install --review    # Anthropic by default; --provider openai, google or groq
+npx reins install --review    # Anthropic by default; --provider openai, google or groq; any other: --model deepseek/deepseek-v4-flash
 ```
 
 Then save the key on GitHub and open a pull request. Step by step, including other providers: **[getting started, part 2](docs/getting-started.md#part-2--turn-on-the-ai-review)**.

@@ -38,6 +38,78 @@ export const PROVIDERS = {
   groq: { find: 'groq/openai/gpt-oss-120b', verify: 'groq/openai/gpt-oss-120b', key: 'GROQ_API_KEY' },
 };
 
+/** A provider's setup: its models and the key variable opencode reads. A name from PROVIDERS, or one from models.dev. */
+const setupOf = (provider) => (typeof provider === 'string' ? { name: provider, ...PROVIDERS[provider], also: [] } : provider);
+
+/** models.dev's catalog: opencode reads models, prices and each provider's key variables from it. */
+export const MODELS_CATALOG_URL = 'https://models.dev/api.json';
+const MODEL_ID = /^[\w.-]+\/[\w.:@/-]+$/;
+const ENV_NAME = /^[A-Z][A-Z0-9_]*$/;
+
+/** Edit distance between two names (insertions, deletions, substitutions). */
+function editDistance(from, to) {
+  let previous = Array.from({ length: to.length + 1 }, (_, index) => index);
+  for (let row = 1; row <= from.length; row++) {
+    const current = [row];
+    for (let column = 1; column <= to.length; column++) {
+      const substitution = previous[column - 1] + (from[row - 1] === to[column - 1] ? 0 : 1);
+      current.push(Math.min(previous[column] + 1, current[column - 1] + 1, substitution));
+    }
+    previous = current;
+  }
+  return previous[to.length];
+}
+
+/** The names closest to one that is not there: those that contain it first, then by edit distance. */
+function closestNames(names, wanted, count = 5) {
+  const query = wanted.toLowerCase();
+  const score = (name) => (name.toLowerCase().includes(query) ? -1 : editDistance(name.toLowerCase(), query));
+  return [...names].sort((a, b) => score(a) - score(b) || a.localeCompare(b)).slice(0, count);
+}
+
+/**
+ * A model looked up in models.dev's catalog: find and verify on that model, and its provider's key variable. Names
+ * the closest providers or models when it is not there, so a typo never reaches the workflow.
+ * @param {Record<string, any>} catalog models.dev's api.json
+ * @param {string} model `<provider>/<model>`, as models.dev and opencode name it
+ */
+export function setupFromCatalog(catalog, model) {
+  const slash = model.indexOf('/');
+  if (slash < 1 || !MODEL_ID.test(model)) throw new CliError(`--model takes <provider>/<model> as models.dev names it (for example deepseek/deepseek-v4-flash), got "${model}".`);
+  const name = model.slice(0, slash);
+  const modelId = model.slice(slash + 1);
+  const provider = catalog?.[name];
+  if (!provider) throw new CliError(`models.dev has no provider "${name}". Closest: ${closestNames(Object.keys(catalog ?? {}), name).join(', ')}.`);
+  if (!provider.models?.[modelId]) {
+    const closest = closestNames(Object.keys(provider.models ?? {}), modelId).map((id) => `${name}/${id}`);
+    throw new CliError(`models.dev has no model "${modelId}" from ${name}. Closest: ${closest.join(', ')}.`);
+  }
+  const listed = (Array.isArray(provider.env) ? provider.env : []).filter((variable) => ENV_NAME.test(variable));
+  // the workflow step maps one secret named *_API_KEY; a provider that signs in another way (a token, cloud credentials)
+  // is set up by hand. A known provider keeps its usual variable (Google lists three that all work).
+  const key = PROVIDERS[name]?.key ?? listed.find((variable) => variable.endsWith('_API_KEY'));
+  if (!key) throw new CliError(`${name} does not sign in with one API key (models.dev lists ${listed.join(', ') || 'no variable'}): the AI review step needs a variable ending in _API_KEY, so this provider is not supported yet.`);
+  // other *_API_KEY names are alternatives to the same key; anything else (a resource name, a region) may be needed too
+  return { name, find: model, verify: model, key, also: listed.filter((variable) => !variable.endsWith('_API_KEY')) };
+}
+
+/** Reads models.dev's catalog; a CliError that says what to do instead when it cannot (offline, a proxy). */
+export async function fetchModelsCatalog(fetchCatalog) {
+  const instead = `check the connection, or use --provider ${Object.keys(PROVIDERS).join('|')}, or set the model and key by hand (docs/getting-started.md, part 2)`;
+  let response;
+  try {
+    response = await fetchCatalog(MODELS_CATALOG_URL, { signal: AbortSignal.timeout(15_000) });
+  } catch (error) {
+    throw new CliError(`Could not read ${MODELS_CATALOG_URL} (${error?.message ?? error}): ${instead}.`);
+  }
+  if (!response.ok) throw new CliError(`Could not read ${MODELS_CATALOG_URL} (HTTP ${response.status}): ${instead}.`);
+  try {
+    return await response.json();
+  } catch {
+    throw new CliError(`${MODELS_CATALOG_URL} did not answer with JSON: ${instead}.`);
+  }
+}
+
 /** Moves every non-empty line `shift` columns (left when negative, never past its own indentation). */
 const reindent = (text, shift) =>
   text
@@ -93,7 +165,7 @@ export function upgradeToolsSteps(text) {
 
 /** The AI review step of the workflow template, with the provider's key, re-indented so its `-` sits at `dashColumn`. */
 export function reviewStepText(provider, dashColumn = 6) {
-  const { key } = PROVIDERS[provider];
+  const { key } = setupOf(provider);
   const step = templateParts().step.replaceAll(`${TEMPLATE_KEY}: \${{ secrets.${TEMPLATE_KEY} }}`, `${key}: \${{ secrets.${key} }}`);
   return reindent(step, dashColumn - 6);
 }
@@ -111,6 +183,7 @@ export function resolveJobText(jobKey, keyColumn = 2) {
  *   and needs nothing; when it is there with the template's Anthropic key line, that line is switched to the provider's
  */
 export function addReviewStep(text, provider) {
+  const setup = setupOf(provider);
   const doc = parseDocument(text);
   if (doc.errors.length) throw new CliError(`${WORKFLOW_FILE} is not valid YAML: ${doc.errors[0].message.split('\n')[0]}`);
   const jobs = doc.get('jobs');
@@ -123,18 +196,19 @@ export function addReviewStep(text, provider) {
   const notes = [];
   const existing = steps.items.find((s) => s.get?.('name') === REVIEW_STEP_NAME);
   if (existing) {
-    const { key } = PROVIDERS[provider];
+    const { key } = setup;
     const env = existing.get('env')?.toJSON?.() ?? {};
     let updated = null;
     if (!(key in env)) {
-      // the template's own key line, untouched (`reins install` writes the step with it): switch it to the provider's
-      const templateLine = `${TEMPLATE_KEY}: \${{ secrets.${TEMPLATE_KEY} }}`;
+      // the one key line reins writes (`<KEY>: ${{ secrets.<KEY> }}`, the template's Anthropic one or another provider's
+      // from an earlier --provider or --model), untouched: switch it to this provider's
       const providerKeys = Object.keys(env).filter((name) => name.endsWith('_API_KEY'));
+      const keptLine = providerKeys.length === 1 ? `${providerKeys[0]}: \${{ secrets.${providerKeys[0]} }}` : null;
       const stepText = text.slice(existing.range[0], existing.range[1]);
-      if (providerKeys.length === 1 && providerKeys[0] === TEMPLATE_KEY && stepText.split(templateLine).length === 2) {
-        updated = text.slice(0, existing.range[0]) + stepText.replace(templateLine, `${key}: \${{ secrets.${key} }}`) + text.slice(existing.range[1]);
+      if (keptLine && stepText.split(keptLine).length === 2) {
+        updated = text.slice(0, existing.range[0]) + stepText.replace(keptLine, `${key}: \${{ secrets.${key} }}`) + text.slice(existing.range[1]);
       } else {
-        notes.push(`${WORKFLOW_FILE}: the "${REVIEW_STEP_NAME}" step does not map ${key}; for ${provider}, change its provider key line to \`${key}: \${{ secrets.${key} }}\`.`);
+        notes.push(`${WORKFLOW_FILE}: the "${REVIEW_STEP_NAME}" step does not map ${key}; for ${setup.name}, change its provider key line to \`${key}: \${{ secrets.${key} }}\`.`);
       }
     }
     if (!jobs.items.some((j) => String(j.key) === RESOLVE_JOB)) {
@@ -209,7 +283,7 @@ export const activeConfigHeader = (text) =>
 
 /** The config template with the provider's models. */
 export function reviewConfigText(provider) {
-  const { find, verify } = PROVIDERS[provider];
+  const { find, verify } = setupOf(provider);
   return activeConfigHeader(readTemplate(CONFIG_TEMPLATE))
     .replace(/^( {2}find: )\S+/m, (_, field) => field + find)
     .replace(/^( {2}verify: )\S+/m, (_, field) => field + verify);
@@ -217,12 +291,14 @@ export function reviewConfigText(provider) {
 
 /**
  * @param {string} root
- * @param {{ provider?: string, dryRun?: boolean }} opts
+ * @param {{ provider?: string, model?: { name: string, find: string, verify: string, key: string, also: string[] }, dryRun?: boolean }} opts
+ *   model: a setup looked up in models.dev (setupFromCatalog), instead of a provider reins knows
  * @returns {{ actions: string[], notes: string[] }}
  */
-export function installReview(root, { provider: requested, dryRun = false } = {}) {
-  let provider = requested ?? 'anthropic';
-  if (!PROVIDERS[provider]) throw new CliError(`Unknown provider "${provider}". Available: ${Object.keys(PROVIDERS).join(', ')} (another one, such as DeepSeek or Qwen: run this without --provider, then set its models in ${CONFIG_FILE} and its key in the workflow step; see docs/getting-started.md).`);
+export function installReview(root, { provider: requested, model: fromCatalog, dryRun = false } = {}) {
+  if (!fromCatalog && requested && !PROVIDERS[requested]) throw new CliError(`Unknown provider "${requested}". Available: ${Object.keys(PROVIDERS).join(', ')}; any other model: --model <provider>/<model> (as models.dev names it, for example deepseek/deepseek-v4-flash).`);
+  let setup = fromCatalog ?? setupOf(requested ?? 'anthropic');
+  const asked = fromCatalog ? fromCatalog.find : requested; // what the person asked for, if anything
   const workflow = readText(root, WORKFLOW_FILE);
   if (workflow === null) throw new CliError(`No ${WORKFLOW_FILE}: run \`reins install\` first (its workflow already includes the AI review step).`);
   const actions = [];
@@ -233,34 +309,43 @@ export function installReview(root, { provider: requested, dryRun = false } = {}
     writeFileSync(path.join(root, rel), content);
   };
 
-  if (existsSync(path.join(root, CONFIG_FILE))) {
+  const configText = readText(root, CONFIG_FILE);
+  const keptModel = configText === null ? null : loadReviewConfig(root)?.config?.models?.find;
+  if (fromCatalog && configText !== null && keptModel !== fromCatalog.find) {
+    // a model the person named: the config's two model lines change, every other setting and comment stays
+    const switched = configText.replace(/^( {2}find: *)\S+/m, (_, field) => field + fromCatalog.find).replace(/^( {2}verify: *)\S+/m, (_, field) => field + fromCatalog.verify);
+    if (switched === configText) throw new CliError(`${CONFIG_FILE} has no \`  find:\` line under models: set the models there by hand.`);
+    write(CONFIG_FILE, switched);
+    actions.push(`AI review config: ${dryRun ? 'would switch' : 'switched'} the models in ${CONFIG_FILE} from ${keptModel ?? 'none'} to ${fromCatalog.find} (the rest kept)`);
+  } else if (configText !== null) {
     actions.push(`AI review config: ${CONFIG_FILE} already exists (kept)`);
     // the kept config decides the provider: its models need that provider's key in the workflow step
-    const model = loadReviewConfig(root)?.config?.models?.find;
+    const model = keptModel;
     const kept = providerOfModel(model);
-    if (kept && kept !== provider) {
-      if (requested) notes.push(`${CONFIG_FILE} uses ${model} (${kept}), not ${requested}: the workflow step and the secret follow the config. To switch to ${requested}, set its models there (e.g. find: ${PROVIDERS[requested].find}) and run this again.`);
-      provider = kept;
-    } else if (model && !kept) {
-      notes.push(`${CONFIG_FILE} uses ${model}: map that provider's key in the "${REVIEW_STEP_NAME}" step (it has ${PROVIDERS[provider].key}).`);
+    if (kept && kept !== setup.name) {
+      if (asked) notes.push(`${CONFIG_FILE} uses ${model} (${kept}), not ${asked}: the workflow step and the secret follow the config. To switch, set its models there (for example find: ${setup.find}) and run this again.`);
+      setup = setupOf(kept);
+    } else if (model && !kept && !fromCatalog) {
+      notes.push(`${CONFIG_FILE} uses ${model}: run \`reins install --review --model ${model}\` to map that provider's key in the "${REVIEW_STEP_NAME}" step (it has ${setup.key}).`);
     }
   } else {
-    write(CONFIG_FILE, reviewConfigText(provider));
-    actions.push(`AI review config: ${dryRun ? 'would write' : 'wrote'} ${CONFIG_FILE} (find: ${PROVIDERS[provider].find}, verify: ${PROVIDERS[provider].verify})`);
+    write(CONFIG_FILE, reviewConfigText(setup));
+    actions.push(`AI review config: ${dryRun ? 'would write' : 'wrote'} ${CONFIG_FILE} (find: ${setup.find}, verify: ${setup.verify})`);
   }
 
-  const added = addReviewStep(workflow, provider);
+  const added = addReviewStep(workflow, setup);
   if (added.text === null) actions.push(`CI workflow: ${WORKFLOW_FILE} already has the "${REVIEW_STEP_NAME}" step (kept)`);
   else if (added.keySwitched || added.toolsAdded) {
     write(WORKFLOW_FILE, added.text);
-    if (added.keySwitched) actions.push(`CI workflow: ${dryRun ? 'would map' : 'mapped'} ${PROVIDERS[provider].key} in the "${REVIEW_STEP_NAME}" step of ${WORKFLOW_FILE}${added.toolsAdded ? '' : ' (nothing else changed)'}`);
+    if (added.keySwitched) actions.push(`CI workflow: ${dryRun ? 'would map' : 'mapped'} ${setup.key} in the "${REVIEW_STEP_NAME}" step of ${WORKFLOW_FILE}${added.toolsAdded ? '' : ' (nothing else changed)'}`);
     if (added.toolsAdded) actions.push(`CI workflow: ${dryRun ? 'would keep' : 'keeps'} opencode in the Actions cache: ${dryRun ? 'would add' : 'added'} the "${TOOLS_STEP_NAME}" steps before the "${REVIEW_STEP_NAME}" step of ${WORKFLOW_FILE}`);
   } else {
     write(WORKFLOW_FILE, added.text);
     actions.push(`CI workflow: ${dryRun ? 'would add' : 'added'} the "${REVIEW_STEP_NAME}" step, its job's \`outputs\` and the ${RESOLVE_JOB} job to ${WORKFLOW_FILE} (nothing else changed)`);
   }
   notes.push(...added.notes);
-  notes.push(`In GitHub: Settings → Secrets and variables → Actions → New repository secret named ${PROVIDERS[provider].key}, with the provider's API key. Without it the step skips; the key never goes in the repo.`);
+  notes.push(`In GitHub: Settings → Secrets and variables → Actions → New repository secret named ${setup.key}, with the provider's API key. Without it the step skips; the key never goes in the repo.`);
+  if (setup.also?.length) notes.push(`models.dev also lists ${setup.also.join(', ')} for ${setup.name}: if the provider needs it, add it as a secret too and map it in the "${REVIEW_STEP_NAME}" step's env, like ${setup.key}.`);
   notes.push('Commit and open a PR: the review comments on every non-draft PR from then on (label reins:skip-review to skip one).');
   return { actions, notes };
 }

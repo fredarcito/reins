@@ -2,7 +2,8 @@
 # To turn it on: copy this file to .reins/review/config.yml, pick the models and add the provider's key as a repo secret.
 # reins builds the instructions and runs opencode headless, read-only; opencode talks to the provider.
 # Credentials never go here: opencode reads the provider's usual variable (ANTHROPIC_API_KEY, OPENAI_API_KEY,
-# GOOGLE_GENERATIVE_AI_API_KEY, GROQ_API_KEY, DEEPSEEK_API_KEY...). Model ids: https://models.dev; each provider's variable: its `env` in https://models.dev/api.json
+# GOOGLE_GENERATIVE_AI_API_KEY, GROQ_API_KEY, DEEPSEEK_API_KEY...).
+# Another model: npx reins install --review --model <provider>/<model> (ids on https://models.dev) sets it and its key.
 
 models:                         # opencode model ids: <provider>/<model>
   find: anthropic/claude-haiku-5-5    # required: the first pass, which lists every candidate (what it misses, nothing finds).

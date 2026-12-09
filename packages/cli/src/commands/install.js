@@ -16,7 +16,7 @@ import { ARCHITECTURE_FILE, CliError } from '../context.js';
 import { readText } from '../project.js';
 import { templatesDir, readTemplate } from '../templates.js';
 import { pkg as cliPkg } from '../scope.js';
-import { installReview, PROVIDERS } from '../install-review.js';
+import { fetchModelsCatalog, installReview, MODELS_CATALOG_URL, PROVIDERS, setupFromCatalog } from '../install-review.js';
 import { migrateLegacyRules, NOTES_BLOCK_RE, NOTES_BLOCK_SECTION, RULES_BLOCK_RE, RULES_BLOCK_SECTION, sync as runSync } from '../sync/index.js';
 
 export const options = {
@@ -28,10 +28,11 @@ export const options = {
   'skip-claude': { type: 'boolean' },
   review: { type: 'boolean' },
   provider: { type: 'string' },
+  model: { type: 'string' },
 };
 
 export const help = `Usage: reins install [--dry-run] [--force] [--skip-hook] [--skip-ci] [--claude | --skip-claude]
-       reins install --review [--provider anthropic|openai|google|groq] [--dry-run]
+       reins install --review [--provider anthropic|openai|google|groq | --model <provider>/<model>] [--dry-run]
 
 Wires reins into this repo without overwriting user-owned files:
   - .reins/ starter sources (pre-commit script, doctor.yml)
@@ -46,7 +47,10 @@ It never installs packages. Run \`reins init\` afterwards if there is no archite
 --review turns on the AI review of pull requests in a repo that already has the reins workflow: writes
 .reins/review/config.yml with the provider's model (default anthropic; available: ${Object.keys(PROVIDERS).join(', ')}) and adds the
 "AI review" step to .github/workflows/reins.yml without touching the rest of the file. Then add the provider's key as a
-repo secret in GitHub (the output names it).`;
+repo secret in GitHub (the output names it).
+--model takes any model as models.dev names it (deepseek/deepseek-v4-flash, alibaba/qwen4-max…): reins checks it in
+models.dev's catalog (${MODELS_CATALOG_URL}, so it needs the network), suggests the closest names when it is not
+there, and maps the provider's key variable from the catalog.`;
 
 export const HOOK_LINE = 'sh .reins/hooks/pre-commit.sh';
 export const GITIGNORE_LINES = ['.reins/backlog/', '.reins/progress/', '.reins/tmp/', '.reins/init-report.md']; // tmp: the PR map's base worktree
@@ -255,9 +259,12 @@ export function installInto(root, opts = {}) {
 /** @param {{ root: string, values: Record<string, any>, out: (s: string) => void }} ctx */
 export async function install(ctx) {
   const { root, values, out } = ctx;
+  if (values.model && !values.review) throw new CliError('--model goes with --review.');
+  if (values.model && values.provider) throw new CliError('Use either --provider or --model, not both: --model already names the provider.');
   if (values.claude && values['skip-claude']) throw new CliError('Use either --claude or --skip-claude, not both.');
   if (values.provider && !values.review) throw new CliError('--provider goes with --review.');
-  const r = values.review ? installReview(root, { provider: values.provider, dryRun: values['dry-run'] }) : installInto(root, { dryRun: values['dry-run'], force: values.force, skipHook: values['skip-hook'], skipCi: values['skip-ci'], claude: values.claude, skipClaude: values['skip-claude'] });
+  const model = values.model ? setupFromCatalog(await fetchModelsCatalog(ctx.fetch), values.model) : undefined;
+  const r = values.review ? installReview(root, { provider: values.provider, model, dryRun: values['dry-run'] }) : installInto(root, { dryRun: values['dry-run'], force: values.force, skipHook: values['skip-hook'], skipCi: values['skip-ci'], claude: values.claude, skipClaude: values['skip-claude'] });
   out(values['dry-run'] ? 'reins install (dry run, nothing written):' : 'reins install:');
   for (const a of r.actions) out(`  - ${a}`);
   if (r.notes.length) {

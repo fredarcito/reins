@@ -13,7 +13,7 @@ import { extractJson, findInstructions, findingId, overviewOf, singleInstruction
 import { ASSETS_URL, blocks, renderFindingsList, renderSummary, neutralize, themedImage } from '../src/review/render.js';
 import { hunksOf, inlinePlan, placeAnchor } from '../src/review/inline.js';
 import { budgetDiff } from '../src/review/run.js';
-import { upgradeToolsSteps } from '../src/install-review.js';
+import { MODELS_CATALOG_URL, setupFromCatalog, upgradeToolsSteps } from '../src/install-review.js';
 import { reviewChecklist } from '../src/commands/review.js';
 
 const CONFIG = 'models:\n  find: google/gemini-3.8-flash\n  verify: google/gemini-3.8-flash\nopencode: 1.1.31\n';
@@ -709,6 +709,72 @@ test('install --review --provider openai after install: the template step gets t
   const custom = await cli(dir, ['install', '--review', '--provider', 'openai']);
   assert.match(custom.stdout, /already has the "AI review" step \(kept\)/);
   assert.equal(readFileSync(workflow, 'utf8'), after);
+});
+
+// A slice of models.dev's catalog (api.json) as it was on 2026-12-09: alternatives (google), a key plus a resource
+// name (azure), a token instead of a key (huggingface).
+const CATALOG = {
+  deepseek: { env: ['DEEPSEEK_API_KEY'], models: { 'deepseek-v4-flash': {}, 'deepseek-v4-pro': {} } },
+  google: { env: ['GOOGLE_API_KEY', 'GOOGLE_GENERATIVE_AI_API_KEY', 'GEMINI_API_KEY'], models: { 'gemini-3.8-flash': {} } },
+  azure: { env: ['AZURE_RESOURCE_NAME', 'AZURE_API_KEY'], models: { 'gpt-6': {} } },
+  huggingface: { env: ['HF_TOKEN'], models: { 'qwen/qwen4': {} } },
+  alibaba: { env: ['DASHSCOPE_API_KEY'], models: { 'qwen4-max': {} } },
+};
+
+test('install --review --model: model and key variable from models.dev, closest names on a typo', async () => {
+  const deepseek = setupFromCatalog(CATALOG, 'deepseek/deepseek-v4-flash');
+  assert.deepEqual(deepseek, { name: 'deepseek', find: 'deepseek/deepseek-v4-flash', verify: 'deepseek/deepseek-v4-flash', key: 'DEEPSEEK_API_KEY', also: [] });
+  assert.equal(setupFromCatalog(CATALOG, 'google/gemini-3.8-flash').key, 'GOOGLE_GENERATIVE_AI_API_KEY', 'a provider reins knows keeps its usual variable');
+  assert.deepEqual(setupFromCatalog(CATALOG, 'azure/gpt-6'), { name: 'azure', find: 'azure/gpt-6', verify: 'azure/gpt-6', key: 'AZURE_API_KEY', also: ['AZURE_RESOURCE_NAME'] });
+  assert.throws(() => setupFromCatalog(CATALOG, 'huggingface/qwen/qwen4'), /huggingface does not sign in with one API key \(models\.dev lists HF_TOKEN\): the AI review step needs a variable ending in _API_KEY/);
+  assert.throws(() => setupFromCatalog(CATALOG, 'deepseek/deepseek-v4-flsh'), /no model "deepseek-v4-flsh" from deepseek\. Closest: deepseek\/deepseek-v4-flash, /);
+  assert.throws(() => setupFromCatalog(CATALOG, 'deepsek/deepseek-v4-flash'), /no provider "deepsek"\. Closest: deepseek, /);
+  assert.throws(() => setupFromCatalog(CATALOG, 'deepseek-v4-flash'), /--model takes <provider>\/<model>/);
+
+  const dir = tempDir({ 'package.json': '{"name":"app","devDependencies":{"@agentreins/cli":"*"}}' });
+  git(dir, 'init', '-q', '-b', 'main');
+  assert.equal((await cli(dir, ['install', '--skip-claude'])).code, 0);
+  const workflow = path.join(dir, '.github/workflows/reins.yml');
+  const before = readFileSync(workflow, 'utf8');
+  const asked = [];
+  const fetch = async (url) => (asked.push(url), { ok: true, status: 200, json: async () => CATALOG });
+  const r = await cli(dir, ['install', '--review', '--model', 'deepseek/deepseek-v4-flash'], { fetch });
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(asked, [MODELS_CATALOG_URL]);
+  assert.match(r.stdout, /wrote \.reins\/review\/config\.yml \(find: deepseek\/deepseek-v4-flash, verify: deepseek\/deepseek-v4-flash\)/);
+  assert.match(r.stdout, /mapped DEEPSEEK_API_KEY in the "AI review" step/);
+  assert.match(r.stdout, /New repository secret named DEEPSEEK_API_KEY/);
+  assert.equal(readFileSync(workflow, 'utf8'), before.replace('ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}', 'DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}'));
+  assert.deepEqual(parseReviewConfig(readFileSync(path.join(dir, '.reins/review/config.yml'), 'utf8')).errors, [], 'the written config is valid');
+
+  // switching provider in a repo that already has the review: the two model lines and the key line reins wrote change
+  const configFile = path.join(dir, '.reins/review/config.yml');
+  writeFileSync(configFile, readFileSync(configFile, 'utf8').replace(/^# max-cost-per-run:.*$/m, 'max-cost-per-run: 0.50'));
+  const configBefore = readFileSync(configFile, 'utf8');
+  const workflowBefore = readFileSync(workflow, 'utf8');
+  const switched = await cli(dir, ['install', '--review', '--model', 'alibaba/qwen4-max'], { fetch });
+  assert.equal(switched.code, 0, switched.stderr);
+  assert.match(switched.stdout, /switched the models in \.reins\/review\/config\.yml from deepseek\/deepseek-v4-flash to alibaba\/qwen4-max \(the rest kept\)/);
+  assert.match(switched.stdout, /mapped DASHSCOPE_API_KEY in the "AI review" step/);
+  assert.equal(readFileSync(configFile, 'utf8'), configBefore.replaceAll('deepseek/deepseek-v4-flash', 'alibaba/qwen4-max'), 'every other setting stays');
+  assert.equal(readFileSync(workflow, 'utf8'), workflowBefore.replace('DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}', 'DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}'));
+  assert.match((await cli(dir, ['install', '--review', '--model', 'alibaba/qwen4-max'], { fetch })).stdout, /already exists \(kept\)[\s\S]*already has the "AI review" step \(kept\)/, 'the same model again changes nothing');
+
+  // a variable the provider may need besides the key is named, never mapped by guess
+  const azureDir = tempDir({ 'package.json': '{"name":"app","devDependencies":{"@agentreins/cli":"*"}}' });
+  git(azureDir, 'init', '-q', '-b', 'main');
+  await cli(azureDir, ['install', '--skip-claude']);
+  const azure = await cli(azureDir, ['install', '--review', '--model', 'azure/gpt-6'], { fetch });
+  assert.match(azure.stdout, /models\.dev also lists AZURE_RESOURCE_NAME for azure: if the provider needs it, add it as a secret too/);
+
+  // a typo, no network, and option mistakes stop before anything is written
+  const typo = await cli(dir, ['install', '--review', '--model', 'deepseek/deepseek-v4-flsh'], { fetch });
+  assert.notEqual(typo.code, 0);
+  assert.match(typo.stderr, /Closest: deepseek\/deepseek-v4-flash/);
+  const offline = await cli(azureDir, ['install', '--review', '--model', 'deepseek/deepseek-v4-flash'], { fetch: async () => { throw new Error('getaddrinfo ENOTFOUND models.dev'); } });
+  assert.match(offline.stderr, /Could not read https:\/\/models\.dev\/api\.json \(getaddrinfo ENOTFOUND models\.dev\): check the connection, or use --provider/);
+  assert.match((await cli(dir, ['install', '--review', '--model', 'deepseek/deepseek-v4-flash', '--provider', 'openai'], { fetch })).stderr, /either --provider or --model/);
+  assert.match((await cli(dir, ['install', '--model', 'deepseek/deepseek-v4-flash'], { fetch })).stderr, /--model goes with --review/);
 });
 
 test('review --executor opencode: a non-ASCII file name, and a PR that only deletes a file still gets a pass', async () => {
