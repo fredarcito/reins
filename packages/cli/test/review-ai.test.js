@@ -655,6 +655,11 @@ test('install --review: config for the provider and the step added to an existin
   const upgrade = await cli(dir, ['install', '--review']);
   assert.match(upgrade.stdout, /keeps opencode in the Actions cache: added the "AI review tools" steps/);
   assert.equal(readFileSync(path.join(dir, '.github/workflows/reins.yml'), 'utf8'), text, 'the upgraded workflow is the one a new install writes');
+  assert.doesNotMatch(upgrade.stdout, /reads the opencode version with a line reins did not write/);
+  // reins' review of PR 4: a version line a person changed is kept, and said so
+  writeFileSync(path.join(dir, '.github/workflows/reins.yml'), older.replace(/version=\$\(sed -n 's[^\n]*/, 'version=$(yq .opencode .reins/review/config.yml)'));
+  assert.match((await cli(dir, ['install', '--review'])).stdout, /reads the opencode version with a line reins did not write, so it was kept/);
+  writeFileSync(path.join(dir, '.github/workflows/reins.yml'), text);
   writeFileSync(path.join(dir, '.github/workflows/reins.yml'), older.replace('npm i -g "opencode-ai@$version"', 'npm i -g opencode-ai'));
   assert.match((await cli(dir, ['install', '--review'])).stdout, /installs opencode on every run; to keep it in the Actions cache, copy/, 'a step edited by hand is left as it is');
   // CodeRabbit on PR 4: only the review step's own install line is switched, never a later step's
@@ -663,13 +668,18 @@ test('install --review: config for the provider and the step added to an existin
   assert.ok(upgraded?.endsWith('      - run: |\n          npm i -g "opencode-ai@$version"\n'), 'the later step keeps its line');
   assert.equal(upgraded.slice(0, upgraded.indexOf('\n  other:')), text.trimEnd());
   // CodeRabbit on PR 4: the version is read quoted or not, as YAML allows (`reins` validates it with a real parser)
-  const versionLine = text.match(/version=\$\(sed -n "[^\n]*/)[0];
+  const versionLine = `${text.match(/version=\$\(sed -n "[^\n]*/)[0]}\n${text.match(/case "\$version" in[^\n]*/)[0]}`;
   const configDir = tempDir();
   mkdirSync(path.join(configDir, '.reins/review'), { recursive: true });
   // reins' review of PR 4: a CRLF file or a tab before a comment left \r or \t in the version; a key written twice, two lines
   for (const written of ['1.1.31', '"1.1.31"', "'1.1.31'", "'1.1.31' # pinned", '1.1.31\r', '1.1.31\t# pinned', '1.1.31\nopencode: 1.2.0']) {
     writeFileSync(path.join(configDir, '.reins/review/config.yml'), `models:\n  find: a/b\nopencode: ${written}\n`);
     assert.equal(execFileSync('bash', ['-c', `${versionLine}\nprintf %s "$version"`], { cwd: configDir, encoding: 'utf8' }), '1.1.31', written);
+  }
+  // reins' review of PR 4: the PR writes this file, and the version goes into rm -rf and npm: anything else reads as none
+  for (const written of ['1.1.31/../../x', '1.1.31;id', '1.1.31$(id)']) {
+    writeFileSync(path.join(configDir, '.reins/review/config.yml'), `opencode: ${written}\n`);
+    assert.equal(execFileSync('bash', ['-c', `${versionLine}\nprintf %s "$version"`], { cwd: configDir, encoding: 'utf8' }), '', written);
   }
   writeFileSync(path.join(dir, '.github/workflows/reins.yml'), text);
   const groq = await cli(dir, ['install', '--review', '--provider', 'groq']);
@@ -760,13 +770,35 @@ test('install --review --model: model and key variable from models.dev, closest 
   assert.equal(readFileSync(configFile, 'utf8'), configBefore.replaceAll('deepseek/deepseek-v4-flash', 'alibaba/qwen4-max'), 'every other setting stays');
   assert.equal(readFileSync(workflow, 'utf8'), workflowBefore.replace('DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}', 'DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}'));
   assert.match((await cli(dir, ['install', '--review', '--model', 'alibaba/qwen4-max'], { fetch })).stdout, /already exists \(kept\)[\s\S]*already has the "AI review" step \(kept\)/, 'the same model again changes nothing');
+  writeFileSync(configFile, readFileSync(configFile, 'utf8').replace(/^( {2}verify: *)\S+/m, '$1deepseek/deepseek-v4-flash'));
+  assert.match((await cli(dir, ['install', '--review', '--model', 'alibaba/qwen4-max'], { fetch })).stdout, /switched the models/, 'a verify model from another provider is switched too');
+  assert.match(readFileSync(configFile, 'utf8'), /^ {2}verify: alibaba\/qwen4-max/m);
 
   // a variable the provider may need besides the key is named, never mapped by guess
   const azureDir = tempDir({ 'package.json': '{"name":"app","devDependencies":{"@agentreins/cli":"*"}}' });
   git(azureDir, 'init', '-q', '-b', 'main');
   await cli(azureDir, ['install', '--skip-claude']);
   const azure = await cli(azureDir, ['install', '--review', '--model', 'azure/gpt-6'], { fetch });
-  assert.match(azure.stdout, /models\.dev also lists AZURE_RESOURCE_NAME for azure: if the provider needs it, add it as a secret too/);
+  assert.match(azure.stdout, /models\.dev also lists AZURE_RESOURCE_NAME for azure: another name for the same key, or something the provider needs too/);
+  // reins' review of PR 4: names of Object's prototype are never a provider or a model
+  assert.match((await cli(dir, ['install', '--review', '--provider', 'constructor'])).stderr, /Unknown provider "constructor"/);
+  assert.throws(() => setupFromCatalog(CATALOG, 'constructor/x'), /no provider "constructor"/);
+  assert.throws(() => setupFromCatalog(CATALOG, 'deepseek/constructor'), /no model "constructor" from deepseek/);
+  // a workflow the edit cannot use leaves the config as it was: nothing is written halfway
+  const brokenDir = tempDir({ '.github/workflows/reins.yml': 'jobs: [\n' });
+  const broken = await cli(brokenDir, ['install', '--review', '--model', 'deepseek/deepseek-v4-flash'], { fetch });
+  assert.match(broken.stderr, /is not valid YAML/);
+  assert.equal(existsSync(path.join(brokenDir, '.reins/review/config.yml')), false, 'no config written');
+  // a workflow saved with Windows line endings is edited and keeps them
+  const crlfDir = tempDir({ 'package.json': '{"name":"app","devDependencies":{"@agentreins/cli":"*"}}' });
+  git(crlfDir, 'init', '-q', '-b', 'main');
+  await cli(crlfDir, ['install', '--skip-claude']);
+  const crlfFile = path.join(crlfDir, '.github/workflows/reins.yml');
+  writeFileSync(crlfFile, readFileSync(crlfFile, 'utf8').replaceAll('\n', '\r\n'));
+  const crlf = await cli(crlfDir, ['install', '--review', '--model', 'deepseek/deepseek-v4-flash'], { fetch });
+  assert.match(crlf.stdout, /mapped DEEPSEEK_API_KEY/);
+  const crlfAfter = readFileSync(crlfFile, 'utf8');
+  assert.ok(crlfAfter.includes('DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}') && !/[^\r]\n/.test(crlfAfter), 'every line still ends in \\r\\n');
 
   // a typo, no network, and option mistakes stop before anything is written
   const typo = await cli(dir, ['install', '--review', '--model', 'deepseek/deepseek-v4-flsh'], { fetch });
