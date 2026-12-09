@@ -79,6 +79,7 @@ jobs:
           key: reins-opencode-${{ steps.opencode.outputs.version }}-${{ runner.os }}-${{ runner.arch }}
       - name: AI review tools install
         if: "!cancelled() && steps.opencode.outputs.version != ''"
+        timeout-minutes: 5 # a stalled npm would otherwise hold the job for hours; the review step then installs it itself
         continue-on-error: true
         env:
           version: ${{ steps.opencode.outputs.version }}

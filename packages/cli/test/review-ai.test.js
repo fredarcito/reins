@@ -206,6 +206,11 @@ test('render: severity and kind pills in both themes, a count per severity under
   assert.ok(md.includes(`> \`src/a.js:1\` · ${themedImage('critical')} · ${themedImage('security')}\n`));
   assert.ok(md.includes(`<details><summary>${themedImage('robot', 16)} Prompt for your coding agent</summary>`));
   assert.ok(!renderSummary({ ...base, findings: [] }).includes('<picture>'), 'no counts row when there is nothing');
+  // PR 4: a minor maintainability finding was listed as minor while the counts row called it maintainability
+  const hidden = renderSummary({ ...base, findings: [finding(5, 'bug', 'minor'), finding(6, 'bug', 'minor'), finding(7, 'maintainability', 'minor')] });
+  assert.match(hidden, /\*\*Nothing blocking\*\* in 1 reviewed file · 2 minor · 1 maintainability\n/);
+  assert.ok(hidden.includes(`<details><summary>${themedImage('minor')} findings (2)</summary>`), 'the minor list holds only the problems');
+  assert.ok(hidden.includes(`<details><summary>${themedImage('maintainability')} findings (1)</summary>\n\n- ${themedImage('maintainability')}`), 'maintainability gets its own list and pill');
 });
 
 test('fixes from the review of PR 3: cut nested answers retry, origin sticks, max-findings covers already there, unverified never blocks', () => {

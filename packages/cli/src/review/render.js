@@ -125,7 +125,8 @@ function status(result, groups) {
   const shown = [...groups.full, ...groups.collapsed];
   // severities outside `severities` (minor by default) are counted apart, so the line agrees with the title and the list
   const touched = groups.touched.length ? ` · ${groups.touched.length} already there` : '';
-  const others = `${touched}${groups.hidden.length ? ` · ${groups.hidden.length} ${[...new Set(groups.hidden.map((f) => f.severity))].join('/')}` : ''}`;
+  const hiddenPills = [...new Set(groups.hidden.map(pillOf))];
+  const others = `${touched}${hiddenPills.map((pill) => ` · ${groups.hidden.filter((f) => pillOf(f) === pill).length} ${pill}`).join('')}`;
   if (result.incremental) {
     const stillOpen = shown.filter((f) => f.previous).length;
     return `**This push:** ${groups.fixed.length} fixed · ${stillOpen} still open · ${shown.length - stillOpen} new${others}`;
@@ -146,7 +147,10 @@ function countsRow(groups) {
   return cells.length ? cells.map(([name, n]) => `${themedImage(name)} **${n}**`).join(' &nbsp; ') : null;
 }
 
-const oneLine = (finding, linkBase, extra = '') => `- ${badge(finding.severity ?? finding.kind)} ${location(finding, linkBase)} ${flat(finding.title)}${extra}`;
+/** The pill a finding is listed under: its severity, or maintainability, the same split as the counts row. */
+const pillOf = (finding) => (isProblem(finding) ? (finding.severity ?? finding.kind) : 'maintainability');
+
+const oneLine = (finding, linkBase, extra = '') => `- ${badge(pillOf(finding))} ${location(finding, linkBase)} ${flat(finding.title)}${extra}`;
 
 /** A collapsed section's title: its pill and the words after it (the pill's alt text starts the phrase), then the count. */
 const sectionTitle = (pill, words, count) => `${themedImage(pill)} ${words} (${count})`;
@@ -195,10 +199,11 @@ export function renderSummary(result) {
   // after the change's own problems and the ones already there: maintainability never blocks
   if (maintainability.length) lines.push('**Maintainability** (does not block)', '', ...maintainability.flatMap(block));
   lines.push(...details(`More findings (${groups.collapsed.length})`, groups.collapsed.map((f) => oneLine(f, linkBase))));
-  // the severities not shown in full: one collapsed list each, its pill and count as the title (like the counts row)
-  for (const severity of SEVERITY_ORDER) {
-    const hidden = groups.hidden.filter((f) => f.severity === severity);
-    lines.push(...details(sectionTitle(severity, 'findings', hidden.length), hidden.map((f) => oneLine(f, linkBase, f.origin === 'touched' ? ' (already there)' : ''))));
+  // the severities not shown in full: one collapsed list each, its pill and count as the title (like the counts row);
+  // maintainability gets its own list, so a maintainability finding of a hidden severity is not counted as that severity
+  for (const pill of [...SEVERITY_ORDER, 'maintainability']) {
+    const hidden = groups.hidden.filter((f) => pillOf(f) === pill);
+    lines.push(...details(sectionTitle(pill, 'findings', hidden.length), hidden.map((f) => oneLine(f, linkBase, f.origin === 'touched' ? ' (already there)' : ''))));
   }
   lines.push(...details(sectionTitle('fixed', 'by this push', groups.fixed.length), groups.fixed.map((f) => oneLine(f, linkBase))));
   const dismissed = result.dismissed ?? [];
