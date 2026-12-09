@@ -60,9 +60,9 @@ export function themedImage(name, height = 18) {
 const badge = (name) => (BADGES.has(name) ? themedImage(name) : name);
 const PROMPT_SUMMARY = `<summary>${themedImage('robot', 16)} Prompt for your coding agent</summary>`;
 
-/** GitHub alert per finding: red for critical, orange for major, blue for minor, green for maintainability. */
+/** GitHub alert per finding: red for critical, orange for major, blue for minor, purple for maintainability (green reads as fixed). */
 const ALERT = { critical: 'CAUTION', major: 'WARNING', minor: 'NOTE' };
-const alertOf = (finding) => (isProblem(finding) ? ALERT[finding.severity] ?? 'NOTE' : 'TIP');
+const alertOf = (finding) => (isProblem(finding) ? ALERT[finding.severity] ?? 'NOTE' : 'IMPORTANT');
 const flat = (text) => neutralize(text).replace(/\s*\n\s*/g, ' ').trim();
 
 /** `file:line`, linked to the reviewed commit when the repo is known (CI). */

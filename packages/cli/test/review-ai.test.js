@@ -267,7 +267,7 @@ test('kinds: security and performance block like bugs, carry their label, and ar
   assert.match(md.split('\n')[1], /reins review · 2 to fix$/, 'maintainability does not count');
   assert.match(md, /> \[!CAUTION\]\n> \*\*Kind 1\*\*\n> `src\/a\.js:1` · critical · security\n/);
   assert.match(md, /> \[!WARNING\]\n> \*\*Kind 2\*\*\n> `src\/a\.js:2` · major · performance\n/);
-  assert.match(md, /\*\*Maintainability\*\* \(does not block\)\n\n> \[!TIP\]\n> \*\*Kind 3\*\*/);
+  assert.match(md, /\*\*Maintainability\*\* \(does not block\)\n\n> \[!IMPORTANT\]\n> \*\*Kind 3\*\*/);
   const kept = validateFindings([{ file: 'src/a.js', line: 1, title: 'N+1', kind: 'performance' }, { file: 'src/a.js', line: 9, title: 'XSS', kind: 'security' }], { files: new Set(['src/a.js']), stage: 'final', sha: 'abc' });
   assert.deepEqual(kept.map((f) => [f.kind, f.severity]), [['performance', 'major'], ['security', 'major']]);
 });

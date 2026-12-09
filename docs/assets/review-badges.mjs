@@ -12,8 +12,8 @@ const BADGES = {
   critical: ['#cf222e', '#ff7b72'],
   major: ['#bc4c00', '#ffa657'],
   minor: ['#0969da', '#58a6ff'],
-  maintainability: ['#1a7f37', '#3fb950'],
-  security: ['#8250df', '#d2a8ff'],
+  maintainability: ['#8250df', '#d2a8ff'], // purple like its IMPORTANT alert: green is fixed
+  security: ['#bf3989', '#db61a2'],
   performance: ['#9a6700', '#e3b341'],
   // the collapsed sections at the end of the summary
   fixed: ['#1a7f37', '#3fb950'],
