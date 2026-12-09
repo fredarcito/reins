@@ -2,7 +2,7 @@
 
 ## 0.23.0 · 2026-12-09
 
-The AI review gets faster and quieter: opencode comes from the Actions cache instead of being installed on every push, and the summary reads more clearly. 0.22.0 was tagged but never published to npm: this version includes it (see 0.22.0 below).
+The AI review gets faster and quieter: opencode comes from the Actions cache instead of being installed on every push, and the summary reads more clearly. The 0.22.0 CLI never reached npm (only `@agentreins/core` and the adapters did): this version includes everything in 0.22.0 (see below).
 
 ```bash
 npx reins update
