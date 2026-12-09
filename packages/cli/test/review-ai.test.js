@@ -882,13 +882,21 @@ test('install --review --model: model and key variable from models.dev, closest 
   assert.equal(kept.code, 0, kept.stderr);
   assert.match(kept.stdout, /uses deepseek\/deepseek-v4-flash: run `reins install --review --model deepseek\/deepseek-v4-flash`/);
   assert.doesNotMatch(kept.stdout, /config is for anthropic|does not map ANTHROPIC_API_KEY|it has /, 'no advice to map the default key, no key the step may not have');
-  // reins' review: with a provider named, the config still wins: the note says so and the workflow's key is not touched
+  // reins' review: a provider named against that config has no right answer, so nothing is written, whatever the step has
   const beforeNamed = readFileSync(handFile, 'utf8');
+  const deepseekConfig = readFileSync(path.join(handDir, '.reins/review/config.yml'), 'utf8');
   const named = await cli(handDir, ['install', '--review', '--provider', 'openai']);
-  assert.equal(named.code, 0, named.stderr);
-  assert.match(named.stdout, /uses deepseek\/deepseek-v4-flash, not openai: the config's models win: run `reins install --review --model deepseek\/deepseek-v4-flash`[^\n]*, or set the models there for openai/);
-  assert.equal(readFileSync(handFile, 'utf8'), beforeNamed, 'the key stays DEEPSEEK_API_KEY: the config uses deepseek');
-  assert.doesNotMatch(named.stdout, /mapped OPENAI_API_KEY/);
+  assert.notEqual(named.code, 0);
+  assert.match(named.stderr, /uses deepseek\/deepseek-v4-flash, not openai\. To keep it, run `reins install --review --model deepseek\/deepseek-v4-flash`[^\n]*to use openai, set the models there[^\n]*Nothing was written\./);
+  assert.equal(readFileSync(handFile, 'utf8'), beforeNamed, 'the step\'s key is not touched');
+  assert.equal(readFileSync(path.join(handDir, '.reins/review/config.yml'), 'utf8'), deepseekConfig);
+  // the same with the template's untouched Anthropic line, and with no review step at all
+  writeFileSync(handFile, byHand.replace('DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}', 'ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}'));
+  assert.notEqual((await cli(handDir, ['install', '--review', '--provider', 'openai'])).code, 0);
+  assert.doesNotMatch(readFileSync(handFile, 'utf8'), /OPENAI_API_KEY: \$\{\{|secrets\.OPENAI_API_KEY != ''/, 'the template line is not switched either');
+  writeFileSync(handFile, 'name: ci\non: [pull_request]\njobs:\n  reins:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npx reins check\n');
+  assert.notEqual((await cli(handDir, ['install', '--review', '--provider', 'openai'])).code, 0);
+  assert.doesNotMatch(readFileSync(handFile, 'utf8'), /AI review/, 'no step added with the named provider\'s key');
   // a workflow saved with Windows line endings is edited and keeps them
   const crlfDir = tempDir({ 'package.json': '{"name":"app","devDependencies":{"@agentreins/cli":"*"}}' });
   git(crlfDir, 'init', '-q', '-b', 'main');

@@ -359,17 +359,18 @@ export function installReview(root, { provider: requested, model: fromCatalog, d
       if (asked) notes.push(`${CONFIG_FILE} uses ${model} (${kept}), not ${asked}: the workflow step and the secret follow the config. To switch, set its models there (for example find: ${setup.find}) and run this again.`);
       setup = setupOf(kept);
     } else if (model && !kept && !fromCatalog) {
-      // the config's model has no shortcut, so it wins over a --provider: this note names the command that maps its key,
-      // and the workflow's key is left alone (switching it to the named provider broke the review: reins on PR #4)
+      // the config's model has no shortcut and the person named another provider: no key reins could write matches both,
+      // so nothing is written (each partial answer left the config and the step's key apart: reins on PR #4, three times)
+      if (asked) throw new CliError(`${CONFIG_FILE} uses ${model}, not ${asked}. To keep it, run \`reins install --review --model ${model}\` (it maps that provider's key); to use ${asked}, set the models there for it (find: ${setup.find}) and run this again. Nothing was written.`);
       configWins = true;
-      notes.push(`${CONFIG_FILE} uses ${model}${asked ? `, not ${asked}: the config's models win` : ''}: run \`reins install --review --model ${model}\` to map that provider's key in the "${REVIEW_STEP_NAME}" step${asked ? `, or set the models there for ${asked} and run this again` : ''}.`);
+      notes.push(`${CONFIG_FILE} uses ${model}: run \`reins install --review --model ${model}\` to map that provider's key in the "${REVIEW_STEP_NAME}" step.`);
     }
   } else {
     write(CONFIG_FILE, reviewConfigText(setup));
     actions.push(`AI review config: ${dryRun ? 'would write' : 'wrote'} ${CONFIG_FILE} (find: ${setup.find}, verify: ${setup.verify})`);
   }
 
-  const added = addReviewStep(workflow, setup, { explicit: Boolean(asked) && !configWins, keyAdvice: !configWins });
+  const added = addReviewStep(workflow, setup, { explicit: Boolean(asked), keyAdvice: !configWins });
   // no config and no provider named, but the step maps another provider's key by hand: the default config would not
   // work with it, so write nothing and name the command that matches the two (found by reins' review of PR 4)
   if (configText === null && !asked && added.handKeys) {
