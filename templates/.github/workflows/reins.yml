@@ -56,6 +56,44 @@ jobs:
       # reins:skip-review; review the whole PR again with reins:full-review. Each push reviews only what changed.
       # It edits one summary comment, posts critical and major findings on their line (one review, never approve) and
       # resolves the threads of findings fixed since the last push.
+      # opencode is kept in the Actions cache, keyed by the version pinned in the config: a push restores it in seconds
+      # instead of installing it. Pushes to the main branch fill the cache too, so every new PR finds it.
+      - name: AI review tools
+        id: reins-opencode
+        if: "!cancelled() && hashFiles('.reins/review/config.yml') != '' && (github.event_name == 'push' || (github.event_name == 'pull_request' && !github.event.pull_request.draft && !contains(github.event.pull_request.labels.*.name, 'reins:skip-review')))"
+        continue-on-error: true # the review step installs opencode itself when these steps fail: never fail the job
+        env:
+          REINS_HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }} # true or false only, never the key: the same secret as the "AI review" step
+        run: |
+          # without the provider's key the review skips, so nothing to install (forks get no secrets)
+          if [ "$REINS_HAS_KEY" != true ]; then echo "No provider key: AI review tools skipped."; exit 0; fi
+          version=$(sed -n "s/^[\"']\{0,1\}opencode[\"']\{0,1\}:[[:space:]]*[\"']\{0,1\}\([0-9][^\"'[:space:]#]*\).*/\1/p" .reins/review/config.yml | head -n 1) # quoted or not, CRLF or not; the first one
+          case "$version" in *[!0-9A-Za-z.+-]*) version= ;; esac # only a version reaches paths and npm: the PR writes this file
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "REINS_OPENCODE_CACHED=$version" >> "$GITHUB_ENV" # the review step installs any other version outside the cache
+      - name: AI review tools cache
+        if: "!cancelled() && steps.reins-opencode.outputs.version != ''"
+        continue-on-error: true
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/reins-opencode
+          key: reins-opencode-${{ steps.reins-opencode.outputs.version }}-${{ runner.os }}-${{ runner.arch }}
+      - name: AI review tools install
+        if: "!cancelled() && steps.reins-opencode.outputs.version != ''"
+        timeout-minutes: 5 # a stalled npm would otherwise hold the job for hours; the review step then installs it itself
+        continue-on-error: true
+        env:
+          version: ${{ steps.reins-opencode.outputs.version }}
+        run: |
+          # one folder per version, renamed into place only after npm finished: the cache never holds a half install
+          tools="$HOME/.cache/reins-opencode/$version"
+          if [ -n "$version" ] && [ ! -x "$tools/bin/opencode" ]; then
+            fresh="$HOME/.cache/reins-opencode-new-$$"
+            npm i -g --prefix "$fresh" "opencode-ai@$version"
+            mkdir -p "$HOME/.cache/reins-opencode"
+            rm -rf "$tools" # a folder left without opencode in it: mv would nest the new install inside it
+            mv "$fresh" "$tools"
+          fi
       - name: AI review
         id: ai-review
         if: "!cancelled() && github.event_name == 'pull_request' && !github.event.pull_request.draft && hashFiles('.reins/review/config.yml') != '' && !contains(github.event.pull_request.labels.*.name, 'reins:skip-review')"
@@ -78,8 +116,23 @@ jobs:
           gh label create reins:full-review --description "reins AI review of the whole PR, not only the last push" --color ededed 2>/dev/null || true
           # line numbers of inline comments are the PR head's, not the merge commit's that checkout made
           git checkout -q "$HEAD_SHA"
-          version=$(sed -n 's/^opencode: *"\{0,1\}\([0-9][^" #]*\).*/\1/p' .reins/review/config.yml)
-          npm i -g "opencode-ai@$version"
+          version=$(sed -n "s/^[\"']\{0,1\}opencode[\"']\{0,1\}:[[:space:]]*[\"']\{0,1\}\([0-9][^\"'[:space:]#]*\).*/\1/p" .reins/review/config.yml | head -n 1) # quoted or not, CRLF or not; the first one
+          # the PR head may pin another version than the merge commit the steps above read and cached: that one goes to a
+          # temporary folder, so the cache saved after the job holds only its own key's version
+          # (no version: nothing to install, reins review reports the config error)
+          case "$version" in *[!0-9A-Za-z.+-]*) version= ;; esac # only a version reaches paths and npm: the PR writes this file
+          root="$HOME/.cache/reins-opencode"
+          if [ "$version" != "${REINS_OPENCODE_CACHED:-}" ]; then root="$RUNNER_TEMP/reins-opencode"; fi
+          # one folder per version, renamed into place only after npm finished: the cache never holds a half install
+          tools="$root/$version"
+          if [ -n "$version" ] && [ ! -x "$tools/bin/opencode" ]; then
+            fresh="$root-new-$$"
+            npm i -g --prefix "$fresh" "opencode-ai@$version"
+            mkdir -p "$root"
+            rm -rf "$tools" # a folder left without opencode in it: mv would nest the new install inside it
+            mv "$fresh" "$tools"
+          fi
+          export PATH="$tools/bin:$PATH"
           id=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --paginate \
             --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- reins:review "))) | .id' | sed -n 1p)
           # only the workflow's own comment: anyone who can comment could post a marker that skips the review

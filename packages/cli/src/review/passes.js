@@ -2,7 +2,7 @@
 // Two passes (find, then verify) caught almost twice the known bugs of one pass in phase 0
 // (docs/proposals/ai-review.md, 3.5): the first lists every candidate, the second checks each one in the code.
 import { createHash } from 'node:crypto';
-import { SEVERITY_ORDER } from './config.js';
+import { LIKELIHOOD_ORDER, SEVERITY_ORDER } from './config.js';
 
 export const KINDS = ['bug', 'security', 'performance', 'maintainability'];
 export const STATUSES = ['confirmed', 'plausible', 'rejected', 'fixed'];
@@ -105,6 +105,21 @@ const ORIGIN = [
 ].join('\n');
 
 /**
+ * How likely each finding is to happen, and what it needs: shown under the finding, so a person can weigh a real but
+ * improbable case without reading the whole finding (PR #4: late pushes brought mostly cases that need two failures or a
+ * hand edit). Steps a model can answer from the trigger, not a percentage it would make up.
+ */
+const LIKELIHOOD = [
+  '"likelihood", how often this happens, judged from what must be true for it to happen:',
+  '- "likely": in normal use, with the setup most people have (a request that fails, an empty list, a second click);',
+  '- "uncommon": with a valid but less usual setup or input (an option few people set, a quoted value, Windows line endings);',
+  '- "rare": only after someone edits something by hand outside the normal path, or in a state the tools never write;',
+  '- "very rare": only when two separate things fail at the same time (the disk fails between two writes).',
+  '"needs": what must happen for it, as a short phrase that follows "needs" (for example "a key mapped by hand and the',
+  'config deleted", "npm to fail mid-install"), at most 15 words.',
+].join('\n');
+
+/**
  * General questions the finding passes go through one at a time: a small model finds what it is asked to look for.
  * Kept general on purpose (any stack, front or back end); what is specific to a repo goes in its checklist and notes.
  */
@@ -177,11 +192,14 @@ export function edgeInstructions(prefix, change, edgeFiles) {
     '1. Input in an odd shape: cut halfway, empty, duplicated, nested inside itself, with text around it, or written by an',
     '   older version of the code (saved before this change). What does the code return? Can a broken input read as a valid',
     '   result, such as an empty list that means "nothing to do" or "all is well"?',
-    '2. A dependency that throws or is not there: storage disabled, a file missing, a request failing. Does the code stop',
+    '2. The same input written another valid way: quoted or not, extra spaces, a comment at the end of the line, another',
+    '   line ending. When the change reads by hand (a regex, sed, split) text that another part reads with a real parser,',
+    '   do both read the same? When it finds a line or block by a pattern, can the pattern also match somewhere else?',
+    '3. A dependency that throws or is not there: storage disabled, a file missing, a request failing. Does the code stop',
     '   safely, or does it go on as if it worked, or loop?',
-    '3. The next run: a retry, a second run on the same data, a run that sees only part of the work, results in another',
+    '4. The next run: a retry, a second run on the same data, a run that sees only part of the work, results in another',
     '   order. Does what was saved still mean the same? Can a later run that sees less overwrite what an earlier one decided?',
-    '4. Things that keep running: a timer, a poll, a listener, a subscription. Is it stopped on every path (done, error,',
+    '5. Things that keep running: a timer, a poll, a listener, a subscription. Is it stopped on every path (done, error,',
     '   leaving the page or process), and not started twice?',
     'Report only what can happen with the code as it is, in lines this change adds, moves or rewrites. An empty list is fine.',
     '',
@@ -221,10 +239,11 @@ export function verifyInstructions(prefix, change, candidates, open) {
     '',
     SEVERITY,
     ORIGIN,
+    LIKELIHOOD,
     '',
     `End your answer with one fenced \`\`\`json block: {"findings": [ ... ], "overview": "..."}, one entry per candidate and per open`,
-    `finding, each with ${FINDING_FIELDS}, "status", "severity", "origin", "why" (what goes wrong and when), "fix", "reason",`,
-    'and "id" for the open findings (keep it).',
+    `finding, each with ${FINDING_FIELDS}, "status", "severity", "origin", "likelihood", "needs", "why" (what goes wrong and when),`,
+    '"fix", "reason", and "id" for the open findings (keep it).',
     OVERVIEW,
     ANCHOR_FIELDS,
     '',
@@ -254,9 +273,10 @@ export function singleInstructions(prefix, change, open) {
     '',
     SEVERITY,
     ORIGIN,
+    LIKELIHOOD,
     '',
     `End your answer with one fenced \`\`\`json block: {"findings": [ ... ], "overview": "..."}, each finding with ${FINDING_FIELDS},`,
-    '"status", "severity", "origin", "why" (what goes wrong and when), "fix", "reason", and "id" for the open findings',
+    '"status", "severity", "origin", "likelihood", "needs", "why" (what goes wrong and when), "fix", "reason", and "id" for the open findings',
     '(keep it). An empty list if there is nothing.',
     OVERVIEW,
     ANCHOR_FIELDS,
@@ -352,6 +372,18 @@ const clip = (value) => (typeof value === 'string' ? value.trim().slice(0, TEXT_
 export const findingId = (file, title, occurrence = 1) =>
   createHash('sha256').update(`${file}\n${title.toLowerCase()}${occurrence > 1 ? `\n#${occurrence}` : ''}`).digest('hex').slice(0, 8);
 
+/**
+ * The model's likelihood and what it needs. "Very rare", "very-rare" or "VERY_RARE" read as "very rare". A finding found
+ * again without a known step keeps the last push's step and phrase together; a new step never takes an old phrase, the same
+ * step without one keeps it.
+ */
+function likelihoodOf(item, previous) {
+  const step = typeof item.likelihood === 'string' ? item.likelihood.trim().toLowerCase().replace(/[\s_-]+/g, ' ') : '';
+  if (!LIKELIHOOD_ORDER.includes(step)) return { likelihood: previous?.likelihood ?? null, needs: previous?.needs ?? null };
+  const needs = clip(item.needs).replace(/^needs\s+/i, '').replace(/\.$/, '');
+  return { likelihood: step, needs: needs || (step === previous?.likelihood ? previous.needs ?? null : null) }; // same step: its phrase still fits
+}
+
 const MAX_OCCURRENCES = 20; // same title in one file: the occurrences looked up among the open findings
 
 /**
@@ -401,6 +433,8 @@ export function validateFindings(raw, { files, openIds = new Map(), stage, sha }
         // A finding first seen as the change's own stays so: on a later push the model sees only that push, and the
         // lines this pull request wrote look "already there" to it. Only a finding first seen as touched can be corrected.
         origin: previous && previous.origin !== 'touched' ? 'change' : ORIGINS.includes(item.origin) ? item.origin : previous?.origin ?? 'change',
+        // the model's estimate; a finding found again without one keeps the last push's
+        ...likelihoodOf(item, previous),
         why: clip(item.why),
         fix: clip(item.fix),
         reason: clip(item.reason),

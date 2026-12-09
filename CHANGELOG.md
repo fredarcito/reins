@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.23.0 · 2026-12-09
+
+The AI review gets faster and quieter: opencode comes from the Actions cache instead of being installed on every push, each finding says how likely it is, and the summary reads more clearly. The 0.22.0 CLI never reached npm (only `@agentreins/core` and the adapters did): this version includes everything in 0.22.0 (see below).
+
+```bash
+npx reins update
+npx reins install --review   # only in repos that already have the AI review: adds the cache steps to the workflow
+```
+
+- **AI review: opencode from the Actions cache.** The workflow no longer installs opencode on every push: it keeps it in the GitHub Actions cache, keyed by the version pinned in `.reins/review/config.yml`, and pushes to the main branch fill that cache, so a new pull request finds it too. If the cache fails, the review installs opencode itself, as before. A repo that already has the AI review gets the cache with `npx reins install --review`: it adds the "AI review tools" steps before the "AI review" step and changes its install line, nothing else (a step edited by hand is left as it is, with a note on what to copy).
+- **AI review: how likely each finding is.** Under each finding's title, a small grey line with a signal meter, the review's estimate (likely, uncommon, rare, very rare) and what it needs to happen ("Rare · needs a key mapped by hand and the config deleted"), so a real but improbable case can be weighed at a glance. Inside each severity the most likely come first; when nothing blocks and every open finding is rare, the title says `N to consider, all rare`. In a collapsed list of one severity, each line no longer repeats the pill its title shows. Model text that names an HTML tag (`the <sub> line`) shows as text instead of changing how the comment looks.
+- **AI review: one more rare-case question.** The edge pass now also asks about valid input written another way (quotes, spaces, a trailing comment) when the change parses by hand what another part reads with a real parser, and about a line found by a pattern that can match elsewhere. Both kinds of bug slipped past the review on reins' own pull request.
+- **AI review: maintainability findings of a collapsed severity get their own list.** A minor maintainability finding was listed under "minor findings" while the counts row called it maintainability; the summary line now says "2 minor · 1 maintainability" too. The opencode install step stops after 5 minutes, so a stalled npm no longer holds the job for hours.
+- **AI review: a pull request that pins another opencode version installs it outside the cache**, so the cache keeps only the version of its key; a version folder left without opencode in it is replaced instead of getting the new install nested inside.
+- **AI review: the opencode version is read quoted or not.** `opencode: '1.1.31'` (single quotes, valid YAML) was read as no version by the workflow; a file saved with Windows line endings or a tab before a comment left that character in the version, and a key written twice gave two versions (now the first one; reins reports the duplicate as a config error); `install --review` also fixes that line in a step written by an older reins, and only switches the install line inside the review step itself (both found by CodeRabbit on reins' own pull request).
+- **AI review: maintainability is purple.** Its pill and its alert were green, like "fixed"; security, which was purple, is now pink.
+- **`reins install --review --model <provider>/<model>`: any model, without looking up its key.** reins checks the model in models.dev's catalog, suggests the closest names on a typo, writes it in the config and maps the provider's key variable in the workflow (`--model deepseek/deepseek-v4-flash` → `DEEPSEEK_API_KEY`). In a repo that already has the review it switches the model and the key line, and keeps every other setting. Part 3 of the getting-started guide is now three steps, with no file to edit. It needs internet; the guide also shows how to do it by hand. Providers that sign in with something other than an API key (Bedrock, Vertex, a token) are not supported yet.
+- **AI review: safer setup (found by reins' review of its own pull request).** The workflow uses the opencode version only when it looks like a version, since it goes into a folder path and npm. `install --review` writes nothing until the workflow edit worked, keeps Windows line endings in the workflow, switches a `verify` model from another provider too, refuses names like `constructor` as a provider, and says when the review step reads the version with a line reins did not write.
+- **AI review: the cache steps skip without a provider key** (they only see whether the review's secret is set, true or false, never the key), and their step id is `reins-opencode`, so it does not clash with a step of yours named `opencode` (both found by CodeRabbit).
+- **AI review: a key you mapped by hand stays.** `install --review` with no `--provider` or `--model` only switches the template's Anthropic key line; any other key is kept, with a note, and the cache steps check that same key. The version is also read after a tab or with the key in quotes (found by reins' own review).
+
 ## 0.22.0 · 2026-12-08
 
 An AI review of every pull request that knows your plan and your notes, and one guide to set everything up.

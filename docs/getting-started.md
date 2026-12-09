@@ -6,7 +6,7 @@ This guide takes you from zero to a repo where reins checks every commit and an 
 | --- | --- | --- |
 | [Part 1 · Install reins](#part-1--install-reins) | Every commit and pull request is checked against your architecture; your agent gets notes about your code | About 30 minutes |
 | [Part 2 · Turn on the AI review](#part-2--turn-on-the-ai-review) | An AI comments on every pull request: bugs, security, performance | About 10 minutes |
-| [Part 3 · Another AI provider](#part-3--another-ai-provider-deepseek-qwen-kimi) | The AI review with DeepSeek, Qwen, Kimi, GLM or any other | About 10 minutes |
+| [Part 3 · Another AI provider](#part-3--another-ai-provider-deepseek-qwen-kimi) | The AI review with DeepSeek, Qwen, Kimi, GLM or any other | About 5 minutes |
 | [Part 4 · Change the review settings by hand](#part-4--change-the-review-settings-by-hand) | Cost limit, language, which findings show, your own checklist | When you need it |
 
 Part 2 is optional. Part 3 only if you want a provider that is not in part 2.
@@ -300,67 +300,91 @@ Open a pull request. Not a draft: drafts are skipped.
 
 ## Part 3 · Another AI provider (DeepSeek, Qwen, Kimi…)
 
-The review works with any provider that [opencode](https://opencode.ai) supports (more than 70, the Chinese ones included). For a provider that is not in the table of part 2, you change two lines by hand.
+The review works with any provider that [opencode](https://opencode.ai) supports (more than 70, the Chinese ones included). You only pick the model: reins finds the name of its key.
 
 > We test the review with Anthropic. Other providers should work the same way, but we have not measured how well they find problems.
 
-### Step 1 · Find your provider's model name and key name
+### Step 1 · Pick the model
 
-| Provider | Model name to use | Name of the secret |
-| --- | --- | --- |
-| DeepSeek | `deepseek/deepseek-v4-flash` | `DEEPSEEK_API_KEY` |
-| Qwen (Alibaba) | `alibaba/qwen4-max` | `DASHSCOPE_API_KEY` |
-| Kimi (Moonshot) | `moonshotai/kimi-k3.1-pro` | `MOONSHOT_API_KEY` |
-| GLM (Z.ai) | `zai/glm-5.3` | `ZHIPU_API_KEY` |
-| OpenRouter (hundreds of models with one key) | `openrouter/<model>`, e.g. `openrouter/qwen/qwen4-max` | `OPENROUTER_API_KEY` |
+| Provider | Model name to use |
+| --- | --- |
+| DeepSeek | `deepseek/deepseek-v4-flash` |
+| Qwen (Alibaba) | `alibaba/qwen4-max` |
+| Kimi (Moonshot) | `moonshotai/kimi-k3.1-pro` |
+| GLM (Z.ai) | `zai/glm-5.3` |
+| OpenRouter (hundreds of models with one key) | `openrouter/<model>`, e.g. `openrouter/qwen/qwen4-max` |
 
-Another provider, or a newer model? Search for it on [models.dev](https://models.dev). The model name is `<provider id>/<model id>`, and the page lists the key's name (its environment variable).
+Another provider, or a newer model? Search for it on [models.dev](https://models.dev): the name is `<provider id>/<model id>`.
 
-### Step 2 · Turn the review on
+### Step 2 · Turn the review on with that model
 
-Do [part 2, step 2](#step-2--turn-it-on-in-the-repo) with the plain command, with no `--provider`:
+Instead of [part 2, step 2](#step-2--turn-it-on-in-the-repo), run (or ask your agent to *"set up the AI review with DeepSeek"*):
 
 ```bash
-npx reins install --review
+npx reins install --review --model deepseek/deepseek-v4-flash
 ```
 
-### Step 3 · Change the model
+reins checks the model in models.dev's catalog (it needs internet), writes it in `.reins/review/config.yml` and puts the provider's key in the workflow.
 
-Open `.reins/review/config.yml`. Near the top you will see:
+**You should see** the line `New repository secret named DEEPSEEK_API_KEY`: that is the name your secret needs. A name written wrong stops with the closest ones (`Closest: deepseek/deepseek-v4-flash, …`): run it again with the right one.
 
-```yaml
-models:
-  find: anthropic/claude-haiku-5-5
-  verify: anthropic/claude-haiku-5-5
-```
+The review was already on with another provider? Run the same command: reins switches the model and the key name, and keeps your other settings.
 
-Change both lines to your model name. For DeepSeek:
+### Step 3 · Finish like in part 2
 
-```yaml
-models:
-  find: deepseek/deepseek-v4-flash
-  verify: deepseek/deepseek-v4-flash
-```
+Do [part 2](#part-2--turn-on-the-ai-review) from step 3: get the key from your provider, save it in GitHub **with the name reins printed**, then commit and open a pull request.
 
-Keep the two spaces at the start of each line.
+### By hand, without the command
 
-### Step 4 · Change the key name
+The same thing, done yourself: for a machine without internet, or to see exactly what changes.
 
-Open `.github/workflows/reins.yml` and look for this line (search for `ANTHROPIC_API_KEY`):
+> The review needs a provider that signs in with an API key (a variable whose name ends in `_API_KEY`). Providers that sign in with cloud credentials (Amazon Bedrock, Google Vertex) or a token (Hugging Face) do not work yet, by hand or with the command: the step skips without that key.
 
-```yaml
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-```
+1. **Turn the review on** with the plain command, which writes the config and the workflow step for Anthropic:
 
-Change **both** names to your provider's key name, and leave the spaces at the start as they are. For DeepSeek:
+   ```bash
+   npx reins install --review
+   ```
 
-```yaml
-          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
-```
+2. **Find the key's name.** models.dev's table does not show it; its catalog does, in the provider's `env` field. Open [models.dev/api.json](https://models.dev/api.json) in the browser and search for `"env"` under your provider, or in a terminal:
 
-### Step 5 · Finish like in part 2
+   ```bash
+   curl -s https://models.dev/api.json | jq '.deepseek.env'   # ["DEEPSEEK_API_KEY"]
+   ```
 
-Do [part 2](#part-2--turn-on-the-ai-review) from step 3: get the key from your provider, save it in GitHub **with the name from step 1 of this part**, then commit and open a pull request.
+   When it lists several names ending in `_API_KEY` (Google lists three), any one works. When it lists other names too (Azure's `AZURE_RESOURCE_NAME`), the provider may need them as well.
+
+3. **Change the model.** Open `.reins/review/config.yml`. Near the top you will see:
+
+   ```yaml
+   models:
+     find: anthropic/claude-haiku-5-5
+     verify: anthropic/claude-haiku-5-5
+   ```
+
+   Change both lines to your model name, and keep the two spaces at the start of each line. For DeepSeek:
+
+   ```yaml
+   models:
+     find: deepseek/deepseek-v4-flash
+     verify: deepseek/deepseek-v4-flash
+   ```
+
+4. **Change the key's name.** Open `.github/workflows/reins.yml` and look for this line (search for `ANTHROPIC_API_KEY`):
+
+   ```yaml
+             ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+   ```
+
+   Change **both** names to your provider's key name, and leave the spaces at the start as they are. For DeepSeek:
+
+   ```yaml
+             DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+   ```
+
+   A provider that also needs another variable (Azure's `AZURE_RESOURCE_NAME`): add one more line like it, with its own secret.
+
+5. **Finish like in part 2**, from step 3, with the secret named as in step 2 here.
 
 ## Part 4 · Change the review settings by hand
 

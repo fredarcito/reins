@@ -5,6 +5,8 @@ import { readText } from '../project.js';
 export const CONFIG_FILE = '.reins/review/config.yml';
 export const CONFIG_TEMPLATE = '.reins/core/review/config.example.yml';
 export const SEVERITY_ORDER = ['critical', 'major', 'minor'];
+/** How likely a finding is to happen, most likely first: the model's estimate, shown under each finding. */
+export const LIKELIHOOD_ORDER = ['likely', 'uncommon', 'rare', 'very rare'];
 
 const MODEL_RE = /^[\w.-]+\/\S+$/; // opencode ids: <provider>/<model>, the model part may hold more slashes
 const VERSION_RE = /^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/;

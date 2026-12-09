@@ -75,8 +75,8 @@ function runStage(stage, instructions, { root, config, env, warn }, usage) {
 }
 
 /** What the marker keeps of an open finding: enough to list it for the agent and to re-check it next push. */
-const keep = ({ id, file, line, kind, title, severity, origin, status, why, fix, reason, found, anchor, anchor_start, suggestion, posted, unverified }) =>
-  ({ id, file, line, kind, title, severity, ...(origin === 'touched' ? { origin } : {}), status, why, fix, reason, found, anchor, anchor_start, suggestion, ...(posted ? { posted } : {}), ...(unverified ? { unverified } : {}) });
+const keep = ({ id, file, line, kind, title, severity, origin, status, likelihood, needs, why, fix, reason, found, anchor, anchor_start, suggestion, posted, unverified }) =>
+  ({ id, file, line, kind, title, severity, ...(origin === 'touched' ? { origin } : {}), status, ...(likelihood ? { likelihood, needs } : {}), why, fix, reason, found, anchor, anchor_start, suggestion, ...(posted ? { posted } : {}), ...(unverified ? { unverified } : {}) });
 
 /**
  * @param {{ root: string, values: Record<string, any>, out: (s: string) => void, err?: (s: string) => void, env: NodeJS.ProcessEnv }} ctx

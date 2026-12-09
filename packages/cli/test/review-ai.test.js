@@ -1,6 +1,7 @@
 // AI review (reins review --executor opencode). No test runs the real opencode or touches the network:
 // pure parts are tested directly, the command against a fake `opencode` on the PATH that replays JSON events.
 import test from 'node:test';
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -12,6 +13,7 @@ import { extractJson, findInstructions, findingId, overviewOf, singleInstruction
 import { ASSETS_URL, blocks, renderFindingsList, renderSummary, neutralize, themedImage } from '../src/review/render.js';
 import { hunksOf, inlinePlan, placeAnchor } from '../src/review/inline.js';
 import { budgetDiff } from '../src/review/run.js';
+import { MODELS_CATALOG_URL, setupFromCatalog, upgradeToolsSteps } from '../src/install-review.js';
 import { reviewChecklist } from '../src/commands/review.js';
 
 const CONFIG = 'models:\n  find: google/gemini-3.8-flash\n  verify: google/gemini-3.8-flash\nopencode: 1.1.31\n';
@@ -192,7 +194,7 @@ test('render: mentions neutralized, severities filtered, max-findings collapses,
   assert.match(md, /<details><summary>fixed by this push \(1\)<\/summary>/);
   assert.match(md, /rejected after checking \(1\)[\s\S]*Problem 6 @\u200bteam: pre-existing/);
   assert.match(md, /Reviewed 1 of 3 files \(1 unchanged since the last review, 1 ignored\) · notes: billing<br>/);
-  assert.match(md, /<details><summary>minor findings \(1\)<\/summary>\n\n- minor \[`src\/a\.js:4`\]/, 'severities not shown are listed collapsed');
+  assert.match(md, /<details><summary>minor findings \(1\)<\/summary>\n\n- \[`src\/a\.js:4`\]/, 'severities not shown are listed collapsed, without the pill the section title shows');
   assert.match(md, /\*\*Fix:\*\* f\n\n<details><summary>Prompt for your coding agent<\/summary>\n\n```text\nIn `src\/a\.js` around line 1: Problem 1 @\u200bteam\n\nWhy: w\n\nSuggested fix: f\n\nCheck it against the current code first\./);
   assert.match(md, /<sub>Reviewed 1 of 3 files[^\n]*<br>m\/x find 3 steps · 21k in \(20k cached\) \/ 100 out · \$0\.01<\/sub>\n$/);
 });
@@ -206,6 +208,71 @@ test('render: severity and kind pills in both themes, a count per severity under
   assert.ok(md.includes(`> \`src/a.js:1\` · ${themedImage('critical')} · ${themedImage('security')}\n`));
   assert.ok(md.includes(`<details><summary>${themedImage('robot', 16)} Prompt for your coding agent</summary>`));
   assert.ok(!renderSummary({ ...base, findings: [] }).includes('<picture>'), 'no counts row when there is nothing');
+  // PR 4: a minor maintainability finding was listed as minor while the counts row called it maintainability
+  const hidden = renderSummary({ ...base, findings: [finding(5, 'bug', 'minor'), finding(6, 'bug', 'minor'), finding(7, 'maintainability', 'minor')] });
+  assert.match(hidden, /\*\*Nothing blocking\*\* in 1 reviewed file · 2 minor · 1 maintainability\n/);
+  const majorKept = renderSummary({ ...base, severities: ['critical'], findings: [finding(8, 'maintainability', 'major'), finding(9, 'bug', 'minor')] });
+  assert.match(majorKept, / · 1 minor · 1 maintainability\n/, 'the status line follows the counts row order, not the findings order');
+  assert.ok(hidden.includes(`<details><summary>${themedImage('minor')} findings (2)</summary>`), 'the minor list holds only the problems');
+  assert.ok(hidden.includes(`<details><summary>${themedImage('maintainability')} findings (1)</summary>\n\n- \``), 'maintainability gets its own list, its pill once in the title');
+});
+
+test('likelihood: asked in verify and single passes, kept by the parser, shown small under each finding, most likely first', () => {
+  // the prompts ask for the four steps and the phrase
+  const change = { files: ['src/a.js'], diff: 'diff', omitted: [], deleted: [], since: null, base: 'main' };
+  for (const prompt of [verifyInstructions('P', change, [], []), singleInstructions('P', change, [])]) {
+    assert.match(prompt, /"likelihood", how often this happens/);
+    assert.match(prompt, /"very rare": only when two separate things fail at the same time/);
+    assert.match(prompt, /"status", "severity", "origin", "likelihood", "needs"/);
+  }
+  assert.doesNotMatch(findInstructions('P', change), /"likelihood"/, 'the find pass does not rate it: verify does');
+  // the parser keeps a known step, drops an unknown one, trims a leading "needs" and a final period, and falls back to the last push's
+  const files = new Set(['src/a.js']);
+  const [rated, unknown] = validateFindings([
+    { file: 'src/a.js', line: 1, title: 'A', status: 'confirmed', severity: 'minor', likelihood: 'rare', needs: 'Needs a key mapped by hand.' },
+    { file: 'src/a.js', line: 9, title: 'B', status: 'confirmed', severity: 'minor', likelihood: 'sometimes' },
+  ], { files, stage: 'final', sha: 's1' });
+  assert.equal(rated.likelihood, 'rare');
+  assert.equal(rated.needs, 'a key mapped by hand');
+  assert.equal(unknown.likelihood, null);
+  const open = new Map([[rated.id, { ...rated, origin: 'change' }]]);
+  const [again] = validateFindings([{ id: rated.id, status: 'confirmed', severity: 'minor' }], { files, openIds: open, stage: 'final', sha: 's2' });
+  assert.deepEqual([again.likelihood, again.needs], ['rare', 'a key mapped by hand'], 'found again without it: the last push\'s estimate stays');
+  // reins' review of this change: another spelling still reads; a new step never takes the old phrase
+  const [spelled] = validateFindings([{ id: rated.id, status: 'confirmed', severity: 'minor', likelihood: 'Very-Rare' }], { files, openIds: open, stage: 'final', sha: 's3' });
+  assert.deepEqual([spelled.likelihood, spelled.needs], ['very rare', null]);
+  const [same] = validateFindings([{ id: rated.id, status: 'confirmed', severity: 'minor', likelihood: 'rare' }], { files, openIds: open, stage: 'final', sha: 's4' });
+  assert.equal(same.needs, 'a key mapped by hand', 'the same step without a phrase keeps the last one');
+
+  const finding = (n, severity, likelihood, extra = {}) => ({ id: `l${n}`, file: 'src/a.js', line: n, kind: 'bug', title: `Case ${n}`, severity, status: 'confirmed', likelihood, needs: `thing ${n}`, why: 'w', fix: 'f', ...extra });
+  const base = { status: 'done', incremental: false, since: null, severities: ['critical', 'major'], maxFindings: 6, files: { reviewed: 1, total: 1, unchanged: 0, ignored: 0 }, notes: [], passes: [], message: null, marker: { v: 1, sha: 'def', files: {}, open: [] } };
+  const md = renderSummary({ ...base, findings: [finding(1, 'major', 'likely'), finding(2, 'minor', 'very rare'), finding(3, 'minor', 'uncommon'), finding(4, 'minor', 'rare', { kind: 'maintainability' })] });
+  const meter = (name) => `${ASSETS_URL}/likelihood-${name}.svg`;
+  // under the alert's meta line, small, with its meter in both themes
+  assert.ok(md.includes(`<br><sub><picture><source media="(prefers-color-scheme: dark)" srcset="${ASSETS_URL}/likelihood-likely-dark.svg"><img src="${meter('likely')}" alt="" height="11" align="absmiddle"></picture> **Likely** · needs thing 1</sub>`), 'the alert carries it');
+  // a one-severity list: no pill per line, the likelihood under the title, most likely first
+  const minors = md.slice(md.indexOf(`${themedImage('minor')} findings (2)`));
+  assert.match(minors, /^[^\n]*\n\n- `src\/a\.js:3` Case 3<br><sub>[^\n]* \*\*Uncommon\*\* · needs thing 3<\/sub>\n\n- `src\/a\.js:2` Case 2<br><sub>[^\n]* \*\*Very rare\*\* · needs thing 2<\/sub>/);
+  assert.ok(md.includes(meter('very-rare')), 'the very rare meter: a hyphen in its file name');
+  // the agent prompt and the findings list name it too
+  assert.match(md, /Likelihood \(the review's estimate\): likely, needs thing 1/);
+  assert.match(renderFindingsList({ sha: 'def1234', open: [finding(5, 'minor', 'rare')] }), /Likelihood \(the review's estimate\): rare, needs thing 5/);
+  // nothing blocking and every open finding rare: the title says so; one uncommon: it does not
+  const head = (findings) => renderSummary({ ...base, findings }).split('\n')[1].replace(/^.*> reins review · /, '');
+  assert.equal(head([finding(6, 'minor', 'rare'), finding(7, 'minor', 'very rare')]), 'nothing blocking · 2 to consider, all rare');
+  assert.equal(head([finding(6, 'minor', 'rare'), finding(8, 'minor', 'uncommon')]), 'nothing blocking · 2 to consider');
+  // a tag named in model text shows as text (it once opened a <sub> and shrank the rest); a code span keeps its <
+  const tagged = renderSummary({ ...base, findings: [finding(10, 'major', 'rare', { title: 'Raw HTML of the <sub> line in `a<b`', needs: 'a <b> in the text' })] });
+  assert.ok(tagged.includes('> **Raw HTML of the &lt;sub> line in `a<b`**'));
+  assert.ok(tagged.includes('needs a &lt;b> in the text</sub>'));
+  // reins' review: runs of different lengths are not a code span (CommonMark), so a tag between them is escaped too
+  const uneven = renderSummary({ ...base, findings: [finding(11, 'major', 'rare', { title: 'x `` <img src=y> ` z <i>' })] });
+  assert.ok(uneven.includes('> **x `` &lt;img src=y> ` z &lt;i>**'), 'a `` never closed by `` is not code: escaped');
+  const spans = renderSummary({ ...base, findings: [finding(12, 'major', 'rare', { title: 'keep ``a`<b>`` and `<c>`, escape <d>' })] });
+  assert.ok(spans.includes('> **keep ``a`<b>`` and `<c>`, escape &lt;d>**'), 'real spans, with a backtick inside, are kept');
+  assert.match(tagged, /```text\nIn `src\/a\.js` around line 10: Raw HTML of the <sub> line/, 'the agent prompt is a code fence: kept as written');
+  // an older review without it: no line, and it sorts as likely
+  assert.doesNotMatch(renderSummary({ ...base, findings: [finding(9, 'major', undefined)] }), /<sub><picture>/);
 });
 
 test('fixes from the review of PR 3: cut nested answers retry, origin sticks, max-findings covers already there, unverified never blocks', () => {
@@ -223,8 +290,8 @@ test('fixes from the review of PR 3: cut nested answers retry, origin sticks, ma
   const base = { status: 'done', incremental: false, since: null, severities: ['critical', 'major'], maxFindings: 1, files: { reviewed: 1, total: 1, unchanged: 0, ignored: 0 }, notes: [], passes: [], message: null, marker: { v: 1, sha: 'def', files: {}, open: [] } };
   const md = asText(renderSummary({ ...base, findings: [finding(1, 'major'), finding(2, 'major', { origin: 'touched' }), finding(3, 'major', { origin: 'touched' }), finding(4, 'minor', { origin: 'touched' })] }));
   assert.doesNotMatch(md, /> \*\*Fix 2\*\*/, 'no room left: not shown in full');
-  assert.match(md, /<details><summary>More already there \(2\)<\/summary>\n\n- major `src\/a\.js:2` Fix 2\n- major `src\/a\.js:3` Fix 3/);
-  assert.match(md, /- minor `src\/a\.js:4` Fix 4 \(already there\)/, 'a collapsed minor one says it was already there');
+  assert.match(md, /<details><summary>More already there \(2\)<\/summary>\n\n- major `src\/a\.js:2` Fix 2\n\n- major `src\/a\.js:3` Fix 3/, 'a blank line between items: GitHub spaces them');
+  assert.match(md, /- `src\/a\.js:4` Fix 4 \(already there\)/, 'a collapsed minor one says it was already there');
   const unverified = finding(5, 'major', { status: 'plausible', unverified: true, anchor: 5 });
   assert.equal(blocks(unverified), false);
   assert.match(renderSummary({ ...base, findings: [unverified] }).split('\n')[1], /nothing blocking · 1 to consider$/);
@@ -262,7 +329,7 @@ test('kinds: security and performance block like bugs, carry their label, and ar
   assert.match(md.split('\n')[1], /reins review · 2 to fix$/, 'maintainability does not count');
   assert.match(md, /> \[!CAUTION\]\n> \*\*Kind 1\*\*\n> `src\/a\.js:1` · critical · security\n/);
   assert.match(md, /> \[!WARNING\]\n> \*\*Kind 2\*\*\n> `src\/a\.js:2` · major · performance\n/);
-  assert.match(md, /\*\*Maintainability\*\* \(does not block\)\n\n> \[!TIP\]\n> \*\*Kind 3\*\*/);
+  assert.match(md, /\*\*Maintainability\*\* \(does not block\)\n\n> \[!IMPORTANT\]\n> \*\*Kind 3\*\*/);
   const kept = validateFindings([{ file: 'src/a.js', line: 1, title: 'N+1', kind: 'performance' }, { file: 'src/a.js', line: 9, title: 'XSS', kind: 'security' }], { files: new Set(['src/a.js']), stage: 'final', sha: 'abc' });
   assert.deepEqual(kept.map((f) => [f.kind, f.severity]), [['performance', 'major'], ['security', 'major']]);
 });
@@ -617,6 +684,65 @@ test('install --review: config for the provider and the step added to an existin
   assert.doesNotMatch(again.stdout, /predates the reins-resolve job/);
   writeFileSync(path.join(dir, '.github/workflows/reins.yml'), text.slice(0, text.indexOf('\n\n  # AI review threads')) + '\n');
   assert.match((await cli(dir, ['install', '--review'])).stdout, /step predates the reins-resolve job that resolves the threads of fixed findings; delete the step/, 'an older step is told to update');
+  // opencode from the Actions cache: the steps that restore it come before the review step, which uses what they left
+  const tools = wf.jobs.reins.steps.filter((s) => s.name?.startsWith('AI review tools'));
+  assert.deepEqual(tools.map((s) => s.name), ['AI review tools', 'AI review tools cache', 'AI review tools install']);
+  assert.ok(tools.every((s) => s['continue-on-error'] === true), 'a cache or install failure never fails the job');
+  assert.match(tools[0].if, /github\.event_name == 'push'/, 'pushes to the main branch fill the cache every PR reads');
+  assert.equal(tools[1].uses, 'actions/cache@v4');
+  assert.match(tools[1].with.key, /steps\.reins-opencode\.outputs\.version/);
+  assert.doesNotMatch(tools[2].run, /\$\{\{/, 'the version reaches the script through env');
+  assert.match(step.run, /npm i -g --prefix "\$fresh" "opencode-ai@\$version"/, 'the review step installs it itself when the cache does not have that version');
+  assert.match(tools[0].run, /echo "REINS_OPENCODE_CACHED=\$version" >> "\$GITHUB_ENV"/, 'the review step knows which version the cache holds');
+  assert.match(tools[2].run, /tools="\$HOME\/\.cache\/reins-opencode\/\$version"/, 'one folder per version: the cached one is never overwritten');
+  assert.match(step.run, /if \[ "\$version" != "\$\{REINS_OPENCODE_CACHED:-\}" \]; then root="\$RUNNER_TEMP\/reins-opencode"; fi/, 'another version than the cached one is installed outside the cache');
+  for (const run of [tools[2].run, step.run]) {
+    assert.match(run, /rm -rf "\$tools"[^\n]*\n *mv "\$fresh" "\$tools"/, 'a folder without opencode is replaced, not nested into');
+    assert.match(run, /mv "\$fresh" "\$tools"/, 'renamed into place after npm finished: a failed install is never cached');
+    assert.match(run, /if \[ -n "\$version" \] && \[ ! -x "\$tools\/bin\/opencode" \]/, 'no pinned version: nothing installed (the config error is reported)');
+  }
+  assert.match(step.run, /export PATH="\$tools\/bin:\$PATH"/);
+  // a step written by an older reins: install --review adds the tools steps and switches its install line, nothing else
+  const older = text
+    .replace(/^ *# opencode is kept in the Actions cache[\s\S]*?(?=^ *- name: AI review$)/m, '')
+    .replace(/^( *)# the PR head may pin another version[\s\S]*?export PATH="\$tools\/bin:\$PATH"/m, '$1npm i -g "opencode-ai@$version"')
+    .replace(/version=\$\(sed -n "[^\n]*/, `version=$(sed -n 's/^opencode: *"\\{0,1\\}\\([0-9][^" #]*\\).*/\\1/p' .reins/review/config.yml)`);
+  assert.notEqual(older, text);
+  assert.ok(older.includes(`sed -n 's/^opencode`), 'the older step has the version line that missed single quotes');
+  writeFileSync(path.join(dir, '.github/workflows/reins.yml'), older);
+  const upgrade = await cli(dir, ['install', '--review']);
+  assert.match(upgrade.stdout, /keeps opencode in the Actions cache: added the "AI review tools" steps/);
+  assert.equal(readFileSync(path.join(dir, '.github/workflows/reins.yml'), 'utf8'), text, 'the upgraded workflow is the one a new install writes');
+  assert.doesNotMatch(upgrade.stdout, /reads the opencode version with a line reins did not write/);
+  // reins' review of PR 4: a version line a person changed is kept, and said so
+  writeFileSync(path.join(dir, '.github/workflows/reins.yml'), older.replace(/version=\$\(sed -n 's[^\n]*/, 'version=$(yq .opencode .reins/review/config.yml)'));
+  assert.match((await cli(dir, ['install', '--review'])).stdout, /reads the opencode version with a line reins did not write, so it was kept/);
+  writeFileSync(path.join(dir, '.github/workflows/reins.yml'), text);
+  writeFileSync(path.join(dir, '.github/workflows/reins.yml'), older.replace('npm i -g "opencode-ai@$version"', 'npm i -g opencode-ai'));
+  assert.match((await cli(dir, ['install', '--review'])).stdout, /installs opencode on every run; to keep it in the Actions cache, copy/, 'a step edited by hand is left as it is');
+  // CodeRabbit on PR 4: only the review step's own install line is switched, never a later step's
+  const laterStep = `${older.trimEnd()}\n  other:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          npm i -g "opencode-ai@$version"\n`;
+  const upgraded = upgradeToolsSteps(laterStep, 'GOOGLE_GENERATIVE_AI_API_KEY'); // the key this workflow's review step maps
+  assert.ok(upgraded?.endsWith('      - run: |\n          npm i -g "opencode-ai@$version"\n'), 'the later step keeps its line');
+  assert.equal(upgraded.slice(0, upgraded.indexOf('\n  other:')), text.trimEnd());
+  // CodeRabbit on PR 4: the version is read quoted or not, as YAML allows (`reins` validates it with a real parser)
+  const versionLine = `${text.match(/version=\$\(sed -n "[^\n]*/)[0]}\n${text.match(/case "\$version" in[^\n]*/)[0]}`;
+  const configDir = tempDir();
+  mkdirSync(path.join(configDir, '.reins/review'), { recursive: true });
+  // reins' review of PR 4: a CRLF file or a tab before a comment left \r or \t in the version; a key written twice, two lines
+  for (const written of ['1.1.31', '"1.1.31"', "'1.1.31'", "'1.1.31' # pinned", '1.1.31\r', '1.1.31\t# pinned', '1.1.31\nopencode: 1.2.0', '\t1.1.31']) {
+    writeFileSync(path.join(configDir, '.reins/review/config.yml'), `models:\n  find: a/b\nopencode: ${written}\n`);
+    assert.equal(execFileSync('bash', ['-c', `${versionLine}\nprintf %s "$version"`], { cwd: configDir, encoding: 'utf8' }), '1.1.31', written);
+  }
+  for (const line of [`"opencode": '1.1.31'`, `'opencode':\t1.1.31`]) {
+    writeFileSync(path.join(configDir, '.reins/review/config.yml'), `${line}\n`);
+    assert.equal(execFileSync('bash', ['-c', `${versionLine}\nprintf %s "$version"`], { cwd: configDir, encoding: 'utf8' }), '1.1.31', line);
+  }
+  // reins' review of PR 4: the PR writes this file, and the version goes into rm -rf and npm: anything else reads as none
+  for (const written of ['1.1.31/../../x', '1.1.31;id', '1.1.31$(id)']) {
+    writeFileSync(path.join(configDir, '.reins/review/config.yml'), `opencode: ${written}\n`);
+    assert.equal(execFileSync('bash', ['-c', `${versionLine}\nprintf %s "$version"`], { cwd: configDir, encoding: 'utf8' }), '', written);
+  }
   writeFileSync(path.join(dir, '.github/workflows/reins.yml'), text);
   const groq = await cli(dir, ['install', '--review', '--provider', 'groq']);
   assert.match(groq.stdout, /uses google\/gemini-3\.8-flash \(google\), not groq: the workflow step and the secret follow the config/, 'the kept config decides the provider');
@@ -646,7 +772,9 @@ test('install --review --provider openai after install: the template step gets t
   assert.match(r.stdout, /mapped OPENAI_API_KEY in the "AI review" step/);
   assert.doesNotMatch(r.stdout, /change its provider key line/, 'no edit by hand');
   const after = readFileSync(workflow, 'utf8');
-  assert.equal(after, before.replace('ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}', 'OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}'));
+  assert.equal(after, before.replace('ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}', 'OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}').replace("secrets.ANTHROPIC_API_KEY != ''", "secrets.OPENAI_API_KEY != ''"));
+  // CodeRabbit on PR 4: the tools steps check the same secret the review step maps (true or false, never the key)
+  assert.equal(parse(after).jobs.reins.steps.find((s) => s.name === 'AI review tools').env.REINS_HAS_KEY, "${{ secrets.OPENAI_API_KEY != '' }}");
   const step = parse(after).jobs.reins.steps.find((s) => s.name === 'AI review');
   assert.equal(step.env.OPENAI_API_KEY, '${{ secrets.OPENAI_API_KEY }}');
   assert.equal(step.env.ANTHROPIC_API_KEY, undefined);
@@ -656,6 +784,143 @@ test('install --review --provider openai after install: the template step gets t
   const custom = await cli(dir, ['install', '--review', '--provider', 'openai']);
   assert.match(custom.stdout, /already has the "AI review" step \(kept\)/);
   assert.equal(readFileSync(workflow, 'utf8'), after);
+});
+
+// A slice of models.dev's catalog (api.json) as it was on 2026-12-09: alternatives (google), a key plus a resource
+// name (azure), a token instead of a key (huggingface).
+const CATALOG = {
+  deepseek: { env: ['DEEPSEEK_API_KEY'], models: { 'deepseek-v4-flash': {}, 'deepseek-v4-pro': {} } },
+  google: { env: ['GOOGLE_API_KEY', 'GOOGLE_GENERATIVE_AI_API_KEY', 'GEMINI_API_KEY'], models: { 'gemini-3.8-flash': {} } },
+  azure: { env: ['AZURE_RESOURCE_NAME', 'AZURE_API_KEY'], models: { 'gpt-6': {} } },
+  huggingface: { env: ['HF_TOKEN'], models: { 'qwen/qwen4': {} } },
+  alibaba: { env: ['DASHSCOPE_API_KEY'], models: { 'qwen4-max': {} } },
+};
+
+test('install --review --model: model and key variable from models.dev, closest names on a typo', async () => {
+  const deepseek = setupFromCatalog(CATALOG, 'deepseek/deepseek-v4-flash');
+  assert.deepEqual(deepseek, { name: 'deepseek', find: 'deepseek/deepseek-v4-flash', verify: 'deepseek/deepseek-v4-flash', key: 'DEEPSEEK_API_KEY', also: [] });
+  assert.equal(setupFromCatalog(CATALOG, 'google/gemini-3.8-flash').key, 'GOOGLE_GENERATIVE_AI_API_KEY', 'a provider reins knows keeps its usual variable');
+  assert.deepEqual(setupFromCatalog(CATALOG, 'azure/gpt-6'), { name: 'azure', find: 'azure/gpt-6', verify: 'azure/gpt-6', key: 'AZURE_API_KEY', also: ['AZURE_RESOURCE_NAME'] });
+  assert.throws(() => setupFromCatalog(CATALOG, 'huggingface/qwen/qwen4'), /huggingface does not sign in with one API key \(models\.dev lists HF_TOKEN\): the AI review step needs a variable ending in _API_KEY/);
+  assert.throws(() => setupFromCatalog(CATALOG, 'deepseek/deepseek-v4-flsh'), /no model "deepseek-v4-flsh" from deepseek\. Closest: deepseek\/deepseek-v4-flash, /);
+  assert.throws(() => setupFromCatalog(CATALOG, 'deepsek/deepseek-v4-flash'), /no provider "deepsek"\. Closest: deepseek, /);
+  assert.throws(() => setupFromCatalog(CATALOG, 'deepseek-v4-flash'), /--model takes <provider>\/<model>/);
+
+  const dir = tempDir({ 'package.json': '{"name":"app","devDependencies":{"@agentreins/cli":"*"}}' });
+  git(dir, 'init', '-q', '-b', 'main');
+  assert.equal((await cli(dir, ['install', '--skip-claude'])).code, 0);
+  const workflow = path.join(dir, '.github/workflows/reins.yml');
+  const before = readFileSync(workflow, 'utf8');
+  const asked = [];
+  const fetch = async (url) => (asked.push(url), { ok: true, status: 200, json: async () => CATALOG });
+  const r = await cli(dir, ['install', '--review', '--model', 'deepseek/deepseek-v4-flash'], { fetch });
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(asked, [MODELS_CATALOG_URL]);
+  assert.match(r.stdout, /wrote \.reins\/review\/config\.yml \(find: deepseek\/deepseek-v4-flash, verify: deepseek\/deepseek-v4-flash\)/);
+  assert.match(r.stdout, /mapped DEEPSEEK_API_KEY in the "AI review" step/);
+  assert.match(r.stdout, /New repository secret named DEEPSEEK_API_KEY/);
+  assert.equal(readFileSync(workflow, 'utf8'), before.replace('ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}', 'DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}').replace("secrets.ANTHROPIC_API_KEY != ''", "secrets.DEEPSEEK_API_KEY != ''"));
+  assert.deepEqual(parseReviewConfig(readFileSync(path.join(dir, '.reins/review/config.yml'), 'utf8')).errors, [], 'the written config is valid');
+
+  // switching provider in a repo that already has the review: the two model lines and the key line reins wrote change
+  const configFile = path.join(dir, '.reins/review/config.yml');
+  writeFileSync(configFile, readFileSync(configFile, 'utf8').replace(/^# max-cost-per-run:.*$/m, 'max-cost-per-run: 0.50'));
+  const configBefore = readFileSync(configFile, 'utf8');
+  const workflowBefore = readFileSync(workflow, 'utf8');
+  const switched = await cli(dir, ['install', '--review', '--model', 'alibaba/qwen4-max'], { fetch });
+  assert.equal(switched.code, 0, switched.stderr);
+  assert.match(switched.stdout, /switched the models in \.reins\/review\/config\.yml from deepseek\/deepseek-v4-flash to alibaba\/qwen4-max \(the rest kept\)/);
+  assert.match(switched.stdout, /mapped DASHSCOPE_API_KEY in the "AI review" step/);
+  assert.equal(readFileSync(configFile, 'utf8'), configBefore.replaceAll('deepseek/deepseek-v4-flash', 'alibaba/qwen4-max'), 'every other setting stays');
+  assert.equal(readFileSync(workflow, 'utf8'), workflowBefore.replace('DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}', 'DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}').replace("secrets.DEEPSEEK_API_KEY != ''", "secrets.DASHSCOPE_API_KEY != ''"));
+  assert.match((await cli(dir, ['install', '--review', '--model', 'alibaba/qwen4-max'], { fetch })).stdout, /already exists \(kept\)[\s\S]*already has the "AI review" step \(kept\)/, 'the same model again changes nothing');
+  writeFileSync(configFile, readFileSync(configFile, 'utf8').replace(/^( {2}verify: *)\S+/m, '$1deepseek/deepseek-v4-flash'));
+  assert.match((await cli(dir, ['install', '--review', '--model', 'alibaba/qwen4-max'], { fetch })).stdout, /switched the models/, 'a verify model from another provider is switched too');
+  assert.match(readFileSync(configFile, 'utf8'), /^ {2}verify: alibaba\/qwen4-max/m);
+
+  // a variable the provider may need besides the key is named, never mapped by guess
+  const azureDir = tempDir({ 'package.json': '{"name":"app","devDependencies":{"@agentreins/cli":"*"}}' });
+  git(azureDir, 'init', '-q', '-b', 'main');
+  await cli(azureDir, ['install', '--skip-claude']);
+  const azure = await cli(azureDir, ['install', '--review', '--model', 'azure/gpt-6'], { fetch });
+  assert.match(azure.stdout, /models\.dev also lists AZURE_RESOURCE_NAME for azure: another name for the same key, or something the provider needs too/);
+  // reins' review of PR 4: names of Object's prototype are never a provider or a model
+  assert.match((await cli(dir, ['install', '--review', '--provider', 'constructor'])).stderr, /Unknown provider "constructor"/);
+  assert.throws(() => setupFromCatalog(CATALOG, 'constructor/x'), /no provider "constructor"/);
+  assert.throws(() => setupFromCatalog(CATALOG, 'deepseek/constructor'), /no model "constructor" from deepseek/);
+  // a workflow the edit cannot use leaves the config as it was: nothing is written halfway
+  const brokenDir = tempDir({ '.github/workflows/reins.yml': 'jobs: [\n' });
+  const broken = await cli(brokenDir, ['install', '--review', '--model', 'deepseek/deepseek-v4-flash'], { fetch });
+  assert.match(broken.stderr, /is not valid YAML/);
+  assert.equal(existsSync(path.join(brokenDir, '.reins/review/config.yml')), false, 'no config written');
+  // reins' review of PR 4: plain `install --review` never replaces a key a person mapped by hand, and the tools steps
+  // check that key too
+  const handDir = tempDir({ 'package.json': '{"name":"app","devDependencies":{"@agentreins/cli":"*"}}' });
+  git(handDir, 'init', '-q', '-b', 'main');
+  await cli(handDir, ['install', '--skip-claude']);
+  const handFile = path.join(handDir, '.github/workflows/reins.yml');
+  const byHand = readFileSync(handFile, 'utf8').replace('ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}', 'DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}');
+  writeFileSync(handFile, byHand);
+  // no config: the default (Anthropic) config would not work with that key, so nothing is written
+  const refused = await cli(handDir, ['install', '--review']);
+  assert.notEqual(refused.code, 0);
+  assert.match(refused.stderr, /maps DEEPSEEK_API_KEY, not ANTHROPIC_API_KEY: name its provider's model[^\n]*--model/);
+  assert.equal(existsSync(path.join(handDir, '.reins/review/config.yml')), false, 'no config written');
+  assert.equal(readFileSync(handFile, 'utf8'), byHand, 'workflow unchanged');
+  // with a config already there (a person's), the key stays with a note that says the review fails until they match
+  writeFileSync(path.join(handDir, '.reins/review/config.yml'), 'models:\n  find: anthropic/claude-haiku-5-5\n');
+  const plain = await cli(handDir, ['install', '--review']);
+  assert.equal(plain.code, 0, plain.stderr);
+  // reins' review of PR 4: the note does not advise undoing the hand-mapped key
+  assert.match(plain.stdout, /maps DEEPSEEK_API_KEY \(kept\), but the config is for anthropic \(ANTHROPIC_API_KEY\): the review fails until they match[^\n]*install --review --model/);
+  assert.match(plain.stdout, /pointed the "AI review tools" key check at DEEPSEEK_API_KEY/);
+  assert.equal(readFileSync(handFile, 'utf8'), byHand.replace("secrets.ANTHROPIC_API_KEY != ''", "secrets.DEEPSEEK_API_KEY != ''"), 'only the tools check changed');
+  // reins' review of PR 4: a kept config with a model reins has no shortcut for gets one note, the right one
+  const template = readFileSync(new URL('../../../templates/.reins/core/review/config.example.yml', import.meta.url), 'utf8');
+  writeFileSync(path.join(handDir, '.reins/review/config.yml'), template.replaceAll('anthropic/claude-haiku-5-5', 'deepseek/deepseek-v4-flash'));
+  const kept = await cli(handDir, ['install', '--review']);
+  assert.equal(kept.code, 0, kept.stderr);
+  assert.match(kept.stdout, /uses deepseek\/deepseek-v4-flash: run `reins install --review --model deepseek\/deepseek-v4-flash`/);
+  assert.doesNotMatch(kept.stdout, /config is for anthropic|does not map ANTHROPIC_API_KEY|it has /, 'no advice to map the default key, no key the step may not have');
+  // reins' review: a provider named against that config has no right answer, so nothing is written, whatever the step has
+  const beforeNamed = readFileSync(handFile, 'utf8');
+  const deepseekConfig = readFileSync(path.join(handDir, '.reins/review/config.yml'), 'utf8');
+  const named = await cli(handDir, ['install', '--review', '--provider', 'openai']);
+  assert.notEqual(named.code, 0);
+  assert.match(named.stderr, /uses deepseek\/deepseek-v4-flash, not openai\. To keep it, run `reins install --review --model deepseek\/deepseek-v4-flash`[^\n]*to use openai, set the models there[^\n]*Nothing was written\./);
+  assert.equal(readFileSync(handFile, 'utf8'), beforeNamed, 'the step\'s key is not touched');
+  assert.equal(readFileSync(path.join(handDir, '.reins/review/config.yml'), 'utf8'), deepseekConfig);
+  // the same with the template's untouched Anthropic line, and with no review step at all
+  writeFileSync(handFile, byHand.replace('DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}', 'ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}'));
+  assert.notEqual((await cli(handDir, ['install', '--review', '--provider', 'openai'])).code, 0);
+  assert.doesNotMatch(readFileSync(handFile, 'utf8'), /OPENAI_API_KEY: \$\{\{|secrets\.OPENAI_API_KEY != ''/, 'the template line is not switched either');
+  writeFileSync(handFile, 'name: ci\non: [pull_request]\njobs:\n  reins:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npx reins check\n');
+  assert.notEqual((await cli(handDir, ['install', '--review', '--provider', 'openai'])).code, 0);
+  assert.doesNotMatch(readFileSync(handFile, 'utf8'), /AI review/, 'no step added with the named provider\'s key');
+  // and with no provider named: a new step would map the default key, so it stops too
+  const plainNoStep = await cli(handDir, ['install', '--review']);
+  assert.notEqual(plainNoStep.code, 0);
+  assert.match(plainNoStep.stderr, /uses deepseek\/deepseek-v4-flash, and \.github\/workflows\/reins\.yml has no "AI review" step: run `reins install --review --model deepseek\/deepseek-v4-flash`/);
+  assert.doesNotMatch(readFileSync(handFile, 'utf8'), /AI review/, 'no step with the default key');
+  // a workflow saved with Windows line endings is edited and keeps them
+  const crlfDir = tempDir({ 'package.json': '{"name":"app","devDependencies":{"@agentreins/cli":"*"}}' });
+  git(crlfDir, 'init', '-q', '-b', 'main');
+  await cli(crlfDir, ['install', '--skip-claude']);
+  const crlfFile = path.join(crlfDir, '.github/workflows/reins.yml');
+  writeFileSync(crlfFile, readFileSync(crlfFile, 'utf8').replaceAll('\n', '\r\n'));
+  const crlf = await cli(crlfDir, ['install', '--review', '--model', 'deepseek/deepseek-v4-flash'], { fetch });
+  assert.match(crlf.stdout, /mapped DEEPSEEK_API_KEY/);
+  const crlfAfter = readFileSync(crlfFile, 'utf8');
+  assert.ok(crlfAfter.includes('DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}') && !/[^\r]\n/.test(crlfAfter), 'every line still ends in \\r\\n');
+
+  // a typo, no network, and option mistakes stop before anything is written
+  const typo = await cli(dir, ['install', '--review', '--model', 'deepseek/deepseek-v4-flsh'], { fetch });
+  assert.notEqual(typo.code, 0);
+  assert.match(typo.stderr, /Closest: deepseek\/deepseek-v4-flash/);
+  const offline = await cli(azureDir, ['install', '--review', '--model', 'deepseek/deepseek-v4-flash'], { fetch: async () => { throw new Error('getaddrinfo ENOTFOUND models.dev'); } });
+  assert.match(offline.stderr, /Could not read https:\/\/models\.dev\/api\.json \(getaddrinfo ENOTFOUND models\.dev\): check the connection, or use --provider/);
+  assert.match((await cli(dir, ['install', '--review', '--model', 'deepseek/deepseek-v4-flash', '--provider', 'openai'], { fetch })).stderr, /either --provider or --model/);
+  assert.match((await cli(dir, ['install', '--model', 'deepseek/deepseek-v4-flash'], { fetch })).stderr, /--model goes with --review/);
 });
 
 test('review --executor opencode: a non-ASCII file name, and a PR that only deletes a file still gets a pass', async () => {

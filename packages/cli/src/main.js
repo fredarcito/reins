@@ -115,7 +115,7 @@ export async function run(argv, io = {}) {
   const cwd = realpathSync(io.cwd ?? process.cwd());
   const confirm = io.confirm ?? (process.stdin.isTTY && process.stdout.isTTY ? terminalConfirm : undefined);
   try {
-    return await cmd.run({ root: realpathSync(findRepoRoot(cwd)), cwd, values, positionals, stdin: io.stdin, out, err, env: io.env ?? process.env, adapterSearchPaths: io.adapterSearchPaths, confirm, today: io.today });
+    return await cmd.run({ root: realpathSync(findRepoRoot(cwd)), cwd, values, positionals, stdin: io.stdin, out, err, env: io.env ?? process.env, fetch: io.fetch ?? globalThis.fetch, adapterSearchPaths: io.adapterSearchPaths, confirm, today: io.today });
   } catch (e) {
     if (e instanceof CliError) {
       err(e.message);
