@@ -1,6 +1,7 @@
 // AI review (reins review --executor opencode). No test runs the real opencode or touches the network:
 // pure parts are tested directly, the command against a fake `opencode` on the PATH that replays JSON events.
 import test from 'node:test';
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -12,6 +13,7 @@ import { extractJson, findInstructions, findingId, overviewOf, singleInstruction
 import { ASSETS_URL, blocks, renderFindingsList, renderSummary, neutralize, themedImage } from '../src/review/render.js';
 import { hunksOf, inlinePlan, placeAnchor } from '../src/review/inline.js';
 import { budgetDiff } from '../src/review/run.js';
+import { upgradeToolsSteps } from '../src/install-review.js';
 import { reviewChecklist } from '../src/commands/review.js';
 
 const CONFIG = 'models:\n  find: google/gemini-3.8-flash\n  verify: google/gemini-3.8-flash\nopencode: 1.1.31\n';
@@ -645,14 +647,29 @@ test('install --review: config for the provider and the step added to an existin
   // a step written by an older reins: install --review adds the tools steps and switches its install line, nothing else
   const older = text
     .replace(/^ *# opencode is kept in the Actions cache[\s\S]*?(?=^ *- name: AI review$)/m, '')
-    .replace(/^( *)# the PR head may pin another version[\s\S]*?export PATH="\$tools\/bin:\$PATH"/m, '$1npm i -g "opencode-ai@$version"');
+    .replace(/^( *)# the PR head may pin another version[\s\S]*?export PATH="\$tools\/bin:\$PATH"/m, '$1npm i -g "opencode-ai@$version"')
+    .replace(/version=\$\(sed -n "[^\n]*/, `version=$(sed -n 's/^opencode: *"\\{0,1\\}\\([0-9][^" #]*\\).*/\\1/p' .reins/review/config.yml)`);
   assert.notEqual(older, text);
+  assert.ok(older.includes(`sed -n 's/^opencode`), 'the older step has the version line that missed single quotes');
   writeFileSync(path.join(dir, '.github/workflows/reins.yml'), older);
   const upgrade = await cli(dir, ['install', '--review']);
   assert.match(upgrade.stdout, /keeps opencode in the Actions cache: added the "AI review tools" steps/);
   assert.equal(readFileSync(path.join(dir, '.github/workflows/reins.yml'), 'utf8'), text, 'the upgraded workflow is the one a new install writes');
   writeFileSync(path.join(dir, '.github/workflows/reins.yml'), older.replace('npm i -g "opencode-ai@$version"', 'npm i -g opencode-ai'));
   assert.match((await cli(dir, ['install', '--review'])).stdout, /installs opencode on every run; to keep it in the Actions cache, copy/, 'a step edited by hand is left as it is');
+  // CodeRabbit on PR 4: only the review step's own install line is switched, never a later step's
+  const laterStep = `${older.trimEnd()}\n  other:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          npm i -g "opencode-ai@$version"\n`;
+  const upgraded = upgradeToolsSteps(laterStep);
+  assert.ok(upgraded?.endsWith('      - run: |\n          npm i -g "opencode-ai@$version"\n'), 'the later step keeps its line');
+  assert.equal(upgraded.slice(0, upgraded.indexOf('\n  other:')), text.trimEnd());
+  // CodeRabbit on PR 4: the version is read quoted or not, as YAML allows (`reins` validates it with a real parser)
+  const versionLine = text.match(/version=\$\(sed -n "[^\n]*/)[0];
+  const configDir = tempDir();
+  mkdirSync(path.join(configDir, '.reins/review'), { recursive: true });
+  for (const written of ['1.1.31', '"1.1.31"', "'1.1.31'", "'1.1.31' # pinned"]) {
+    writeFileSync(path.join(configDir, '.reins/review/config.yml'), `models:\n  find: a/b\nopencode: ${written}\n`);
+    assert.equal(execFileSync('bash', ['-c', `${versionLine}\nprintf %s "$version"`], { cwd: configDir, encoding: 'utf8' }), '1.1.31', written);
+  }
   writeFileSync(path.join(dir, '.github/workflows/reins.yml'), text);
   const groq = await cli(dir, ['install', '--review', '--provider', 'groq']);
   assert.match(groq.stdout, /uses google\/gemini-3\.8-flash \(google\), not groq: the workflow step and the secret follow the config/, 'the kept config decides the provider');

@@ -22,6 +22,8 @@ const TOOLS_START = '      # opencode is kept in the Actions cache';
 export const TOOLS_STEP_NAME = 'AI review tools';
 const INSTALL_START = '          # the PR head may pin another version';
 const INSTALL_END = 'export PATH="$tools/bin:$PATH"';
+// the review step's version line before 2026-12-09: it read `opencode: '1.1.31'` (single quotes) as no version
+const LEGACY_VERSION_LINE = `version=$(sed -n 's/^opencode: *"\\{0,1\\}\\([0-9][^" #]*\\).*/\\1/p' .reins/review/config.yml)`;
 
 /**
  * Providers the review was tried with in phase 0: the model of each pass and the variable opencode reads.
@@ -53,7 +55,9 @@ function templateParts() {
   const installStart = template.indexOf(INSTALL_START);
   const installEnd = template.indexOf(INSTALL_END, installStart);
   if (tools === -1 || review < tools || installStart === -1 || installEnd === -1) throw new Error('the workflow template has no AI review tools steps');
+  const versionLineStart = template.lastIndexOf('\n', installStart - 2) + 1; // the line right before the install block
   return {
+    versionLine: template.slice(versionLineStart, installStart - 1).trim(),
     step: template.slice(step, job).replace(/\n+$/, ''),
     job: template.slice(job).replace(/\n+$/, ''),
     tools: template.slice(tools, review).replace(/\n+$/, ''),
@@ -69,19 +73,22 @@ function templateParts() {
 export function upgradeToolsSteps(text) {
   if (new RegExp(`^\\s*- name: ${TOOLS_STEP_NAME}$`, 'm').test(text)) return null;
   const stepLine = [...text.matchAll(new RegExp(`^( *)- name: ${REVIEW_STEP_NAME}$`, 'gm'))];
-  const installLine = [...text.matchAll(/^( *)npm i -g "opencode-ai@\$version"$/gm)];
-  if (stepLine.length !== 1 || installLine.length !== 1 || installLine[0].index < stepLine[0].index) return null;
-  const { tools, install } = templateParts();
+  if (stepLine.length !== 1) return null;
+  const stepStart = stepLine[0].index;
   const dashColumn = stepLine[0][1].length;
+  // only inside the review step: it ends at the next line indented no deeper than its `-` (the next step or job)
+  const after = text.slice(stepStart + stepLine[0][0].length);
+  const next = after.search(new RegExp(`\\n {0,${dashColumn}}\\S`));
+  const stepText = text.slice(stepStart, next === -1 ? text.length : stepStart + stepLine[0][0].length + next);
+  const installLine = [...stepText.matchAll(/^( *)npm i -g "opencode-ai@\$version"$/gm)];
+  if (installLine.length !== 1) return null;
+  const { tools, install, versionLine } = templateParts();
   const runColumn = installLine[0][1].length;
-  const newInstall = reindent(install, runColumn - 10);
-  return (
-    text.slice(0, stepLine[0].index) +
-    `${reindent(tools, dashColumn - 6)}\n` +
-    text.slice(stepLine[0].index, installLine[0].index) +
-    newInstall +
-    text.slice(installLine[0].index + installLine[0][0].length)
-  );
+  const upgradedStep =
+    stepText.slice(0, installLine[0].index).replace(`${' '.repeat(runColumn)}${LEGACY_VERSION_LINE}\n`, `${' '.repeat(runColumn)}${versionLine}\n`) +
+    reindent(install, runColumn - 10) +
+    stepText.slice(installLine[0].index + installLine[0][0].length);
+  return text.slice(0, stepStart) + `${reindent(tools, dashColumn - 6)}\n` + upgradedStep + text.slice(stepStart + stepText.length);
 }
 
 /** The AI review step of the workflow template, with the provider's key, re-indented so its `-` sits at `dashColumn`. */
