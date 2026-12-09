@@ -69,7 +69,9 @@ jobs:
         if: "!cancelled() && hashFiles('.reins/review/config.yml') != '' && (github.event_name == 'push' || (github.event_name == 'pull_request' && !github.event.pull_request.draft && !contains(github.event.pull_request.labels.*.name, 'reins:skip-review')))"
         continue-on-error: true # the review step installs opencode itself when these steps fail: never fail the job
         run: |
-          echo "version=$(sed -n 's/^opencode: *"\{0,1\}\([0-9][^" #]*\).*/\1/p' .reins/review/config.yml)" >> "$GITHUB_OUTPUT"
+          version=$(sed -n 's/^opencode: *"\{0,1\}\([0-9][^" #]*\).*/\1/p' .reins/review/config.yml)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "REINS_OPENCODE_CACHED=$version" >> "$GITHUB_ENV" # the review step installs any other version outside the cache
       - name: AI review tools cache
         if: "!cancelled() && steps.opencode.outputs.version != ''"
         continue-on-error: true
@@ -90,6 +92,7 @@ jobs:
             fresh="$HOME/.cache/reins-opencode-new-$$"
             npm i -g --prefix "$fresh" "opencode-ai@$version"
             mkdir -p "$HOME/.cache/reins-opencode"
+            rm -rf "$tools" # a folder left without opencode in it: mv would nest the new install inside it
             mv "$fresh" "$tools"
           fi
       - name: AI review
@@ -115,14 +118,18 @@ jobs:
           # line numbers of inline comments are the PR head's, not the merge commit's that checkout made
           git checkout -q "$HEAD_SHA"
           version=$(sed -n 's/^opencode: *"\{0,1\}\([0-9][^" #]*\).*/\1/p' .reins/review/config.yml)
-          # the PR head may pin another version than the merge commit the steps above read: installed apart if so
+          # the PR head may pin another version than the merge commit the steps above read and cached: that one goes to a
+          # temporary folder, so the cache saved after the job holds only its own key's version
           # (no version: nothing to install, reins review reports the config error)
+          root="$HOME/.cache/reins-opencode"
+          if [ "$version" != "${REINS_OPENCODE_CACHED:-}" ]; then root="$RUNNER_TEMP/reins-opencode"; fi
           # one folder per version, renamed into place only after npm finished: the cache never holds a half install
-          tools="$HOME/.cache/reins-opencode/$version"
+          tools="$root/$version"
           if [ -n "$version" ] && [ ! -x "$tools/bin/opencode" ]; then
-            fresh="$HOME/.cache/reins-opencode-new-$$"
+            fresh="$root-new-$$"
             npm i -g --prefix "$fresh" "opencode-ai@$version"
-            mkdir -p "$HOME/.cache/reins-opencode"
+            mkdir -p "$root"
+            rm -rf "$tools" # a folder left without opencode in it: mv would nest the new install inside it
             mv "$fresh" "$tools"
           fi
           export PATH="$tools/bin:$PATH"

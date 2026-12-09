@@ -125,7 +125,7 @@ function status(result, groups) {
   const shown = [...groups.full, ...groups.collapsed];
   // severities outside `severities` (minor by default) are counted apart, so the line agrees with the title and the list
   const touched = groups.touched.length ? ` · ${groups.touched.length} already there` : '';
-  const hiddenPills = [...new Set(groups.hidden.map(pillOf))];
+  const hiddenPills = [...SEVERITY_ORDER, 'maintainability'].filter((pill) => groups.hidden.some((f) => pillOf(f) === pill)); // the counts row's order
   const others = `${touched}${hiddenPills.map((pill) => ` · ${groups.hidden.filter((f) => pillOf(f) === pill).length} ${pill}`).join('')}`;
   if (result.incremental) {
     const stillOpen = shown.filter((f) => f.previous).length;

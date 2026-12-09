@@ -209,6 +209,8 @@ test('render: severity and kind pills in both themes, a count per severity under
   // PR 4: a minor maintainability finding was listed as minor while the counts row called it maintainability
   const hidden = renderSummary({ ...base, findings: [finding(5, 'bug', 'minor'), finding(6, 'bug', 'minor'), finding(7, 'maintainability', 'minor')] });
   assert.match(hidden, /\*\*Nothing blocking\*\* in 1 reviewed file · 2 minor · 1 maintainability\n/);
+  const majorKept = renderSummary({ ...base, severities: ['critical'], findings: [finding(8, 'maintainability', 'major'), finding(9, 'bug', 'minor')] });
+  assert.match(majorKept, / · 1 minor · 1 maintainability\n/, 'the status line follows the counts row order, not the findings order');
   assert.ok(hidden.includes(`<details><summary>${themedImage('minor')} findings (2)</summary>`), 'the minor list holds only the problems');
   assert.ok(hidden.includes(`<details><summary>${themedImage('maintainability')} findings (1)</summary>\n\n- ${themedImage('maintainability')}`), 'maintainability gets its own list and pill');
 });
@@ -631,8 +633,11 @@ test('install --review: config for the provider and the step added to an existin
   assert.match(tools[1].with.key, /steps\.opencode\.outputs\.version/);
   assert.doesNotMatch(tools[2].run, /\$\{\{/, 'the version reaches the script through env');
   assert.match(step.run, /npm i -g --prefix "\$fresh" "opencode-ai@\$version"/, 'the review step installs it itself when the cache does not have that version');
+  assert.match(tools[0].run, /echo "REINS_OPENCODE_CACHED=\$version" >> "\$GITHUB_ENV"/, 'the review step knows which version the cache holds');
+  assert.match(tools[2].run, /tools="\$HOME\/\.cache\/reins-opencode\/\$version"/, 'one folder per version: the cached one is never overwritten');
+  assert.match(step.run, /if \[ "\$version" != "\$\{REINS_OPENCODE_CACHED:-\}" \]; then root="\$RUNNER_TEMP\/reins-opencode"; fi/, 'another version than the cached one is installed outside the cache');
   for (const run of [tools[2].run, step.run]) {
-    assert.match(run, /tools="\$HOME\/\.cache\/reins-opencode\/\$version"/, 'one folder per version: the cached one is never overwritten');
+    assert.match(run, /rm -rf "\$tools"[^\n]*\n *mv "\$fresh" "\$tools"/, 'a folder without opencode is replaced, not nested into');
     assert.match(run, /mv "\$fresh" "\$tools"/, 'renamed into place after npm finished: a failed install is never cached');
     assert.match(run, /if \[ -n "\$version" \] && \[ ! -x "\$tools\/bin\/opencode" \]/, 'no pinned version: nothing installed (the config error is reported)');
   }
