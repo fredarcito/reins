@@ -186,10 +186,15 @@ export function resolveJobText(jobKey, keyColumn = 2) {
 /**
  * Adds the AI review step at the end of the steps of the job that runs `reins check` (the first job otherwise).
  * @param {string} text the workflow
- * @returns {{ text: string | null, notes: string[], keySwitched?: boolean, toolsAdded?: boolean }} text null when the step is already there
- *   and needs nothing; when it is there with the template's Anthropic key line, that line is switched to the provider's
+ * @param {string | object} provider a provider name or a setup (`setupOf`)
+ * @param {{ explicit?: boolean, keyAdvice?: boolean }} [options] explicit: the person named the provider, so a key line
+ *   another provider's setup wrote may be switched; keyAdvice false: the caller already said which key to map, so no note
+ * @returns {{ text: string | null, notes: string[], keySwitched?: boolean, toolsAdded?: boolean, checkSynced?: boolean,
+ *   mapped?: string, handKeys?: string[] | null }} text null when the step is already there and needs nothing; when it is
+ *   there with the template's Anthropic key line, that line is switched to the provider's. checkSynced: only the tools
+ *   step's key check moved. mapped: the key that check reads. handKeys: the step's keys of another provider, kept
  */
-export function addReviewStep(text, provider, { explicit = false } = {}) {
+export function addReviewStep(text, provider, { explicit = false, keyAdvice = true } = {}) {
   const setup = setupOf(provider);
   const doc = parseDocument(text);
   if (doc.errors.length) throw new CliError(`${WORKFLOW_FILE} is not valid YAML: ${doc.errors[0].message.split('\n')[0]}`);
@@ -220,7 +225,7 @@ export function addReviewStep(text, provider, { explicit = false } = {}) {
         // a key the person mapped by hand stays: point at the command that matches the config to it, not at undoing it
         const byHand = providerKeys.length > 0 && !explicit;
         if (byHand) handKeys = providerKeys;
-        notes.push(byHand
+        if (keyAdvice) notes.push(byHand
           ? `${WORKFLOW_FILE}: the "${REVIEW_STEP_NAME}" step maps ${providerKeys.join(', ')} (kept), but the config is for ${setup.name} (${key}): the review fails until they match. To review with your key's provider, run \`npx reins install --review --model <provider>/<model>\` (models.dev names it); for ${setup.name}, change the key line to \`${key}: \${{ secrets.${key} }}\`.`
           : `${WORKFLOW_FILE}: the "${REVIEW_STEP_NAME}" step does not map ${key}; for ${setup.name}, change its provider key line to \`${key}: \${{ secrets.${key} }}\`.`);
       }
@@ -335,6 +340,7 @@ export function installReview(root, { provider: requested, model: fromCatalog, d
   const write = (rel, content) => pending.push({ rel, content: rel === WORKFLOW_FILE && crlf ? content.replaceAll('\n', '\r\n') : content });
 
   const configText = readText(root, CONFIG_FILE);
+  let modelNamed = false;
   const keptModels = configText === null ? null : loadReviewConfig(root)?.config?.models;
   const keptModel = keptModels?.find;
   const keptVerify = keptModels?.verify ?? null; // null: no verify pass, nothing to switch
@@ -353,6 +359,7 @@ export function installReview(root, { provider: requested, model: fromCatalog, d
       if (asked) notes.push(`${CONFIG_FILE} uses ${model} (${kept}), not ${asked}: the workflow step and the secret follow the config. To switch, set its models there (for example find: ${setup.find}) and run this again.`);
       setup = setupOf(kept);
     } else if (model && !kept && !fromCatalog) {
+      modelNamed = true; // this note says which key to map: addReviewStep's own key advice would name the default one
       notes.push(`${CONFIG_FILE} uses ${model}: run \`reins install --review --model ${model}\` to map that provider's key in the "${REVIEW_STEP_NAME}" step (it has ${setup.key}).`);
     }
   } else {
@@ -360,7 +367,7 @@ export function installReview(root, { provider: requested, model: fromCatalog, d
     actions.push(`AI review config: ${dryRun ? 'would write' : 'wrote'} ${CONFIG_FILE} (find: ${setup.find}, verify: ${setup.verify})`);
   }
 
-  const added = addReviewStep(workflow, setup, { explicit: Boolean(asked) });
+  const added = addReviewStep(workflow, setup, { explicit: Boolean(asked), keyAdvice: !modelNamed });
   // no config and no provider named, but the step maps another provider's key by hand: the default config would not
   // work with it, so write nothing and name the command that matches the two (found by reins' review of PR 4)
   if (configText === null && !asked && added.handKeys) {
