@@ -1,11 +1,20 @@
 # Changelog
 
-## Unreleased
+## 0.23.0 · 2026-12-09
+
+The AI review gets faster and quieter: opencode comes from the Actions cache instead of being installed on every push, and the summary reads more clearly. 0.22.0 was tagged but never published to npm: this version includes it (see 0.22.0 below).
+
+```bash
+npx reins update
+npx reins install --review   # only in repos that already have the AI review: adds the cache steps to the workflow
+```
 
 - **AI review: opencode from the Actions cache.** The workflow no longer installs opencode on every push: it keeps it in the GitHub Actions cache, keyed by the version pinned in `.reins/review/config.yml`, and pushes to the main branch fill that cache, so a new pull request finds it too. If the cache fails, the review installs opencode itself, as before. A repo that already has the AI review gets the cache with `npx reins install --review`: it adds the "AI review tools" steps before the "AI review" step and changes its install line, nothing else (a step edited by hand is left as it is, with a note on what to copy).
 - **AI review: one more rare-case question.** The edge pass now also asks about valid input written another way (quotes, spaces, a trailing comment) when the change parses by hand what another part reads with a real parser, and about a line found by a pattern that can match elsewhere. Both kinds of bug slipped past the review on reins' own pull request.
 - **AI review: maintainability findings of a collapsed severity get their own list.** A minor maintainability finding was listed under "minor findings" while the counts row called it maintainability; the summary line now says "2 minor · 1 maintainability" too. The opencode install step stops after 5 minutes, so a stalled npm no longer holds the job for hours.
 - **AI review: a pull request that pins another opencode version installs it outside the cache**, so the cache keeps only the version of its key; a version folder left without opencode in it is replaced instead of getting the new install nested inside.
+- **AI review: the opencode version is read quoted or not.** `opencode: '1.1.31'` (single quotes, valid YAML) was read as no version by the workflow; `install --review` also fixes that line in a step written by an older reins, and only switches the install line inside the review step itself (both found by CodeRabbit on reins' own pull request).
+- **AI review: maintainability is purple.** Its pill and its alert were green, like "fixed"; security, which was purple, is now pink.
 
 ## 0.22.0 · 2026-12-08
 
