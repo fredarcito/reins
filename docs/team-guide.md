@@ -230,7 +230,7 @@ An AI reviewer that knows the repo's notes and plan. It is off until someone tur
 | *"show minor findings in full"* · *"review in Spanish"* · *"ignore src/generated"* | `severities` · `language` · `ignore` | Next push |
 | *"don't let a review cost more than 50 cents"* | `max-cost-per-run` | The second pass is skipped once the first one spent that (a model with no price in opencode's catalog, such as a local one, cannot be capped; the summary says so) |
 
-**What goes where.** On the code's lines, only what matters: critical and major findings, once each, resolved by themselves when fixed. Everything else is in the one summary comment: minor findings in a collapsed list at the end, so the PR does not fill up with comments. Two settings decide it, both in `.reins/review/config.yml`:
+**What goes where.** On the code's lines, only what matters: critical and major findings, once each, resolved by themselves when fixed. Everything else is in the one summary comment: minor findings in a collapsed list at the end, so the PR does not fill up with comments. Under each finding a small grey line says how likely the review thinks it is and what it needs (`Rare · needs a key mapped by hand`): a rare one is still real, but you can weigh it against your team's setup instead of fixing everything on the list. Two settings decide it, both in `.reins/review/config.yml`:
 
 ```yaml
 severities: [critical, major]   # shown in full in the summary; other severities are listed collapsed

@@ -194,7 +194,7 @@ test('render: mentions neutralized, severities filtered, max-findings collapses,
   assert.match(md, /<details><summary>fixed by this push \(1\)<\/summary>/);
   assert.match(md, /rejected after checking \(1\)[\s\S]*Problem 6 @\u200bteam: pre-existing/);
   assert.match(md, /Reviewed 1 of 3 files \(1 unchanged since the last review, 1 ignored\) · notes: billing<br>/);
-  assert.match(md, /<details><summary>minor findings \(1\)<\/summary>\n\n- minor \[`src\/a\.js:4`\]/, 'severities not shown are listed collapsed');
+  assert.match(md, /<details><summary>minor findings \(1\)<\/summary>\n\n- \[`src\/a\.js:4`\]/, 'severities not shown are listed collapsed, without the pill the section title shows');
   assert.match(md, /\*\*Fix:\*\* f\n\n<details><summary>Prompt for your coding agent<\/summary>\n\n```text\nIn `src\/a\.js` around line 1: Problem 1 @\u200bteam\n\nWhy: w\n\nSuggested fix: f\n\nCheck it against the current code first\./);
   assert.match(md, /<sub>Reviewed 1 of 3 files[^\n]*<br>m\/x find 3 steps · 21k in \(20k cached\) \/ 100 out · \$0\.01<\/sub>\n$/);
 });
@@ -214,7 +214,50 @@ test('render: severity and kind pills in both themes, a count per severity under
   const majorKept = renderSummary({ ...base, severities: ['critical'], findings: [finding(8, 'maintainability', 'major'), finding(9, 'bug', 'minor')] });
   assert.match(majorKept, / · 1 minor · 1 maintainability\n/, 'the status line follows the counts row order, not the findings order');
   assert.ok(hidden.includes(`<details><summary>${themedImage('minor')} findings (2)</summary>`), 'the minor list holds only the problems');
-  assert.ok(hidden.includes(`<details><summary>${themedImage('maintainability')} findings (1)</summary>\n\n- ${themedImage('maintainability')}`), 'maintainability gets its own list and pill');
+  assert.ok(hidden.includes(`<details><summary>${themedImage('maintainability')} findings (1)</summary>\n\n- \``), 'maintainability gets its own list, its pill once in the title');
+});
+
+test('likelihood: asked in verify and single passes, kept by the parser, shown small under each finding, most likely first', () => {
+  // the prompts ask for the four steps and the phrase
+  const change = { files: ['src/a.js'], diff: 'diff', omitted: [], deleted: [], since: null, base: 'main' };
+  for (const prompt of [verifyInstructions('P', change, [], []), singleInstructions('P', change, [])]) {
+    assert.match(prompt, /"likelihood", how often this happens/);
+    assert.match(prompt, /"very rare": only when two separate things fail at the same time/);
+    assert.match(prompt, /"status", "severity", "origin", "likelihood", "needs"/);
+  }
+  assert.doesNotMatch(findInstructions('P', change), /"likelihood"/, 'the find pass does not rate it: verify does');
+  // the parser keeps a known step, drops an unknown one, trims a leading "needs" and a final period, and falls back to the last push's
+  const files = new Set(['src/a.js']);
+  const [rated, unknown] = validateFindings([
+    { file: 'src/a.js', line: 1, title: 'A', status: 'confirmed', severity: 'minor', likelihood: 'rare', needs: 'Needs a key mapped by hand.' },
+    { file: 'src/a.js', line: 9, title: 'B', status: 'confirmed', severity: 'minor', likelihood: 'sometimes' },
+  ], { files, stage: 'final', sha: 's1' });
+  assert.equal(rated.likelihood, 'rare');
+  assert.equal(rated.needs, 'a key mapped by hand');
+  assert.equal(unknown.likelihood, null);
+  const open = new Map([[rated.id, { ...rated, origin: 'change' }]]);
+  const [again] = validateFindings([{ id: rated.id, status: 'confirmed', severity: 'minor' }], { files, openIds: open, stage: 'final', sha: 's2' });
+  assert.deepEqual([again.likelihood, again.needs], ['rare', 'a key mapped by hand'], 'found again without it: the last push\'s estimate stays');
+
+  const finding = (n, severity, likelihood, extra = {}) => ({ id: `l${n}`, file: 'src/a.js', line: n, kind: 'bug', title: `Case ${n}`, severity, status: 'confirmed', likelihood, needs: `thing ${n}`, why: 'w', fix: 'f', ...extra });
+  const base = { status: 'done', incremental: false, since: null, severities: ['critical', 'major'], maxFindings: 6, files: { reviewed: 1, total: 1, unchanged: 0, ignored: 0 }, notes: [], passes: [], message: null, marker: { v: 1, sha: 'def', files: {}, open: [] } };
+  const md = renderSummary({ ...base, findings: [finding(1, 'major', 'likely'), finding(2, 'minor', 'very rare'), finding(3, 'minor', 'uncommon'), finding(4, 'minor', 'rare', { kind: 'maintainability' })] });
+  const meter = (name) => `${ASSETS_URL}/likelihood-${name}.svg`;
+  // under the alert's meta line, small, with its meter in both themes
+  assert.ok(md.includes(`<br><sub><picture><source media="(prefers-color-scheme: dark)" srcset="${ASSETS_URL}/likelihood-likely-dark.svg"><img src="${meter('likely')}" alt="" height="11" align="absmiddle"></picture> **Likely** · needs thing 1</sub>`), 'the alert carries it');
+  // a one-severity list: no pill per line, the likelihood under the title, most likely first
+  const minors = md.slice(md.indexOf(`${themedImage('minor')} findings (2)`));
+  assert.match(minors, /^[^\n]*\n\n- `src\/a\.js:3` Case 3<br><sub>[^\n]* \*\*Uncommon\*\* · needs thing 3<\/sub>\n- `src\/a\.js:2` Case 2<br><sub>[^\n]* \*\*Very rare\*\* · needs thing 2<\/sub>/);
+  assert.ok(md.includes(meter('very-rare')), 'the very rare meter: a hyphen in its file name');
+  // the agent prompt and the findings list name it too
+  assert.match(md, /Likelihood \(the review's estimate\): likely, needs thing 1/);
+  assert.match(renderFindingsList({ sha: 'def1234', open: [finding(5, 'minor', 'rare')] }), /Likelihood \(the review's estimate\): rare, needs thing 5/);
+  // nothing blocking and every open finding rare: the title says so; one uncommon: it does not
+  const head = (findings) => renderSummary({ ...base, findings }).split('\n')[1].replace(/^.*> reins review · /, '');
+  assert.equal(head([finding(6, 'minor', 'rare'), finding(7, 'minor', 'very rare')]), 'nothing blocking · 2 to consider, all rare');
+  assert.equal(head([finding(6, 'minor', 'rare'), finding(8, 'minor', 'uncommon')]), 'nothing blocking · 2 to consider');
+  // an older review without it: no line, and it sorts as likely
+  assert.doesNotMatch(renderSummary({ ...base, findings: [finding(9, 'major', undefined)] }), /<sub><picture>/);
 });
 
 test('fixes from the review of PR 3: cut nested answers retry, origin sticks, max-findings covers already there, unverified never blocks', () => {
@@ -233,7 +276,7 @@ test('fixes from the review of PR 3: cut nested answers retry, origin sticks, ma
   const md = asText(renderSummary({ ...base, findings: [finding(1, 'major'), finding(2, 'major', { origin: 'touched' }), finding(3, 'major', { origin: 'touched' }), finding(4, 'minor', { origin: 'touched' })] }));
   assert.doesNotMatch(md, /> \*\*Fix 2\*\*/, 'no room left: not shown in full');
   assert.match(md, /<details><summary>More already there \(2\)<\/summary>\n\n- major `src\/a\.js:2` Fix 2\n- major `src\/a\.js:3` Fix 3/);
-  assert.match(md, /- minor `src\/a\.js:4` Fix 4 \(already there\)/, 'a collapsed minor one says it was already there');
+  assert.match(md, /- `src\/a\.js:4` Fix 4 \(already there\)/, 'a collapsed minor one says it was already there');
   const unverified = finding(5, 'major', { status: 'plausible', unverified: true, anchor: 5 });
   assert.equal(blocks(unverified), false);
   assert.match(renderSummary({ ...base, findings: [unverified] }).split('\n')[1], /nothing blocking · 1 to consider$/);

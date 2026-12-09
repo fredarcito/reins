@@ -1,5 +1,5 @@
 // The summary comment of the AI review (Markdown, edited in place on every push) and its JSON form.
-import { SEVERITY_ORDER } from './config.js';
+import { LIKELIHOOD_ORDER, SEVERITY_ORDER } from './config.js';
 import { renderMarker } from './marker.js';
 
 /** `@name` in model text never pings anyone: a zero-width space after the @. */
@@ -10,7 +10,11 @@ const OPEN = new Set(['confirmed', 'plausible']);
 const isProblem = (finding) => finding.kind !== 'maintainability';
 /** Problems block, unless they were already there before the change or were never verified (cost cap, failed pass). */
 export const blocks = (finding) => isProblem(finding) && finding.origin !== 'touched' && !finding.unverified;
-const rank = (finding) => SEVERITY_ORDER.indexOf(finding.severity) * 2 + (isProblem(finding) ? 0 : 1);
+/** Most likely first: a finding without the model's estimate counts as likely, so it is never buried. */
+const likelihoodIndex = (finding) => Math.max(0, LIKELIHOOD_ORDER.indexOf(finding.likelihood));
+const rank = (finding) => (SEVERITY_ORDER.indexOf(finding.severity) * 2 + (isProblem(finding) ? 0 : 1)) * LIKELIHOOD_ORDER.length + likelihoodIndex(finding);
+/** Rare or very rare: the review's own estimate that it needs a hand edit or two failures at once. */
+const isUnlikely = (finding) => likelihoodIndex(finding) >= LIKELIHOOD_ORDER.indexOf('rare');
 const where = (finding) => `\`${finding.file}${finding.line ? `:${finding.line}` : ''}\``; // plain, for the agent's list
 
 /**
@@ -58,6 +62,19 @@ export function themedImage(name, height = 18) {
   return `<picture><source media="(prefers-color-scheme: dark)" srcset="${ASSETS_URL}/${name}-dark.svg"><img src="${ASSETS_URL}/${name}.svg" alt="${name}" height="${height}" align="absmiddle"></picture>`;
 }
 const badge = (name) => (BADGES.has(name) ? themedImage(name) : name);
+
+const LIKELIHOOD_WORD = { likely: 'Likely', uncommon: 'Uncommon', rare: 'Rare', 'very rare': 'Very rare' };
+/**
+ * The model's likelihood under a finding, small (<sub>) so the title stays what is read first: a signal meter, the word
+ * and what it needs. Null when the model gave none (an older review, a failed field).
+ * @param {object} finding
+ */
+export function likelihoodLine(finding) {
+  if (!LIKELIHOOD_ORDER.includes(finding.likelihood)) return null;
+  const file = `likelihood-${finding.likelihood.replace(' ', '-')}`;
+  const meter = `<picture><source media="(prefers-color-scheme: dark)" srcset="${ASSETS_URL}/${file}-dark.svg"><img src="${ASSETS_URL}/${file}.svg" alt="" height="11" align="absmiddle"></picture>`;
+  return `<sub>${meter} **${LIKELIHOOD_WORD[finding.likelihood]}**${finding.needs ? ` · needs ${flat(finding.needs)}` : ''}</sub>`;
+}
 const PROMPT_SUMMARY = `<summary>${themedImage('robot', 16)} Prompt for your coding agent</summary>`;
 
 /** GitHub alert per finding: red for critical, orange for major, blue for minor, purple for maintainability (green reads as fixed). */
@@ -79,6 +96,7 @@ export function agentPrompt(finding) {
   const text = [
     `In \`${finding.file}\`${finding.line ? ` around line ${finding.line}` : ''}: ${flat(finding.title)}`,
     finding.why && `Why: ${flat(finding.why)}`,
+    LIKELIHOOD_ORDER.includes(finding.likelihood) && `Likelihood (the review's estimate): ${finding.likelihood}${finding.needs ? `, needs ${flat(finding.needs)}` : ''}`,
     finding.fix && `Suggested fix: ${flat(finding.fix)}`,
     finding.status === 'plausible' && `Not certain: ${flat(finding.reason || 'it depends on something the review could not see')}`,
     'Check it against the current code first. If it still applies, make the smallest change that fixes it and run the related tests. If it does not, say why and leave the code as it is.',
@@ -100,7 +118,8 @@ export function findingBlock(finding, { where = null, extra = [], prompt = true 
     finding.fix && `**Fix:** ${flat(finding.fix)}`,
     finding.status === 'plausible' && `**To check:** ${flat(finding.reason || 'it depends on something the review could not see')}`,
   ].filter(Boolean);
-  return [`> [!${alertOf(finding)}]`, `> **${flat(finding.title)}**`, `> ${meta}`, ...(body.length ? ['>', ...body.map((line) => `> ${line}`)] : []), '', ...(prompt ? agentPrompt(finding) : [])];
+  const likelihood = likelihoodLine(finding);
+  return [`> [!${alertOf(finding)}]`, `> **${flat(finding.title)}**`, `> ${meta}${likelihood ? `<br>${likelihood}` : ''}`, ...(body.length ? ['>', ...body.map((line) => `> ${line}`)] : []), '', ...(prompt ? agentPrompt(finding) : [])];
 }
 
 /**
@@ -115,7 +134,10 @@ function headline(result, groups) {
   // the error as data (~100 Bugsnag errors an hour) in the bench against plain Haiku (proposal 3.7).
   const touched = groups.touched.filter(isProblem).length;
   const others = shown.length - bugs + groups.touched.length - touched + groups.hidden.length;
-  const parts = [bugs ? `${bugs} to fix` : 'nothing blocking', touched && `${touched} already there`, !bugs && others && `${others} to consider`].filter(Boolean);
+  // every open finding rare or very rare: said in the title, so nobody feels the list must be emptied
+  const open = [...shown, ...groups.touched, ...groups.hidden];
+  const allRare = open.length > 0 && open.every(isUnlikely);
+  const parts = [bugs ? `${bugs} to fix` : 'nothing blocking', touched && `${touched} already there`, !bugs && others && `${others} to consider${allRare ? ', all rare' : ''}`].filter(Boolean);
   return parts.length === 1 && !bugs ? 'all clear' : parts.join(' · ');
 }
 
@@ -150,7 +172,14 @@ function countsRow(groups) {
 /** The pill a finding is listed under: its severity, or maintainability, the same split as the counts row. */
 const pillOf = (finding) => (isProblem(finding) ? (finding.severity ?? finding.kind) : 'maintainability');
 
-const oneLine = (finding, linkBase, extra = '') => `- ${badge(pillOf(finding))} ${location(finding, linkBase)} ${flat(finding.title)}${extra}`;
+/**
+ * A finding as a list line, its likelihood under it. In a list of one severity the section title already shows the pill,
+ * so `pill: false` leaves it out of each line (the same word twice per line was noise).
+ */
+const oneLine = (finding, linkBase, extra = '', { pill = true } = {}) => {
+  const likelihood = likelihoodLine(finding);
+  return `- ${pill ? `${badge(pillOf(finding))} ` : ''}${location(finding, linkBase)} ${flat(finding.title)}${extra}${likelihood ? `<br>${likelihood}` : ''}`;
+};
 
 /** A collapsed section's title: its pill and the words after it (the pill's alt text starts the phrase), then the count. */
 const sectionTitle = (pill, words, count) => `${themedImage(pill)} ${words} (${count})`;
@@ -203,7 +232,7 @@ export function renderSummary(result) {
   // maintainability gets its own list, so a maintainability finding of a hidden severity is not counted as that severity
   for (const pill of [...SEVERITY_ORDER, 'maintainability']) {
     const hidden = groups.hidden.filter((f) => pillOf(f) === pill);
-    lines.push(...details(sectionTitle(pill, 'findings', hidden.length), hidden.map((f) => oneLine(f, linkBase, f.origin === 'touched' ? ' (already there)' : ''))));
+    lines.push(...details(sectionTitle(pill, 'findings', hidden.length), hidden.map((f) => oneLine(f, linkBase, f.origin === 'touched' ? ' (already there)' : '', { pill: false }))));
   }
   lines.push(...details(sectionTitle('fixed', 'by this push', groups.fixed.length), groups.fixed.map((f) => oneLine(f, linkBase))));
   const dismissed = result.dismissed ?? [];
@@ -258,6 +287,7 @@ export function renderFindingsList(state) {
   open.forEach((f, index) => {
     lines.push(`${index + 1}. **${f.severity}** ${where(f)}. ${f.title} (id ${f.id}${f.status === 'plausible' ? ', plausible' : ''}${f.origin === 'touched' ? ', already there before this pull request' : ''}${f.posted ? ', has a thread on its line' : ''})`);
     if (f.why) lines.push(`   Why: ${f.why}`);
+    if (LIKELIHOOD_ORDER.includes(f.likelihood)) lines.push(`   Likelihood (the review's estimate): ${f.likelihood}${f.needs ? `, needs ${f.needs}` : ''}`);
     if (f.fix) lines.push(`   Fix: ${f.fix}`);
     if (f.status === 'plausible' && f.reason) lines.push(`   To check: ${f.reason}`);
     if (typeof f.suggestion === 'string') lines.push(`   Suggested replacement for lines ${f.anchor_start ?? f.anchor}-${f.anchor}:`, '   ```', ...f.suggestion.split('\n').map((l) => `   ${l}`), '   ```');

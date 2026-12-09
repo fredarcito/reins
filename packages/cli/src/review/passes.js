@@ -2,7 +2,7 @@
 // Two passes (find, then verify) caught almost twice the known bugs of one pass in phase 0
 // (docs/proposals/ai-review.md, 3.5): the first lists every candidate, the second checks each one in the code.
 import { createHash } from 'node:crypto';
-import { SEVERITY_ORDER } from './config.js';
+import { LIKELIHOOD_ORDER, SEVERITY_ORDER } from './config.js';
 
 export const KINDS = ['bug', 'security', 'performance', 'maintainability'];
 export const STATUSES = ['confirmed', 'plausible', 'rejected', 'fixed'];
@@ -102,6 +102,21 @@ const ORIGIN = [
   '"origin": "change" when this change introduced the problem or breaks it; "touched" when the same problem was already',
   'there before and this change only moves or rewrites those lines. Do not reject a problem only because it predates the',
   'change when it sits in lines the change moves or rewrites: mark it "touched" (it is shown apart and does not block).',
+].join('\n');
+
+/**
+ * How likely each finding is to happen, and what it needs: shown under the finding, so a person can weigh a real but
+ * improbable case without reading the whole finding (PR #4: late pushes brought mostly cases that need two failures or a
+ * hand edit). Steps a model can answer from the trigger, not a percentage it would make up.
+ */
+const LIKELIHOOD = [
+  '"likelihood", how often this happens, judged from what must be true for it to happen:',
+  '- "likely": in normal use, with the setup most people have (a request that fails, an empty list, a second click);',
+  '- "uncommon": with a valid but less usual setup or input (an option few people set, a quoted value, Windows line endings);',
+  '- "rare": only after someone edits something by hand outside the normal path, or in a state the tools never write;',
+  '- "very rare": only when two separate things fail at the same time (the disk fails between two writes).',
+  '"needs": what must happen for it, as a short phrase that follows "needs" (for example "a key mapped by hand and the',
+  'config deleted", "npm to fail mid-install"), at most 15 words.',
 ].join('\n');
 
 /**
@@ -224,10 +239,11 @@ export function verifyInstructions(prefix, change, candidates, open) {
     '',
     SEVERITY,
     ORIGIN,
+    LIKELIHOOD,
     '',
     `End your answer with one fenced \`\`\`json block: {"findings": [ ... ], "overview": "..."}, one entry per candidate and per open`,
-    `finding, each with ${FINDING_FIELDS}, "status", "severity", "origin", "why" (what goes wrong and when), "fix", "reason",`,
-    'and "id" for the open findings (keep it).',
+    `finding, each with ${FINDING_FIELDS}, "status", "severity", "origin", "likelihood", "needs", "why" (what goes wrong and when),`,
+    '"fix", "reason", and "id" for the open findings (keep it).',
     OVERVIEW,
     ANCHOR_FIELDS,
     '',
@@ -257,9 +273,10 @@ export function singleInstructions(prefix, change, open) {
     '',
     SEVERITY,
     ORIGIN,
+    LIKELIHOOD,
     '',
     `End your answer with one fenced \`\`\`json block: {"findings": [ ... ], "overview": "..."}, each finding with ${FINDING_FIELDS},`,
-    '"status", "severity", "origin", "why" (what goes wrong and when), "fix", "reason", and "id" for the open findings',
+    '"status", "severity", "origin", "likelihood", "needs", "why" (what goes wrong and when), "fix", "reason", and "id" for the open findings',
     '(keep it). An empty list if there is nothing.',
     OVERVIEW,
     ANCHOR_FIELDS,
@@ -404,6 +421,9 @@ export function validateFindings(raw, { files, openIds = new Map(), stage, sha }
         // A finding first seen as the change's own stays so: on a later push the model sees only that push, and the
         // lines this pull request wrote look "already there" to it. Only a finding first seen as touched can be corrected.
         origin: previous && previous.origin !== 'touched' ? 'change' : ORIGINS.includes(item.origin) ? item.origin : previous?.origin ?? 'change',
+        // the model's estimate; a finding found again without one keeps the last push's
+        likelihood: LIKELIHOOD_ORDER.includes(item.likelihood) ? item.likelihood : previous?.likelihood ?? null,
+        needs: clip(item.needs).replace(/^needs\s+/i, '').replace(/\.$/, '') || previous?.needs || null,
         why: clip(item.why),
         fix: clip(item.fix),
         reason: clip(item.reason),

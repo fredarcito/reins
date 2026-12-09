@@ -54,11 +54,25 @@ function robot(color) {
   ].join('\n');
 }
 
+/**
+ * The likelihood meter under each finding: three signal bars, as many filled as the step is likely (very rare: none).
+ * Drawn in the text color of each theme, so it reads next to the grey line without competing with the severity pills.
+ */
+const LIKELIHOOD_BARS = { likely: 3, uncommon: 2, rare: 1, 'very-rare': 0 };
+function meter(filled, color) {
+  const bars = [0, 1, 2].map((i) => `<rect x="${i * 5}" y="${8 - i * 4}" width="3.2" height="${4 + i * 4}" rx="0.8" fill="${color}" fill-opacity="${i < filled ? 0.9 : 0.4}"/>`);
+  return [`<svg xmlns="http://www.w3.org/2000/svg" width="14" height="12" viewBox="0 0 14 12" role="img" aria-label="likelihood">`, ...bars, '</svg>', ''].join('\n');
+}
+
 mkdirSync(outDir, { recursive: true });
+for (const [name, filled] of Object.entries(LIKELIHOOD_BARS)) {
+  writeFileSync(path.join(outDir, `likelihood-${name}.svg`), meter(filled, '#1f2328'));
+  writeFileSync(path.join(outDir, `likelihood-${name}-dark.svg`), meter(filled, '#e6edf3'));
+}
 for (const [label, [light, dark]] of Object.entries(BADGES)) {
   writeFileSync(path.join(outDir, `${label}.svg`), pill(label, light));
   writeFileSync(path.join(outDir, `${label}-dark.svg`), pill(label, dark));
 }
 writeFileSync(path.join(outDir, 'robot.svg'), robot('#59636e'));
 writeFileSync(path.join(outDir, 'robot-dark.svg'), robot('#9198a1'));
-console.log(`wrote ${Object.keys(BADGES).length * 2 + 2} images to ${path.relative(process.cwd(), outDir)}/`);
+console.log(`wrote ${(Object.keys(BADGES).length + Object.keys(LIKELIHOOD_BARS).length) * 2 + 2} images to ${path.relative(process.cwd(), outDir)}/`);
