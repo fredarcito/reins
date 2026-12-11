@@ -69,12 +69,6 @@ Every step has the same shape: **what to run**, ✅ **what you should see**, and
 
 ## Part 1 · Install reins
 
-```mermaid
-flowchart LR
-    s1["1 · Branch"] --> s2["2 · Packages"] --> s3["3 · Git hook"] --> s4["4 · Connect"] --> s5["5 · Draft"]
-    s5 --> s6["6 · Review<br/>with the agent"] --> s7["7 · Freeze"] --> s8["8 · Push"] --> s9["9 · Protect main"]
-```
-
 ### Step 1 · Make a new branch
 
 Everything here goes in one pull request. In your project's folder:
