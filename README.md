@@ -26,50 +26,90 @@ for the agents you already use: Claude Code, Codex, Cursor or any other.
 
 </div>
 
-## What it does
+<table>
+<tr>
+<td width="33%" valign="top">
 
-- 🧠 **Your project's context lives in files.** Each area of the code gets a short note (what it does, why, its traps) in `.reins/notes/`, kept in git. When the agent works on that area, reins hands it the note first. No hidden memory: anyone can read and edit the notes.
-- 🤖 **A review that knows your project** *(optional)*. One comment per pull request push, checked against your notes, your plan and your team's own checklist: bugs, security and performance first, each with the fix. It runs on your own AI provider (Anthropic, OpenAI, Google, DeepSeek…) for a few cents per push.
-- 🔒 **Your architecture becomes a check.** You write down which code may use which. A commit that breaks it is stopped, with the reason and the fix, whatever agent wrote it.
+### 🧠 Knowledge
 
-**Who it is for:** teams that write code with AI agents and are tired of explaining the same project to them every session: in a project with several areas or layers (a frontend with features and shared code, a Rails app, a Rust workspace), where the team's decisions and boundaries should hold no matter who or what writes the code.
+Each area of the code gets a short note: what it does, its decisions and its traps. The agent receives it **before** it writes code, in every session, whatever agent you use.
 
-## Install
+[How it works ↓](#-your-projects-knowledge-before-it-writes-code)
 
-In the root of your project, with Node 22 or newer. Works with Vite + React, Next, Ruby on Rails and Rust. The commands use pnpm, which we recommend; with npm, write `npm install -D` and `npx reins` instead.
+</td>
+<td width="33%" valign="top">
+
+### 🤖 Review
+
+Every pull request push gets one comment, checked against **your** notes, plan and checklist: bugs, security and performance first. On your own AI provider, for cents. *Optional.*
+
+[How it works ↓](#-a-review-that-knows-your-project)
+
+</td>
+<td width="33%" valign="top">
+
+### 🔒 Architecture
+
+You write down which code may use which. A commit that breaks it is stopped with the reason and the fix, whoever or whatever wrote it.
+
+[How it works ↓](#-a-check-for-what-must-never-slip)
+
+</td>
+</tr>
+</table>
+
+**Who it is for:** teams that write code with AI agents and are tired of explaining the same project to them every session, in a project with several areas or layers (a frontend with features and shared code, a Rails app, a Rust workspace).
+
+<br>
+
+## 🚀 Install
+
+From the root of your project, with **Node 22** or newer.
+
+| Your stack | Language adapter |
+| --- | --- |
+| Vite + React, Next (JS / TS) | `@agentreins/adapter-js` |
+| Ruby on Rails | `@agentreins/adapter-rails` |
+| Rust (a Cargo crate or workspace) | `@agentreins/adapter-rust` |
 
 ```bash
-# 1. Install the packages (Rails: @agentreins/adapter-rails · Rust: @agentreins/adapter-rust)
+# 1 · Install the CLI and your stack's adapter
 pnpm add -D @agentreins/cli @agentreins/adapter-js
 
-# 2. Connect it to the repo: a check before each commit, the same check on GitHub, a .reins/ folder
-#    (it only adds files, never overwrites yours)
+# 2 · Connect it to the repo: a check before each commit, the same check on GitHub, a .reins/ folder
+#     (it only adds files, never overwrites yours)
 pnpm reins install
 
-# 3. reins reads your code and drafts the plan (.reins/architecture.yml) and one note per area
+# 3 · reins reads your code and drafts the plan (.reins/architecture.yml) and one note per area
 pnpm reins init
 ```
 
-4. **Review the draft with your agent.** The draft describes the code as it is today; you decide what it should be. In Claude Code: `/reins-arch`, then `/reins-notes`. With another agent, ask: *"review .reins/init-report.md and propose changes to .reins/architecture.yml"*, then *"fill in the TODO lines of the notes in .reins/notes/"*.
-5. **Accept the problems that already exist, and commit.**
+**4 · Review the draft with your agent.** The draft describes the code as it is today; you decide what it should be. In Claude Code: `/reins-arch`, then `/reins-notes`. With another agent, ask: *"review .reins/init-report.md and propose changes to .reins/architecture.yml"*, then *"fill in the TODO lines of the notes in .reins/notes/"*.
 
-   ```bash
-   pnpm reins check --update-baseline
-   pnpm reins check                     # must say: Result: pass
-   git add -A && git commit -m "Add reins"
-   ```
+**5 · Accept the problems that already exist, and commit.**
 
-   Your code probably breaks the plan in a few places already. You don't have to fix them today: the first command writes them down in `.reins/baseline.json` (the "baseline"). From then on those are tolerated, and only **new** problems stop a commit. When you fix an old one, it leaves the list.
+```bash
+pnpm reins check --update-baseline
+pnpm reins check                     # must say: Result: pass
+git add -A && git commit -m "Add reins"
+```
 
-6. **Make the check required on GitHub.** In the repo's settings, protect `main` so a pull request can only merge when the **reins** check passes. The check before each commit can be skipped on someone's computer; a required check on GitHub cannot.
+Your code probably breaks the plan in a few places already. You don't fix them today: the first command writes them down in `.reins/baseline.json`, and from then on only **new** problems stop a commit.
 
-→ Each step with what you should see and what to do when something fails: **[docs/getting-started.md](docs/getting-started.md)**
+**6 · Make the check required on GitHub.** Protect `main` so a pull request merges only when the **reins** check passes. The check before each commit can be skipped on a computer; a required check on GitHub cannot.
 
-## What your agent gets
+> [!TIP]
+> With npm, write `npm install -D` and `npx reins`. Each step with what you should see, and what to do when something fails: **[getting started](docs/getting-started.md)**.
 
-### Your project's knowledge, before it writes code
+<br>
 
-Each area has a short note in `.reins/notes/`: what it does, the decisions with their why, and the traps. When the agent opens a file of that area, reins hands it the note first, in every session and with any agent. This is what it receives before editing the cart:
+## 🎯 What your agent gets
+
+### 🧠 Your project's knowledge, before it writes code
+
+> Written once, read by every agent, every session.
+
+Each area has a short note in `.reins/notes/`. When the agent opens a file of that area, reins hands it the note first. This is what it receives before editing the cart:
 
 ```markdown
 ## Purpose
@@ -82,21 +122,27 @@ Cart state and totals for the checkout.
 - `clear()` keeps the coupon on purpose: the coupon belongs to the session, not to the cart.
 ```
 
-`reins init` drafts the notes from your code; your agent fills them in with you (`/reins-notes`), and closing a task (`/reins-done`) adds what was learned. The note is in git, so the next session, and the next teammate, start from it.
+`reins init` drafts the notes from your code, your agent fills them in with you (`/reins-notes`), and closing a task (`/reins-done`) adds what was learned. The notes are in git: the next session, and the next teammate, start from them.
 
-### A review that knows your project *(optional)*
+### 🤖 A review that knows your project
 
-Every push to a pull request gets one comment: what the change does, then the problems, bugs, security and performance first, each with the fix. It reads the change together with your notes, your plan and your team's checklist (`.reins/review/checklist.md`), so it catches what a generic reviewer can't: a decision the change goes against, a trap it walks into. It never changes your code.
+> One comment per push, checked against what your team knows. *Optional.*
 
-It runs on your own AI provider (Anthropic, OpenAI, Google, Groq, DeepSeek, Qwen…): a few cents per push, not a seat per developer. It can be paused for a few days with one repository variable.
+It reads the change together with your notes, your plan and your team's checklist (`.reins/review/checklist.md`), so it catches what a generic reviewer can't: a decision the change goes against, a trap it walks into. Bugs, security and performance first, each with the fix. It never changes your code.
+
+| 💸 Cost | 🔌 Providers | 🎛️ Control |
+| --- | --- | --- |
+| A few cents per push, on your own AI provider: not a seat per developer | Anthropic (default), OpenAI, Google, Groq, DeepSeek, Qwen… | Skip one pull request with a label; pause it for a few days with one repository variable |
 
 ```bash
-pnpm reins install --review    # Anthropic by default; --provider openai, google or groq; any other: --model deepseek/deepseek-v4-flash
+pnpm reins install --review    # then save the provider's key as a GitHub secret and open a pull request
 ```
 
-Then save the provider's key as a GitHub secret and open a pull request. Step by step: **[getting started, part 2](docs/getting-started.md#part-2--turn-on-the-ai-review)**.
+Step by step, with other providers: **[getting started, part 2](docs/getting-started.md#part-2--turn-on-the-ai-review)**.
 
-### A check for what must never slip
+### 🔒 A check for what must never slip
+
+> Your architecture, checked on every commit and pull request.
 
 You write down which code may use which in `.reins/architecture.yml`. Say shared helpers in `src/lib` may not import features, and an agent writes `import { CartSummary } from '@/features/cart'` in `src/lib/money.js`. The commit is stopped:
 
@@ -108,20 +154,24 @@ You write down which code may use which in `.reins/architecture.yml`. Say shared
 
 The agent reads the **Why** and the **Fix**, corrects it and commits again. The same check runs on GitHub, so skipping it on a computer doesn't get the change merged.
 
-## What you get
+<br>
 
-| Without reins | With reins |
-| --- | --- |
-| You explain the same conventions to the agent every session | They are in the area's note, and reach the agent before it writes code |
-| A week later, the agent reads a whole module again to find out what it does and why | The module's note tells it in a few lines |
-| A long chat with the agent gets summarized to save space, and the task's decisions are lost | The task's notes are in a file, and come back to the agent by themselves |
-| A generic review flags style and misses that the change breaks a team decision | The review reads your notes and checklist, and costs cents per push |
-| A shared helper imports from a feature. Someone spots it in review, or nobody does | The commit is stopped; the agent reads the fix and corrects it |
-| Adopting rules means fixing all the old problems first | Old problems are written down and tolerated; only new ones fail |
+## ⚖️ Without and with reins
+
+| | Without reins | With reins |
+| :---: | --- | --- |
+| 🧠 | You explain the same conventions to the agent every session | They are in the area's note, and reach the agent before it writes code |
+| 🧠 | A week later, the agent reads a whole module again to find out what it does and why | The module's note tells it in a few lines |
+| 🧠 | A long chat gets summarized to save space, and the task's decisions are lost | The task's notes are in a file, and come back to the agent by themselves |
+| 🤖 | A generic review flags style and misses that the change breaks a team decision | The review reads your notes and checklist, for cents per push |
+| 🔒 | A shared helper imports from a feature. Someone spots it in review, or nobody does | The commit is stopped; the agent reads the fix and corrects it |
+| 🔒 | Adopting rules means fixing all the old problems first | Old problems are written down and tolerated; only new ones fail |
 
 No lock-in: a Node command line tool and plain Markdown files in your repo. No service, no account, no telemetry.
 
-## Day to day
+<br>
+
+## 💬 Day to day
 
 After setup, **people talk to their agent, and the agent runs reins**. Nobody on the team needs to learn its commands.
 
@@ -131,7 +181,7 @@ flowchart LR
     notes --> code["It writes the code"]
     code --> hook{"reins check<br/>on commit"}
     hook -- "breaks a rule" --> code
-    hook -- "ok" --> pr["Pull request:<br/>the same check on GitHub"]
+    hook -- "ok" --> pr["Pull request:<br/>check and AI review"]
     pr --> main["Merge to main"]
 ```
 
@@ -140,22 +190,27 @@ flowchart LR
 | Start a task | *"add a coupon field to the cart"* |
 | Pick a task up in a new session | *"continue the coupon task"* |
 | Close a task | *"close the task"* (in Claude Code: `/reins-done`) |
+| Add a rule for the review | *"add to our review checklist: user-facing text goes through t()"* |
 
-More requests and how a task goes from start to pull request: **[team guide](docs/team-guide.md)**.
+More requests, and how a task goes from start to pull request: **[team guide](docs/team-guide.md)** · short answers: **[FAQ](docs/faq.md)**.
 
-## More that comes with it
+<br>
+
+## 🧰 More that comes with it
 
 These pieces are there from the start; your agent uses them when they help.
 
 | Piece | What it does |
 | --- | --- |
-| Task notebooks | A file per task with its goal, steps and next step, so a task can span several sessions |
-| Impact | Before changing a shared file, the agent sees which areas use it |
-| Architecture map | A comment on every pull request with the new dependencies between areas |
-| Backlog | Improvements found in audits are kept in a list, so the next audit doesn't start from zero |
-| Doctor | `pnpm reins doctor` warns when a note fell behind its code or something is not in place |
+| 📓 Task notebooks | A file per task with its goal, steps and next step, so a task can span several sessions |
+| 🎯 Impact | Before changing a shared file, the agent sees which areas use it |
+| 🗺️ Architecture map | A comment on every pull request with the new dependencies between areas |
+| 📋 Backlog | Improvements found in audits are kept in a list, so the next audit doesn't start from zero |
+| 🩺 Doctor | `pnpm reins doctor` warns when a note fell behind its code or something is not in place |
 
-## Updating
+<br>
+
+## 🔄 Updating
 
 ```bash
 pnpm reins update    # updates the packages and reins' own files; never touches your notes, plan or baseline
@@ -164,7 +219,9 @@ pnpm reins doctor    # checks that everything is in place
 
 Commit what changed (`.reins/`, `.claude/`, `AGENTS.md`). Details: [docs/updating.md](docs/updating.md) · [changelog](CHANGELOG.md).
 
-## How it works
+<br>
+
+## ⚙️ How it works
 
 Everything in reins falls on one side of this line:
 
@@ -174,14 +231,16 @@ Everything in reins falls on one side of this line:
 | The baseline: old problems tolerated, new ones fail | Skills (`/reins-done`, `/reins-notes`…) |
 | The required **reins** check on `main` | Sizing each task before starting |
 
-The left side holds no matter what the agent does. The right side is short Markdown that reaches the agent at the right moment: a module's note when it opens the module, the task's notebook when a session starts.
+The left side holds no matter what the agent does. The right side is short Markdown that reaches the agent at the right moment: a module's note when it opens the module, the task's notebook when a session starts. The check has four rules: `layer-direction` (lower layers never import upper ones), `domain-boundary` (areas use each other only through their public entry file), `no-cycles` (no imports in a loop), and `next-server-client` for Next.
 
-- **The check** has four rules: `layer-direction` (lower layers never import upper ones), `domain-boundary` (areas use each other only through their public entry file), `no-cycles` (no imports in a loop), and `next-server-client` for Next.
-- **A note** is one `.reins/notes/<area>.md` in git: purpose, map, decisions with their why, and traps ([example above](#your-projects-knowledge-before-it-writes-code)).
+**In depth:** [how it works](docs/how-it-works.md) · [notes and notebooks](docs/context-between-sessions.md) · [every command](docs/commands.md) · [`architecture.yml` reference](docs/architecture-yml.md) · [a full tour with real output](docs/walkthrough.md)
 
-→ In depth: [how it works](docs/how-it-works.md) · [notes and notebooks](docs/context-between-sessions.md) · [every command](docs/commands.md) (or `pnpm reins --help`) · [`architecture.yml` reference](docs/architecture-yml.md) · [a full tour with real output](docs/walkthrough.md)
+<br>
 
-## Developing this repo
+<details>
+<summary><b>🛠️ Developing this repo</b></summary>
+
+<br>
 
 Requirements: Node 22 or newer, pnpm.
 
@@ -195,4 +254,10 @@ pnpm pack:all   # tarballs in .tarballs/ to install in another repo
 
 Packages: `packages/core` (framework-agnostic checks), `packages/cli` (the `reins` command), `packages/adapters/*` (JavaScript, Rails, Rust). Templates copied into consumer repos live in `templates/`, test repos in `examples/`, the landing page in `site/`. Dependency direction: `cli` → `adapters` → `core`. How to contribute: [CONTRIBUTING.md](CONTRIBUTING.md). Rules for agents working here: [AGENTS.md](AGENTS.md). Every other document: [docs/README.md](docs/README.md).
 
-License: [MIT](LICENSE).
+</details>
+
+<div align="center">
+
+<sub>MIT licensed · [LICENSE](LICENSE)</sub>
+
+</div>
