@@ -36,26 +36,26 @@ for the agents you already use: Claude Code, Codex, Cursor or any other.
 
 ## Install
 
-In the root of your project, with Node 22 or newer. Works with Vite + React, Next, Ruby on Rails and Rust.
+In the root of your project, with Node 22 or newer. Works with Vite + React, Next, Ruby on Rails and Rust. The commands use pnpm, which we recommend; with npm, write `npm install -D` and `npx reins` instead.
 
 ```bash
 # 1. Install the packages (Rails: @agentreins/adapter-rails · Rust: @agentreins/adapter-rust)
-npm install -D @agentreins/cli @agentreins/adapter-js
+pnpm add -D @agentreins/cli @agentreins/adapter-js
 
 # 2. Connect it to the repo: a check before each commit, the same check on GitHub, a .reins/ folder
 #    (it only adds files, never overwrites yours)
-npx reins install
+pnpm reins install
 
 # 3. reins reads your code and drafts the plan (.reins/architecture.yml) and one note per area
-npx reins init
+pnpm reins init
 ```
 
 4. **Review the draft with your agent.** The draft describes the code as it is today; you decide what it should be. In Claude Code: `/reins-arch`, then `/reins-notes`. With another agent, ask: *"review .reins/init-report.md and propose changes to .reins/architecture.yml"*, then *"fill in the TODO lines of the notes in .reins/notes/"*.
 5. **Accept the problems that already exist, and commit.**
 
    ```bash
-   npx reins check --update-baseline
-   npx reins check                      # must say: Result: pass
+   pnpm reins check --update-baseline
+   pnpm reins check                     # must say: Result: pass
    git add -A && git commit -m "Add reins"
    ```
 
@@ -128,7 +128,7 @@ Once reins works for you, you can add an AI that reviews every pull request. It 
 It runs on your own account with an AI provider (Anthropic, OpenAI, Google, Groq, DeepSeek, Qwen…), so it needs that provider's API key, saved as a secret on GitHub. With the default model it costs a few cents per push.
 
 ```bash
-npx reins install --review    # Anthropic by default; --provider openai, google or groq; any other: --model deepseek/deepseek-v4-flash
+pnpm reins install --review    # Anthropic by default; --provider openai, google or groq; any other: --model deepseek/deepseek-v4-flash
 ```
 
 Then save the key on GitHub and open a pull request. Step by step, including other providers: **[getting started, part 2](docs/getting-started.md#part-2--turn-on-the-ai-review)**.
@@ -143,13 +143,13 @@ These pieces are there from the start; your agent uses them when they help. They
 | Impact | Before changing a shared file, the agent sees which areas use it |
 | Architecture map | A comment on every pull request with the new dependencies between areas |
 | Backlog | Improvements found in audits are kept in a list, so the next audit doesn't start from zero |
-| Doctor | `npx reins doctor` warns when a note fell behind its code or something is not in place |
+| Doctor | `pnpm reins doctor` warns when a note fell behind its code or something is not in place |
 
 ## Updating
 
 ```bash
-npx reins update    # updates the packages and reins' own files; never touches your notes, plan or baseline
-npx reins doctor    # checks that everything is in place
+pnpm reins update    # updates the packages and reins' own files; never touches your notes, plan or baseline
+pnpm reins doctor    # checks that everything is in place
 ```
 
 Commit what changed (`.reins/`, `.claude/`, `AGENTS.md`). Details: [docs/updating.md](docs/updating.md) · [changelog](CHANGELOG.md).
@@ -180,7 +180,7 @@ Cart state and totals for the checkout.
 - `clear()` keeps the coupon on purpose: the coupon belongs to the session, not to the cart.
 ```
 
-→ In depth: [how it works](docs/how-it-works.md) · [notes and notebooks](docs/context-between-sessions.md) · [every command](docs/commands.md) (or `npx reins --help`) · [`architecture.yml` reference](docs/architecture-yml.md) · [a full tour with real output](docs/walkthrough.md)
+→ In depth: [how it works](docs/how-it-works.md) · [notes and notebooks](docs/context-between-sessions.md) · [every command](docs/commands.md) (or `pnpm reins --help`) · [`architecture.yml` reference](docs/architecture-yml.md) · [a full tour with real output](docs/walkthrough.md)
 
 ## Status
 

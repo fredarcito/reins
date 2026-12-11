@@ -1,6 +1,6 @@
 # Installing reins in the team's repos (without publishing)
 
-The packages are on npm (`npm install -D @agentreins/cli @agentreins/adapter-js`). This page is the alternative without a registry: tarballs committed in each repo, so that **CI can install them too**. Useful offline, behind a firewall, or to try a version that is not published yet. Once the packages are installed, the rest of the setup is the same: continue with [Getting started](getting-started.md) from step 2.
+The packages are on npm (`pnpm add -D @agentreins/cli @agentreins/adapter-js`). This page is the alternative without a registry: tarballs committed in each repo, so that **CI can install them too**. Useful offline, behind a firewall, or to try a version that is not published yet. Once the packages are installed, the rest of the setup is the same: continue with [Getting started](getting-started.md) from step 2.
 
 ```mermaid
 flowchart LR
@@ -39,7 +39,7 @@ Verified with npm and pnpm: a fresh clone in another folder installs with `npm c
 
    **yarn**: not tested.
 
-4. `npx reins install`, then `npx reins init`. See [Getting started](getting-started.md).
+4. `pnpm reins install`, then `pnpm reins init`. See [Getting started](getting-started.md).
 
 **Updating:** pack again, replace the files in `vendor/reins/` (the version in the file name changes with each release), run the same install command, commit. Everyone gets it on their next install.
 
