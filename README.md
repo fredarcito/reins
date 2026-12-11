@@ -9,7 +9,7 @@
 Your architecture as a check, your project's context in files, and an AI review of every pull request,<br>
 for the agents you already use: Claude Code, Codex, Cursor or any other.
 
-[![downloads](https://img.shields.io/npm/dt/@agentreins/cli?style=flat-square&labelColor=30363d&logoColor=white&label=downloads&logo=npm&color=57606a)](https://www.npmjs.com/package/@agentreins/cli)
+[![downloads](https://img.shields.io/npm/d18m/@agentreins/cli?style=flat-square&labelColor=30363d&logoColor=white&label=downloads&logo=npm&color=57606a)](https://www.npmjs.com/package/@agentreins/cli)
 [![version](https://img.shields.io/npm/v/@agentreins/cli?style=flat-square&labelColor=30363d&logoColor=white&label=npm&logo=npm&color=57606a)](https://www.npmjs.com/package/@agentreins/cli)
 [![ci](https://img.shields.io/github/actions/workflow/status/fredarcito/reins/ci.yml?branch=main&style=flat-square&labelColor=30363d&logoColor=white&label=ci&logo=githubactions)](https://github.com/fredarcito/reins/actions/workflows/ci.yml)
 [![reins check](https://img.shields.io/github/actions/workflow/status/fredarcito/reins/reins.yml?branch=main&style=flat-square&labelColor=30363d&logoColor=white&label=reins%20check&logo=githubactions)](https://github.com/fredarcito/reins/actions/workflows/reins.yml)
