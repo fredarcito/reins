@@ -287,6 +287,8 @@ Merge your pull request.
 
 > [!IMPORTANT]
 > 🎉 **reins is installed.** Every commit and every pull request is now checked against your plan.
+>
+> **Learn how it works day to day** (how a task goes, notes, skills and agents) in the [team guide](team-guide.md), and share it with your team.
 
 <br>
 
@@ -410,6 +412,8 @@ Open the pull request's **Checks** tab, click the **reins** job, then the **AI r
 
 > [!IMPORTANT]
 > 🎉 **The AI review is on.** Every pull request gets it from now on, and each new push reviews only what changed.
+>
+> How to act on its comments, and what to ask your agent to change: [AI review in the team guide](team-guide.md#ai-review-of-each-pr-optional).
 
 <br>
 

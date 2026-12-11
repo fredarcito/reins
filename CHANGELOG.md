@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **`/reins-skill`: create a team skill by asking.** The sister of `/reins-agent`: it asks what the skill does and when it is used, writes `.reins/skills/<name>/SKILL.md` with a `description` that names the requests that should load it, and runs `reins sync`. When the job is better as an agent (self-contained work that returns a result), it says so. The team guide now explains when to create a skill or an agent, with examples.
+- **`.reins/review/README.md` says the team's checklist adds to reins' base one.** It still said to copy the base checklist there.
+
 ## 0.23.0 · 2026-12-09
 
 The AI review gets faster and quieter: opencode comes from the Actions cache instead of being installed on every push, each finding says how likely it is, and the summary reads more clearly. The 0.22.0 CLI never reached npm (only `@agentreins/core` and the adapters did): this version includes everything in 0.22.0 (see below).
