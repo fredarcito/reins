@@ -19,10 +19,10 @@ for the agents you already use: Claude Code, Codex, Cursor or any other.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.svg">
-  <img src="docs/assets/readme/hero.svg" alt="The same request without reins and with reins: with the cart note, the agent uses integer cents and the server total" width="760">
+  <img src="docs/assets/readme/hero.svg" alt="The same request twice: without reins the agent writes a new button and the app ends up with two styles; with the note of the ui area it uses the existing Button component" width="760">
 </picture>
 
-<br><sub>The same request, twice. Without reins, the agent guesses and you correct it, again next session. With reins, it gets the cart's note first: the decisions and traps your team wrote down.</sub>
+<br><sub>Your agent doesn't know your project's conventions. reins gives it the notes your team wrote, before it writes code.</sub>
 
 </div>
 

@@ -1,26 +1,24 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="888" height="216" viewBox="0 0 888 216" role="img" aria-label="The same request without reins and with reins: with the cart note, the agent uses integer cents and the server total">
+<svg xmlns="http://www.w3.org/2000/svg" width="888" height="216" viewBox="0 0 888 216" role="img" aria-label="The same request twice: without reins the agent writes a new button and the app ends up with two styles; with the note of the ui area it uses the existing Button component">
   <rect x="0.5" y="0.5" width="435" height="215" rx="8" fill="#0d1117" stroke="#30363d"/>
   <path d="M0.5 30 H435.5 V8.5 a8 8 0 0 0 -8 -8 H8.5 a8 8 0 0 0 -8 8 Z" fill="#161b22" stroke="#30363d"/>
-  <text x="218.0" y="19" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#ff7b72">without reins</text>
+  <text x="218.0" y="19" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#ff7b72">the agent guesses</text>
   <g font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12">
-  <text x="16" y="56" textLength="230.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan fill="#6e7681">&gt; </tspan><tspan fill="#e6edf3">add a coupon field to the cart</tspan></text>
-  <text x="16" y="78" textLength="331.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan fill="#9198a1" font-weight="700">agent</tspan><tspan fill="#9198a1"> · reads 14 files to guess how cart works</tspan></text>
-  <text x="16" y="100" textLength="158.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan fill="#9198a1" font-weight="700">agent</tspan><tspan fill="#e6edf3"> · coupon = 19.99</tspan></text>
-  <text x="16" y="122" textLength="324.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan fill="#9198a1" font-weight="700">agent</tspan><tspan fill="#e6edf3"> · total = subtotal - coupon  </tspan><tspan fill="#6e7681">// browser</tspan></text>
-  <text x="16" y="144" textLength="223.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan fill="#ff7b72" font-weight="700">✖ </tspan><tspan fill="#ff7b72">prices are integer cents here</tspan></text>
-  <text x="16" y="166" textLength="223.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan fill="#ff7b72" font-weight="700">✖ </tspan><tspan fill="#ff7b72">the server computes the total</tspan></text>
-  <text x="16" y="188" textLength="302.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan fill="#9198a1" font-weight="700">→ </tspan><tspan fill="#9198a1">you explain it again. Next session, too.</tspan></text>
+  <text x="16" y="56" textLength="280.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan fill="#6e7681">&gt; </tspan><tspan fill="#e6edf3">add a save button to the profile page</tspan></text>
+  <text x="16" y="100" textLength="208.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan fill="#9198a1" font-weight="700">agent</tspan><tspan fill="#e6edf3"> · writes a new &lt;button&gt;</tspan></text>
+  <text x="16" y="122" textLength="280.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan fill="#e6edf3">        with its own colors and padding</tspan></text>
+  <text x="16" y="144" textLength="230.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan fill="#ff7b72" font-weight="700">✖ </tspan><tspan fill="#ff7b72">the app already had a &lt;Button&gt;</tspan></text>
+  <text x="16" y="166" textLength="259.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan fill="#ff7b72" font-weight="700">✖ </tspan><tspan fill="#ff7b72">now there are two styles of button</tspan></text>
+  <text x="16" y="188" textLength="273.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan fill="#9198a1" font-weight="700">→ </tspan><tspan fill="#9198a1">you correct it. Next session, again.</tspan></text>
   </g>
   <rect x="452.5" y="0.5" width="435" height="215" rx="8" fill="#0d1117" stroke="#30363d"/>
   <path d="M452.5 30 H887.5 V8.5 a8 8 0 0 0 -8 -8 H460.5 a8 8 0 0 0 -8 8 Z" fill="#161b22" stroke="#30363d"/>
-  <text x="670.0" y="19" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#3fb950">with reins</text>
+  <text x="670.0" y="19" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#3fb950">the agent knows</text>
   <g font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12">
-  <text x="468" y="56" textLength="230.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan fill="#6e7681">&gt; </tspan><tspan fill="#e6edf3">add a coupon field to the cart</tspan></text>
-  <text x="468" y="78" textLength="151.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan fill="#79c0ff" font-weight="700">reins</tspan><tspan fill="#79c0ff"> · note for cart</tspan></text>
-  <text x="468" y="100" textLength="259.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan fill="#9198a1">  Decision  </tspan><tspan fill="#e6edf3">prices are integer cents</tspan></text>
-  <text x="468" y="122" textLength="295.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan fill="#9198a1">  Trap      </tspan><tspan fill="#e6edf3">the server computes the total</tspan></text>
-  <text x="468" y="144" textLength="223.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan fill="#9198a1" font-weight="700">agent</tspan><tspan fill="#e6edf3"> · coupon = 1999  </tspan><tspan fill="#6e7681">// cents</tspan></text>
-  <text x="468" y="166" textLength="316.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan fill="#9198a1" font-weight="700">agent</tspan><tspan fill="#e6edf3"> · discount applied in the server total</tspan></text>
-  <text x="468" y="188" textLength="280.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan fill="#3fb950" font-weight="700">✔ </tspan><tspan fill="#3fb950">right the first time. The note stays.</tspan></text>
+  <text x="468" y="56" textLength="280.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan fill="#6e7681">&gt; </tspan><tspan fill="#e6edf3">add a save button to the profile page</tspan></text>
+  <text x="468" y="100" textLength="295.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan fill="#79c0ff" font-weight="700">reins</tspan><tspan fill="#79c0ff"> · gives it the note of the ui area:</tspan></text>
+  <text x="468" y="122" textLength="309.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan fill="#e6edf3">        &quot;Buttons: use &lt;Button&gt; from src/ui.</tspan></text>
+  <text x="468" y="144" textLength="237.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan fill="#e6edf3">         Never a plain &lt;button&gt;.&quot;</tspan></text>
+  <text x="468" y="166" textLength="151.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan fill="#9198a1" font-weight="700">agent</tspan><tspan fill="#e6edf3"> · uses &lt;Button&gt;</tspan></text>
+  <text x="468" y="188" textLength="280.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve"><tspan fill="#3fb950" font-weight="700">✔ </tspan><tspan fill="#3fb950">same as every other button in the app</tspan></text>
   </g>
 </svg>
