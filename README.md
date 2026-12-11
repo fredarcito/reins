@@ -32,7 +32,7 @@ for the agents you already use: Claude Code, Codex, Cursor or any other.
 
 ### 🧠 Knowledge
 
-Each area of the code gets a short note: what it does, its decisions and its traps. The agent receives it **before** it writes code, in every session, whatever agent you use.
+Every area of your code carries its own knowledge: what it does, the decisions behind it and the traps to avoid. Your agent **knows it before** it writes code, in every session, whatever agent you use.
 
 [How it works ↓](#-your-projects-knowledge-before-it-writes-code)
 
@@ -41,7 +41,7 @@ Each area of the code gets a short note: what it does, its decisions and its tra
 
 ### 🤖 Review
 
-Every pull request push gets one comment, checked against **your** notes, plan and checklist: bugs, security and performance first. On your own AI provider, for cents. *Optional.*
+Reviews that are more precise because they start from **your project's knowledge**, not from guesses: every push to a pull request is checked against what your team decided. Bugs, security and performance first, on your own AI provider, for cents. *Optional.*
 
 [How it works ↓](#-a-review-that-knows-your-project)
 
