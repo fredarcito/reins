@@ -28,7 +28,7 @@ export function stablePrefix(d) {
     d.checklist.trim(),
     '',
     ...(d.notes.length
-      ? ['## Module notes of the touched paths', '', 'They hold decisions and traps of each module: a change that breaks one is a finding.', '', ...d.notes.flatMap((n) => [`### ${n.file}`, '', n.body.trim(), ''])]
+      ? ['## Module notes of the touched paths', '', 'They hold decisions, traps and the setups each module supports (an option turned off, a folder git ignores): a change that breaks one is a finding, and so is an instruction the change writes that fails in one of those setups.', '', ...d.notes.flatMap((n) => [`### ${n.file}`, '', n.body.trim(), ''])]
       : []),
   ].join('\n');
 }
@@ -143,6 +143,9 @@ const LENSES = [
   '8. State kept between runs: what does this code save for next time (a cache, local storage, a stored marker or file, a',
   '   row), and does the next run, a retry or a run that sees only part of the work read it the same way? Can a later run',
   '   that sees less overwrite what an earlier one decided?',
+  '9. Instructions for people or agents (docs, skills, prompts, messages): does each step still hold in every setup the code',
+  '   and the module notes describe (a feature turned off, a file git ignores, a default someone changed)? A step that only',
+  '   works in the usual setup is a finding.',
 ].join('\n');
 
 const FINDING_FIELDS = '"file", "line" (a line in the new version of the file), "kind" ("bug", "security", "performance" or "maintainability"), "title" (one line)';

@@ -14,12 +14,12 @@ A skill is a recipe the agent follows inside the conversation. Team skills live 
    - **Steps:** what the agent does, in order, and where it stops for the person's OK.
    - **Inputs:** what it asks for when the request doesn't say (a name, an area).
 3. Check it doesn't exist already: `ls .reins/skills/ .reins/core/skills/`. If one almost fits, propose changing it instead; to change a reins skill, copy its folder from `.reins/core/skills/` to `.reins/skills/` with the same name.
-4. Pick the name: short, kebab-case, an action or a thing (`new-component`, `hotfix`), unique in `.reins/skills/` and `.reins/core/skills/`. It is typed as `/reins-<name>`.
+4. Pick the name: short, kebab-case, an action or a thing (`new-component`, `hotfix`). A new skill's name is unique in `.reins/skills/` and `.reins/core/skills/`; a copy of a reins skill keeps its name (step 3). It is typed as `/reins-<name>`.
 5. Write `.reins/skills/<name>/SKILL.md` with this shape:
    ```markdown
    ---
    name: <name>
-   description: <what it does and when to use it: the requests that should load it>
+   description: "<what it does and when to use it: the requests that should load it>"
    ---
    # <Title>
 
@@ -28,6 +28,9 @@ A skill is a recipe the agent follows inside the conversation. Team skills live 
    3. <check: `npx reins check` and the tests of what it created>
    4. <tell the person what was done>
    ```
-   The `description` decides when the agent loads it: name the requests, not only the topic. Keep it short (under 40 lines): it is read every time it runs. Rules already in `AGENTS.md` or the notes don't need repeating; point to them.
+   The `description` decides when the agent loads it: name the requests, not only the topic. Keep it in double quotes: a `: ` inside an unquoted value breaks the YAML, and sync skips the skill. Keep the skill short (under 40 lines): it is read every time it runs. Rules already in `AGENTS.md` or the notes don't need repeating; point to them.
 6. Run `npx reins sync`, then `npx reins sync --check` (0 differences).
-7. Tell the person: the file you created, the Claude Code command (`/reins-<name>`), that asking in words works too, and that committing `.reins/skills/<name>/` and `.claude/skills/reins-<name>/` gives it to the whole team.
+7. Tell the person what exists, from the files, not from sync's exit code:
+   - always: `.reins/skills/<name>/SKILL.md`, and that asking in words works with any agent;
+   - only if `.claude/skills/reins-<name>/SKILL.md` exists: the Claude Code command `/reins-<name>`. Not there because the repo turned Claude Code files off (`--skip-claude`) → say so, and that `npx reins sync --claude` turns them back on;
+   - committing `.reins/skills/<name>/` gives it to the whole team. `.claude/` committed too → commit `.claude/skills/reins-<name>/` with it; `.claude/` gitignored → each teammate gets it with their next install, or `npx reins sync --local`.

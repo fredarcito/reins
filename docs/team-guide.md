@@ -173,13 +173,13 @@ They combine: a `release` skill can have a step that says *"launch the reviewer 
 | --- | --- | --- |
 | **Ask your agent** | `/reins-skill` + what it should do: *"/reins-skill new-component: a folder with index.ts, the component and a test"* | `/reins-agent` + what it should do: *"/reins-agent create a tester that writes missing tests for the files I changed"* |
 | **Where it lives** | `.reins/skills/<name>/SKILL.md` | `.reins/agents/<name>.md` |
-| **Then** | `pnpm reins sync` generates `.claude/skills/reins-<name>/` | `pnpm reins sync` generates `.claude/agents/reins-<name>.md` |
+| **Then** | `pnpm reins sync` generates `.claude/skills/reins-<name>/` for Claude Code | `pnpm reins sync` generates `.claude/agents/reins-<name>.md` for Claude Code |
 | **Using it** | `/reins-new-component PriceTag in cart`, or in words (*"create a PriceTag component for the cart"*): the agent loads it when the request matches its `description` | *"use the tester on the files I changed"*; Claude Code may also launch it on its own when the task matches its `description` |
 
-Commit both folders and the whole team has it. The `description` line in the file's frontmatter matters most: it is how the agent decides when to use it, so say what it does **and when**.
+Commit the `.reins/` file and the whole team has it, with its Claude Code copy if the repo commits `.claude/`. A repo that gitignores `.claude/` gets the copy on each machine with the next install (or `pnpm reins sync --local`); one installed with `--skip-claude` gets none until `pnpm reins sync --claude`. The `description` line in the file's frontmatter matters most: it is how the agent decides when to use it, so say what it does **and when**.
 
 > [!TIP]
-> **Should it run at a fixed moment** (the tester after every medium task, say)? `/reins-agent` proposes the line to add to the policy that says when agents run, and waits for your OK.
+> **Should it run at a fixed moment** (the tester after every medium task, say)? `/reins-agent` proposes one line for your part of `AGENTS.md` (*"Before committing → launch the tester agent"*) and waits for your OK.
 
 > [!NOTE]
 > Agents without sub-agents (Codex, Cursor…) follow an agent's file themselves, like a skill: *"follow .reins/agents/tester.md on the files I changed"*.
@@ -396,7 +396,7 @@ Measured on a 37-file PR of this repo (each push reviews only what changed):
 
 </details>
 
-The base checklist and the questions the review asks (logic, contracts, outside input and permissions, unusual values, failure halfway, concurrency and order) are general and come with reins; updating reins improves them for every repo. What only applies to your repo goes in your checklist or in the module notes, which the review reads too.
+The base checklist and the questions the review asks (logic, contracts, outside input and permissions, unusual values, failure halfway, concurrency and order, state between runs, and docs or instructions that only work in the usual setup) are general and come with reins; updating reins improves them for every repo. What only applies to your repo goes in your checklist or in the module notes, which the review reads too.
 
 <br>
 
