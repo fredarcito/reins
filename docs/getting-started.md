@@ -6,7 +6,7 @@
 
 **From zero to a repo where reins checks every commit<br>and an AI reviews every pull request.**
 
-[Before you start](#before-you-start) · [Part 1 · Install](#part-1--install-reins) · [Part 2 · AI review](#part-2--turn-on-the-ai-review) · [Part 3 · Other providers](#part-3--another-ai-provider-deepseek-qwen-kimi) · [Part 4 · Settings](#part-4--change-the-review-settings-by-hand)
+[Before you start](#before-you-start) · [Part 1 · Install](#part-1--install-reins) · [Part 2 · AI review](#part-2--turn-on-the-ai-review) · [Part 3 · Other providers](#part-3--another-ai-provider-deepseek-qwen-kimi) · [Part 4 · Configure the review](#part-4--configure-the-review) · [Part 5 · Your rules](#part-5--make-it-yours)
 
 </div>
 
@@ -17,7 +17,8 @@
 | 🔒 | **[Install reins](#part-1--install-reins)** | Every commit and pull request is checked against your architecture; your agent gets notes about your code | ~30 min |
 | 🤖 | **[Turn on the AI review](#part-2--turn-on-the-ai-review)** *(optional)* | An AI comments on every pull request: bugs, security, performance | ~10 min |
 | 🌏 | **[Another AI provider](#part-3--another-ai-provider-deepseek-qwen-kimi)** *(optional)* | The AI review with DeepSeek, Qwen, Kimi, GLM or any other | ~5 min |
-| ⚙️ | **[Review settings](#part-4--change-the-review-settings-by-hand)** | Cost limit, language, which findings show, your own checklist | When you need it |
+| ⚙️ | **[Configure the review](#part-4--configure-the-review)** | Your own review rules, cost limit, language, which findings show | When you need it |
+| 🧩 | **[Make it yours](#part-5--make-it-yours)** | Your team's rules: conventions, area decisions, the review checklist, your own skills and agents | ~15 min, then whenever a rule is missing |
 
 Every step has the same shape: **what to run**, ✅ **what you should see**, and, folded below it, **what to do if you don't see it**.
 
@@ -340,7 +341,7 @@ Two files changed:
 
 | File | What it is |
 | --- | --- |
-| `.reins/review/config.yml` | The review's settings ([part 4](#part-4--change-the-review-settings-by-hand) explains them) |
+| `.reins/review/config.yml` | The review's settings ([part 4](#part-4--configure-the-review) explains them) |
 | `.github/workflows/reins.yml` | The step that runs the review on GitHub |
 
 <details>
@@ -413,7 +414,7 @@ Open the pull request's **Checks** tab, click the **reins** job, then the **AI r
 > [!IMPORTANT]
 > 🎉 **The AI review is on.** Every pull request gets it from now on, and each new push reviews only what changed.
 >
-> How to act on its comments, and what to ask your agent to change: [AI review in the team guide](team-guide.md#ai-review-of-each-pr-optional).
+> **Next:** tell it what your team cares about, so it checks your rules too ([part 4](#part-4--configure-the-review)). How to act on its comments: [AI review in the team guide](team-guide.md#ai-review-of-each-pr-optional).
 
 <br>
 
@@ -527,9 +528,46 @@ Do [part 2](#part-2--turn-on-the-ai-review) from step 3: get the key from your p
 
 ---
 
-## Part 4 · Change the review settings by hand
+## Part 4 · Configure the review
 
-All the settings are in `.reins/review/config.yml`. Ask your agent to change them (*"don't let a review cost more than 50 cents"*), or edit the file yourself: a line that starts with `#` is off; remove the `#` to turn it on.
+You configure two things: **its rules** (what it checks on every pull request) and **its settings** (cost, language, what it shows). Either way, ask your agent: it edits the file, and the change goes in a pull request so the team sees it.
+
+### Its rules: what the review checks
+
+Out of the box the review checks general things: bugs, security, tests, imports, unusual values, failures halfway ([reins' base checklist](../templates/.reins/core/review/checklist.md)). To make it also check **your team's rules**, tell your agent:
+
+> *"Add to our review checklist: user-facing text goes through t(), never a hard-coded string; prices are integer cents, never floats."*
+
+✅ **You should see:** a new file, `.reins/review/checklist.md`, one rule per line:
+
+```markdown
+- [ ] User-facing text goes through `t()`, never a hard-coded string (a button label, an error message).
+- [ ] Prices are integer cents, never floats (`1999`, not `19.99`).
+```
+
+From the next push, a change that breaks one comes back as a finding. Your rules are added to reins' checklist, never instead of it. How to write a good rule, and where other kinds of rules go: [part 5, step 3](#step-3--add-your-review-checklist).
+
+### Files it skips
+
+Some files aren't worth an AI's time: generated code, translations, fixtures, vendored libraries. Tell your agent:
+
+> *"Make the review skip src/generated and the translation files."*
+
+✅ **You should see:** in `.reins/review/config.yml`, the `ignore` list with one pattern per line:
+
+```yaml
+ignore:
+  - "src/generated/**"
+  - "public/locales/**/*.json"
+```
+
+- **It already skips** lockfiles, minified files (`*.min.*`), `dist/`, `build/` and snapshots (`*.snap`): add only what is yours.
+- **Only the AI review skips them.** `reins check` still checks every file, on every commit.
+- **From the next push** the review leaves them out.
+
+### Its settings
+
+They are in `.reins/review/config.yml`. Ask your agent (*"don't let a review cost more than 50 cents"*, *"review in Spanish"*), or edit the file yourself: a line that starts with `#` is off; remove the `#` to turn it on.
 
 | Setting | What it does | Example |
 | --- | --- | --- |
@@ -540,27 +578,29 @@ All the settings are in `.reins/review/config.yml`. Ask your agent to change the
 | `severities` | Which problems are shown in full; the rest are listed folded | `severities: [critical, major]` |
 | `inline` | Which problems also get a comment on their line | `inline: [critical]`, or `inline: []` for none |
 | `max-findings` | How many problems are shown in full | `max-findings: 6` |
-| `ignore` | Files the review skips | `- "src/generated/**"` |
+| `ignore` | Files the review skips ([see above](#files-it-skips)) | `- "src/generated/**"` |
 
-### Your own checklist
+### On one pull request or one push
 
-To make the review always check something of your team (*"API calls go through src/api"*), write it in `.reins/review/checklist.md`, one line each, starting with `- [ ] `:
-
-```markdown
-- [ ] API calls go through src/api, never fetch() directly
-- [ ] Every button has a label
-```
-
-These lines are added to reins' own checklist; they don't replace it.
-
-### On one pull request only
-
-Add a label to the pull request on GitHub:
-
-| Label | What it does |
+| You want | Do this |
 | --- | --- |
-| `reins:skip-review` | No review for this pull request |
-| `reins:full-review` | Review the whole pull request again, not only the last push |
+| No review on this pull request (a rename, a dependency bump) | The label `reins:skip-review` |
+| The whole pull request reviewed again, not only the last push | The label `reins:full-review`, then push |
+| No review on one push | `[skip ci]` in the commit message |
+
+**Labels.** In the pull request on GitHub, sidebar → **Labels**, or `gh pr edit --add-label reins:skip-review`. The workflow creates both labels the first time it runs. A label is read when the review runs, on the next push, not when you add it:
+
+- **A pull request that never gets a review:** open it as a draft (drafts are not reviewed), add `reins:skip-review`, then mark it ready.
+
+  ```bash
+  gh pr create --draft --title "Rename X to Y" --body "Only a rename"
+  gh pr edit --add-label reins:skip-review
+  gh pr ready
+  ```
+
+- **`reins:full-review`** reviews the whole pull request on every push while it is on: remove it when you are done. *Re-run jobs* in GitHub's Actions tab does not pick it up (it repeats the original event); push instead, even an empty commit: `git commit --allow-empty -m "full review"`.
+
+**`[skip ci]`** is GitHub's, not reins': a commit whose message contains it skips the **whole** workflow on that push, `reins check` included, so a branch rule that requires the check waits for the next push. The review covers what changed since the last review, so the skipped changes are reviewed on the next push anyway. To keep some files out of every review, use `ignore` in the settings above.
 
 ### Turn the review off
 
@@ -573,10 +613,126 @@ Delete `.reins/review/config.yml` and merge that. The step stays in the workflow
 
 ---
 
+## Part 5 · Make it yours
+
+reins works as installed. This part teaches it **your team's rules**, so your agent follows them while it writes code and the review checks them on every pull request. Every step is optional: do the ones you need, in any order. You ask your agent; it writes the files.
+
+First, where each kind of rule goes. The higher in the table, the less it depends on the agent remembering:
+
+| Your rule | Example | Where it goes | What happens |
+| --- | --- | --- | --- |
+| Who may import whom | *"other areas only use cart through its `index.ts`"* | `.reins/architecture.yml` (step 6 of part 1) | **Blocked:** the commit and the PR fail |
+| Code format and patterns | *"no default exports"* | ESLint, Prettier | **Blocked** by the linter |
+| A convention for the whole repo | *"every component lives in its own folder with an `index.ts`"* | `AGENTS.md` ([step 1](#step-1--write-your-teams-conventions)) | The agent reads it in every session |
+| A decision or trap of one area | *"in cart, prices are integer cents"* | The area's note ([step 2](#step-2--teach-an-area-its-decisions)) | The agent reads it when it works there |
+| Something to check on every PR | *"user-facing text goes through `t()`"* | The review checklist ([step 3](#step-3--add-your-review-checklist)) | The AI review flags it |
+| How to create something | *"a component is a folder, `index.ts`, the component and a test"* | A skill ([step 4](#step-4--write-a-recipe-skill)) | The agent follows the recipe |
+| A job to hand over | *"write the missing tests for what I changed"* | An agent ([step 5](#step-5--create-a-helper-agent)) | Your agent launches it and gets back the result |
+
+<br>
+
+### Step 1 · Write your team's conventions
+
+Short rules that apply to the whole repo go in `AGENTS.md`, which every agent reads when a session starts. Tell your agent:
+
+> *"Add to our part of AGENTS.md: every component lives in its own folder with an `index.ts` that re-exports it; hooks live in `use*.ts` files; never use `any`."*
+
+✅ **You should see:** those lines in `AGENTS.md`, **outside** the block between `<!-- reins:rules:start -->` and `<!-- reins:rules:end -->` (reins rewrites that block on every sync).
+
+> [!TIP]
+> Keep it short: `reins doctor` warns past 45 lines (`agents_md.max_lines` in `.reins/doctor.yml`). Anything that only applies to one area goes in its note (step 2), not here.
+
+### Step 2 · Teach an area its decisions
+
+Each area has a note in `.reins/notes/` with its decisions and traps. The agent reads it before it touches that area. Tell your agent:
+
+> *"Add to the cart note: prices are integer cents, never floats; the cart total is computed on the server, never in the browser."*
+
+✅ **You should see:** the lines in `.reins/notes/cart.md`, under **Decisions** or **Traps**.
+
+### Step 3 · Add your review checklist
+
+The AI review checks every pull request against a checklist. reins brings a general one ([`.reins/core/review/checklist.md`](../templates/.reins/core/review/checklist.md): tests, imports, security, unusual values, failures halfway…). Your team adds its own items in `.reins/review/checklist.md`. **That file doesn't exist until you add the first item.** Tell your agent:
+
+> *"Add to our review checklist: new component folders have an index.ts; user-facing text goes through t(), never a hard-coded string."*
+
+✅ **You should see:** `.reins/review/checklist.md`, one item per line, each starting with `- [ ] `:
+
+```markdown
+- [ ] New component folders have an `index.ts` that re-exports the component.
+- [ ] User-facing text goes through `t()`, never a hard-coded string (a button label, an error message).
+- [ ] Prices are integer cents, never floats (`1999`, not `19.99`).
+```
+
+- **Nobody ticks the boxes:** the review reads each line as a question, and an item a change breaks comes back as a finding.
+- **Your items are added to reins' checklist**, never instead of it: write only your own.
+- **A good item can be checked by looking at the diff.** *"Prices are integer cents"* can; *"the code is clean"* can't. An example in parentheses tells the review what to look for.
+
+The `reviewer` agent and `reins review` use the same checklist, so it works without the AI review too.
+
+### Step 4 · Write a recipe (skill)
+
+A skill is a recipe your agent follows step by step, with your conversation and your OK along the way. Tell your agent (`/reins-skill` in Claude Code):
+
+> *"/reins-skill new-component: ask for the name and the area, create its folder with index.ts, the component with typed props and a test, export it from the area's index.ts if other areas use it."*
+
+It asks what it can't guess, writes the recipe and runs `reins sync`.
+
+✅ **You should see:** `.reins/skills/new-component/SKILL.md` and, for Claude Code, `.claude/skills/reins-new-component/SKILL.md` (a generated copy: edit the first one). From now on, *"create a PriceTag component for the cart"* or `/reins-new-component PriceTag in cart` follows the recipe.
+
+<details>
+<summary><b>There is no <code>/reins-new-component</code> in Claude Code</b></summary>
+
+<br>
+
+| Cause | Do this |
+| --- | --- |
+| `.claude/` is in `.gitignore` | Each person runs `pnpm reins sync --local` once (installing dependencies usually does it; `reins check` says when it is missing) |
+| reins was installed with `--skip-claude` | `pnpm reins sync --claude` turns the Claude Code copies back on |
+| The skill was skipped with a warning | Its `description` broke the YAML: keep it in double quotes. Ask your agent to fix it and sync again |
+
+</details>
+
+### Step 5 · Create a helper (agent)
+
+An agent is a separate helper with one job: your agent hands it the work and gets back only the result. Tell your agent (`/reins-agent` in Claude Code):
+
+> *"/reins-agent create a tester that writes the missing tests for the files I changed, and never touches anything else."*
+
+✅ **You should see:** `.reins/agents/tester.md` and, for Claude Code, `.claude/agents/reins-tester.md`.
+
+You never run it yourself. It runs in one of three ways:
+
+1. **You ask:** *"use the tester on the files I changed"*.
+2. **Claude Code picks it** when a task matches its `description`.
+3. **Always at a fixed moment:** `/reins-agent` proposes a line for `AGENTS.md` (*"Before committing → launch the tester agent on the changed files"*) and adds it once you say yes.
+
+> [!NOTE]
+> **Skill or agent?** If the work needs what you already talked about, or your OK in the middle, it is a skill. If you can hand it over in one sentence and wait for the result, it is an agent. More examples: [team guide](team-guide.md#your-own-a-skill-or-an-agent).
+
+### Step 6 · Save and send it
+
+```bash
+git checkout -b team-rules
+git add -A
+git commit -m "Teach reins our team's rules"
+git push -u origin team-rules
+```
+
+Open a pull request: the team sees the rules before they apply, and after the merge everyone's agent follows them.
+
+> [!IMPORTANT]
+> 🎉 **reins knows your team's rules.** Add more whenever a review comment repeats itself or the agent gets the same thing wrong twice: that is the sign a rule is missing.
+
+<br>
+
+---
+
 ## Where to go next
 
 | | |
 | --- | --- |
 | 👥 **Your team's day to day** | The [team guide](team-guide.md). Share it with everyone |
+| ❓ **Quick answers** | [reins in 10 questions](faq.md): task sizes, whose files, where a rule goes, skills and agents |
 | ⬆️ **A new version is out** | `pnpm reins update`, then commit what changed ([updating](updating.md)) |
 | 📚 **Every other guide** | The [documentation map](README.md) |

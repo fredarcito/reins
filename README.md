@@ -15,7 +15,7 @@ for the agents you already use: Claude Code, Codex, Cursor or any other.
 [![reins check](https://img.shields.io/github/actions/workflow/status/fredarcito/reins/reins.yml?branch=main&style=flat-square&labelColor=30363d&logoColor=white&label=reins%20check&logo=githubactions)](https://github.com/fredarcito/reins/actions/workflows/reins.yml)
 [![node](https://img.shields.io/node/v/@agentreins/cli?style=flat-square&labelColor=30363d&logoColor=white&label=node&logo=nodedotjs&color=57606a)](https://nodejs.org)
 
-**[Website](https://fredarcito.github.io/reins/)** · **[Getting started](docs/getting-started.md)** · **[Team guide](docs/team-guide.md)** · **[Docs](docs/README.md)** · **[npm](https://www.npmjs.com/package/@agentreins/cli)**
+**[Website](https://fredarcito.github.io/reins/)** · **[Getting started](docs/getting-started.md)** · **[Team guide](docs/team-guide.md)** · **[FAQ](docs/faq.md)** · **[Docs](docs/README.md)** · **[npm](https://www.npmjs.com/package/@agentreins/cli)**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.svg">
