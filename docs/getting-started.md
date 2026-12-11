@@ -602,9 +602,18 @@ They are in `.reins/review/config.yml`. Ask your agent (*"don't let a review cos
 
 **`[skip ci]`** is GitHub's, not reins': a commit whose message contains it skips the **whole** workflow on that push, `reins check` included, so a branch rule that requires the check waits for the next push. The review covers what changed since the last review, so the skipped changes are reviewed on the next push anyway. To keep some files out of every review, use `ignore` in the settings above.
 
-### Turn the review off
+### Pause or turn off the review
 
-Delete `.reins/review/config.yml` and merge that. The step stays in the workflow and does nothing.
+| You want | Do this |
+| --- | --- |
+| **Pause it** for a few days (the budget ran out, a busy week) | On GitHub: **Settings → Secrets and variables → Actions → Variables → New repository variable**, name `REINS_REVIEW`, value `off`. No commit and no PR: every pull request, open ones included, skips the review from its next push, and the check says *"reins AI review paused"* (`false`, `no` or `disabled` work too) |
+| **Resume it** | Delete the variable, or set it to `on`. The next push is reviewed again |
+| **Turn it off for good** | Delete `.reins/review/config.yml` and merge that. The step stays in the workflow and does nothing |
+
+`reins check` and the architecture map keep running while the review is paused or off: they cost nothing.
+
+> [!NOTE]
+> The pause needs the workflow of reins 0.24 or later. A repo that turned the review on with an older version: delete the AI review steps from `.github/workflows/reins.yml` (from their `# AI review (optional)` comment to the end of the `AI review` step, keeping any step after it) and run `pnpm reins install --review` again; it adds them back with the pause, and says so when they are missing it.
 
 > [!NOTE]
 > Every settings change goes in a pull request like any other code, so the team sees it.

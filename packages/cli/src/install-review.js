@@ -231,6 +231,10 @@ export function addReviewStep(text, provider, { explicit = false, keyAdvice = tr
           : `${WORKFLOW_FILE}: the "${REVIEW_STEP_NAME}" step does not map ${key}; for ${setup.name}, change its provider key line to \`${key}: \${{ secrets.${key} }}\`.`);
       }
     }
+    // the review step itself must read the variable: tools steps copied by hand with it would not pause the review
+    if (!('REINS_REVIEW' in env)) {
+      notes.push(`${WORKFLOW_FILE}: the AI review steps predate the pause (the repository variable REINS_REVIEW); to get it, delete the AI review steps (from their "# AI review (optional)" comment to the end of the "${REVIEW_STEP_NAME}" step, keeping any step after it) and run this again.`);
+    }
     if (!jobs.items.some((j) => String(j.key) === RESOLVE_JOB)) {
       notes.push(`${WORKFLOW_FILE}: the "${REVIEW_STEP_NAME}" step predates the ${RESOLVE_JOB} job that resolves the threads of fixed findings; delete the step (from its "# AI review (optional)" comment) and run this again.`);
     }
@@ -267,9 +271,14 @@ export function addReviewStep(text, provider, { explicit = false, keyAdvice = tr
   const outputsPair = job.value.items.find((pair) => String(pair.key) === 'outputs');
   const fieldColumn = keyColumn(stepsPair);
   const outputsAt = outputsPair ? lineEndAfter(outputsPair.key.range[1]) : lineStartOf(stepsPair.key.range[0]);
-  const outputs = outputsPair
-    ? `\n${' '.repeat(fieldColumn + 2)}${OUTPUT_LINE}`
-    : `${' '.repeat(fieldColumn)}outputs:\n${' '.repeat(fieldColumn + 2)}${OUTPUT_LINE}\n`;
+  // a step deleted to be added again (an upgrade) leaves its output line and its job behind: never write them twice
+  const hasOutput = outputsPair?.value?.items?.some?.((pair) => String(pair.key) === 'resolve') ?? false;
+  const hasResolveJob = jobs.items.some((j) => String(j.key) === RESOLVE_JOB);
+  const outputs = hasOutput
+    ? ''
+    : outputsPair
+      ? `\n${' '.repeat(fieldColumn + 2)}${OUTPUT_LINE}`
+      : `${' '.repeat(fieldColumn)}outputs:\n${' '.repeat(fieldColumn + 2)}${OUTPUT_LINE}\n`;
   // the job that resolves the threads, after the last job
   const jobAt = lineEndAfter(jobs.items.at(-1).value.range[1]);
   const resolveJob = resolveJobText(String(job.key), keyColumn(job));
@@ -277,7 +286,7 @@ export function addReviewStep(text, provider, { explicit = false, keyAdvice = tr
   const inserts = [
     { at: outputsAt, text: outputs },
     { at: stepAt, text: `\n${step}` },
-    { at: jobAt, text: `\n\n${resolveJob}` },
+    { at: jobAt, text: hasResolveJob ? '' : `\n\n${resolveJob}` },
   ]
     .map((insert, order) => ({ ...insert, order }))
     .sort((a, b) => a.at - b.at || a.order - b.order);
@@ -299,7 +308,7 @@ export function addReviewStep(text, provider, { explicit = false, keyAdvice = tr
   if (!checkout || Number(checkout.getIn?.(['with', 'fetch-depth'])) !== 0) {
     notes.push(`${WORKFLOW_FILE}: the checkout step needs \`with: { fetch-depth: 0 }\` (the review compares with the base branch).`);
   }
-  return { text: updated, notes, stepAdded: true };
+  return { text: updated, notes, stepAdded: true, outputAdded: !hasOutput, resolveJobAdded: !hasResolveJob };
 }
 
 /** The provider of an opencode model id (`google/gemini-…` → google), when reins knows its key. */
@@ -390,7 +399,8 @@ export function installReview(root, { provider: requested, model: fromCatalog, d
     if (added.toolsAdded) actions.push(`CI workflow: ${dryRun ? 'would keep' : 'keeps'} opencode in the Actions cache: ${dryRun ? 'would add' : 'added'} the "${TOOLS_STEP_NAME}" steps before the "${REVIEW_STEP_NAME}" step of ${WORKFLOW_FILE}`);
   } else {
     write(WORKFLOW_FILE, added.text);
-    actions.push(`CI workflow: ${dryRun ? 'would add' : 'added'} the "${REVIEW_STEP_NAME}" step, its job's \`outputs\` and the ${RESOLVE_JOB} job to ${WORKFLOW_FILE} (nothing else changed)`);
+    const parts = [`the "${REVIEW_STEP_NAME}" step`, added.outputAdded && "its job's `outputs`", added.resolveJobAdded && `the ${RESOLVE_JOB} job`].filter(Boolean);
+    actions.push(`CI workflow: ${dryRun ? 'would add' : 'added'} ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0]} to ${WORKFLOW_FILE} (nothing else changed)`);
   }
   notes.push(...added.notes);
   notes.push(`In GitHub: Settings → Secrets and variables → Actions → New repository secret named ${setup.key}, with the provider's API key. Without it the step skips; the key never goes in the repo.`);

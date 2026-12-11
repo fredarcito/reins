@@ -353,6 +353,8 @@ Tell your agent *"let's fix the PR comments"*. It lists what is pending, from th
 
 How and when labels take effect: [getting started, part 4](getting-started.md#on-one-pull-request-or-one-push).
 
+To pause the review on every PR for a while (the budget ran out), set the repository variable `REINS_REVIEW` to `off` on GitHub; delete it to resume. No commit needed (it needs the workflow of reins 0.24 or later): [getting started, pause or turn off the review](getting-started.md#pause-or-turn-off-the-review).
+
 #### Configuring the review
 
 You configure two things, always by asking your agent: it edits the file, and the change goes in a PR like any other, so the team sees it and it applies to everyone.
