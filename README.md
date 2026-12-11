@@ -6,7 +6,7 @@
 
 **Hold the reins of your coding agents.**
 
-Your architecture as a check, your project's context in files, and an AI review of every pull request,<br>
+Your project's knowledge in files your agents read, your architecture as a check, and an AI review of every pull request,<br>
 for the agents you already use: Claude Code, Codex, Cursor or any other.
 
 [![downloads](https://img.shields.io/npm/d18m/@agentreins/cli?style=flat-square&labelColor=30363d&logoColor=white&label=downloads&logo=npm&color=57606a)](https://www.npmjs.com/package/@agentreins/cli)
@@ -19,17 +19,17 @@ for the agents you already use: Claude Code, Codex, Cursor or any other.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.svg">
-  <img src="docs/assets/readme/hero.svg" alt="A commit stopped by reins check: the rule it breaks, why, and how to fix it" width="640">
+  <img src="docs/assets/readme/hero.svg" alt="The same request without reins and with reins: with the cart note, the agent uses integer cents and the server total" width="760">
 </picture>
 
-<br><sub>An agent tried to commit a helper that imports a feature. reins stopped it with the rule, the reason and the fix.</sub>
+<br><sub>The same request, twice. Without reins, the agent guesses and you correct it, again next session. With reins, it gets the cart's note first: the decisions and traps your team wrote down.</sub>
 
 </div>
 
 ## What it does
 
-- 🔒 **Your architecture becomes a check.** You write down which code may use which. A commit that breaks it is stopped, with the reason and the fix, whatever agent wrote it.
 - 🧠 **Your project's context lives in files.** Each area of the code gets a short note (what it does, why, its traps) in `.reins/notes/`, kept in git. When the agent works on that area, reins hands it the note first. No hidden memory: anyone can read and edit the notes.
+- 🔒 **Your architecture becomes a check.** You write down which code may use which. A commit that breaks it is stopped, with the reason and the fix, whatever agent wrote it.
 - 🤖 **Every pull request gets an AI review** *(optional)*. One comment per push: what the change does, then bugs, security and performance problems first, each with the fix. It knows your plan and your notes, runs on your own AI provider (Anthropic, OpenAI, Google, DeepSeek…) and costs a few cents per push.
 
 **Who it is for:** teams that write code with AI agents, in a project with several areas or layers (a frontend with features and shared code, a Rails app, a Rust workspace), and that want those boundaries to hold no matter who or what writes the code.
