@@ -68,7 +68,7 @@ jobs:
           REINS_REVIEW: ${{ vars.REINS_REVIEW }} # off: the review is paused, nothing to install
           REINS_HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }} # true or false only, never the key: the same secret as the "AI review" step
         run: |
-          case "$REINS_REVIEW" in off|OFF|Off|false|FALSE|False) echo "AI review paused (REINS_REVIEW=$REINS_REVIEW): tools skipped."; exit 0 ;; esac
+          case "$(printf %s "$REINS_REVIEW" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')" in off|false|no|disabled|paused) echo "AI review paused (REINS_REVIEW=$REINS_REVIEW): tools skipped."; exit 0 ;; esac
           # without the provider's key the review skips, so nothing to install (forks get no secrets)
           if [ "$REINS_HAS_KEY" != true ]; then echo "No provider key: AI review tools skipped."; exit 0; fi
           version=$(sed -n "s/^[\"']\{0,1\}opencode[\"']\{0,1\}:[[:space:]]*[\"']\{0,1\}\([0-9][^\"'[:space:]#]*\).*/\1/p" .reins/review/config.yml | head -n 1) # quoted or not, CRLF or not; the first one
@@ -113,7 +113,7 @@ jobs:
           REINS_REVIEW: ${{ vars.REINS_REVIEW }} # off: paused on every PR until it is deleted or set to on
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }} # your provider's key, named as opencode reads it: OPENAI_API_KEY, DEEPSEEK_API_KEY...
         run: |
-          case "$REINS_REVIEW" in off|OFF|Off|false|FALSE|False)
+          case "$(printf %s "$REINS_REVIEW" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')" in off|false|no|disabled|paused)
             echo "::notice title=reins AI review paused::The repository variable REINS_REVIEW is $REINS_REVIEW. Delete it or set it to on to resume."; exit 0 ;;
           esac
           # any provider: the step maps one secret named *_API_KEY (ANTHROPIC_, OPENAI_, DEEPSEEK_...)

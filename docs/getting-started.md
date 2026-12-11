@@ -566,11 +566,14 @@ Add a label to the pull request on GitHub:
 
 | You want | Do this |
 | --- | --- |
-| **Pause it** for a few days (the budget ran out, a busy week) | On GitHub: **Settings → Secrets and variables → Actions → Variables → New repository variable**, name `REINS_REVIEW`, value `off`. No commit and no PR: it stops at once on every pull request, open ones included, and the check says *"reins AI review paused"* |
+| **Pause it** for a few days (the budget ran out, a busy week) | On GitHub: **Settings → Secrets and variables → Actions → Variables → New repository variable**, name `REINS_REVIEW`, value `off`. No commit and no PR: every pull request, open ones included, skips the review from its next push, and the check says *"reins AI review paused"* (`false`, `no` or `disabled` work too) |
 | **Resume it** | Delete the variable, or set it to `on`. The next push is reviewed again |
 | **Turn it off for good** | Delete `.reins/review/config.yml` and merge that. The step stays in the workflow and does nothing |
 
 `reins check` and the architecture map keep running while the review is paused or off: they cost nothing.
+
+> [!NOTE]
+> The pause needs the workflow of reins 0.24 or later. A repo that turned the review on with an older version: delete the AI review steps from `.github/workflows/reins.yml` (from their `# AI review (optional)` comment to the end of the job's steps) and run `pnpm reins install --review` again; it adds them back with the pause, and says so when they are missing it.
 
 > [!NOTE]
 > Every settings change goes in a pull request like any other code, so the team sees it.

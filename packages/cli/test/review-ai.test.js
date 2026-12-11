@@ -684,6 +684,21 @@ test('install --review: config for the provider and the step added to an existin
   assert.doesNotMatch(again.stdout, /predates the reins-resolve job/);
   writeFileSync(path.join(dir, '.github/workflows/reins.yml'), text.slice(0, text.indexOf('\n\n  # AI review threads')) + '\n');
   assert.match((await cli(dir, ['install', '--review'])).stdout, /step predates the reins-resolve job that resolves the threads of fixed findings; delete the step/, 'an older step is told to update');
+  // steps without the pause are told how to get it; deleting them and running again adds them back, never twice
+  const noPause = text.replace(/^ *REINS_REVIEW: .*\n/gm, '');
+  writeFileSync(path.join(dir, '.github/workflows/reins.yml'), noPause);
+  assert.match((await cli(dir, ['install', '--review'])).stdout, /the AI review steps predate the pause \(the repository variable REINS_REVIEW\)/);
+  const stepsStart = noPause.search(/^ *# AI review \(optional\)/m);
+  const jobStart = noPause.search(/^ *# AI review threads \(optional\)/m);
+  assert.ok(stepsStart > 0 && jobStart > stepsStart);
+  writeFileSync(path.join(dir, '.github/workflows/reins.yml'), noPause.slice(0, stepsStart) + noPause.slice(jobStart));
+  const reinstall = await cli(dir, ['install', '--review']);
+  assert.match(reinstall.stdout, /added the "AI review" step to /, 'only the step: its output line and job were still there');
+  const reinstalled = readFileSync(path.join(dir, '.github/workflows/reins.yml'), 'utf8');
+  assert.equal(reinstalled.match(/resolve: \$\{\{ steps\.ai-review\.outputs\.resolve \}\}/g).length, 1, 'the output line is not written twice');
+  assert.equal(reinstalled.match(/^ {2}reins-resolve:$/gm).length, 1, 'the resolve job is not written twice');
+  assert.equal(parse(reinstalled).jobs.reins.steps.at(-1).env.REINS_REVIEW, '${{ vars.REINS_REVIEW }}');
+  writeFileSync(path.join(dir, '.github/workflows/reins.yml'), text);
   // opencode from the Actions cache: the steps that restore it come before the review step, which uses what they left
   const tools = wf.jobs.reins.steps.filter((s) => s.name?.startsWith('AI review tools'));
   assert.deepEqual(tools.map((s) => s.name), ['AI review tools', 'AI review tools cache', 'AI review tools install']);
