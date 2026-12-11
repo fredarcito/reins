@@ -8,6 +8,7 @@ Start with the first row that fits you. You don't need the rest to use reins.
 | --- | --- |
 | Install reins in a repo, and turn on the AI review of pull requests | **[Getting started](getting-started.md)**: one guide, step by step |
 | Work in a repo that already uses reins | **[Team guide](team-guide.md)**: what is in the repo, how a task goes from start to PR, what to ask your agent |
+| Quick answers: task sizes, whose files, where a rule goes, the review checklist, skills and agents | **[reins in 10 questions](faq.md)** |
 | Update reins to a new version | [Updating](updating.md) |
 
 ## 2 · Understand how it works

@@ -7,7 +7,7 @@
 **Working in a repo that uses reins.**<br>
 You don't need to learn its commands: you talk to your agent (Claude Code, Codex, Cursor…), and the agent runs reins.
 
-[What is reins?](#what-is-reins) · [How a task works](#how-a-task-works) · [AI review](#ai-review-of-each-pr-optional) · [Cheat sheet](#cheat-sheet)
+[What is reins?](#what-is-reins) · [How a task works](#how-a-task-works) · [AI review](#ai-review-of-each-pr-optional) · [Cheat sheet](#cheat-sheet) · [10 questions](faq.md)
 
 </div>
 
@@ -352,11 +352,15 @@ Tell your agent *"let's fix the PR comments"*. It lists what is pending, from th
 
 #### Configuring the review
 
-Say what you want to your agent: it edits the file, and the change goes in a PR like any other, so the team sees it and it applies to everyone. You can also edit the two files by hand: `.reins/review/config.yml` (every option is there, commented) and `.reins/review/checklist.md` (one `- [ ]` line per item).
+You configure two things, always by asking your agent: it edits the file, and the change goes in a PR like any other, so the team sees it and it applies to everyone.
+
+**Its rules: what it checks.** Out of the box the review checks general things (bugs, security, tests, imports, unusual values). To make it check your team's rules too, say *"add to our review checklist: user-facing text goes through t(), never a hard-coded string"*. The agent writes `.reins/review/checklist.md`, one `- [ ]` line per rule, and from the next push a change that breaks one comes back as a finding. Format, examples and how to write a good rule: [the review checklist](#the-review-checklist).
+
+**Its settings: cost, model, language, what it shows.** They live in `.reins/review/config.yml`, every option there and commented. What to say for each:
 
 | You say | The agent changes | What happens |
 | --- | --- | --- |
-| *"add to our review checklist: API calls go through src/api, never fetch directly"* | `.reins/review/checklist.md` | The review also checks that, on every PR. The team's items are added to reins' base checklist, never instead of it |
+| *"add to our review checklist: API calls go through src/api, never fetch directly"* | `.reins/review/checklist.md` | The review also checks that, on every PR. Format and examples: [the review checklist](#the-review-checklist) |
 | *"the review should check accessibility: buttons with a label, images with alt"* | `.reins/review/checklist.md` | Same: one more item for the team |
 | *"use a stronger model to find problems"* | `models.find` in `.reins/review/config.yml` | Finds more, costs more (see below) |
 | *"switch the review to Google"* | The models and the key in the workflow step | The agent tells you which secret to create in GitHub |
@@ -406,9 +410,44 @@ The base checklist and the questions the review asks (logic, contracts, outside 
 
 ### Customizing for the team
 
-To customize an agent or a skill, copy its file from `.reins/core/` into the matching team folder (`.reins/agents/`, `.reins/skills/`) and edit it: **the team's copy wins**.
+Teaching reins your team's rules takes a sentence to your agent each time. Step by step, with what you should see: [getting started, part 5](getting-started.md#part-5--make-it-yours).
 
-The review checklist is different: the team's `.reins/review/checklist.md` holds only its own items, added to reins' base one (see [Configuring the review](#configuring-the-review)). Example: *"add to our review checklist: API calls go through src/api, never fetch directly"*.
+#### Where a rule goes
+
+The higher in the table, the less it depends on the agent remembering:
+
+| Your rule | Example | Where it goes | What happens |
+| --- | --- | --- | --- |
+| Who may import whom | *"other areas only use cart through its `index.ts`"* | `.reins/architecture.yml`: `public_api` of the area ([the plan](#the-plan-how-the-app-is-organized)) | **Blocked:** the commit and the PR fail |
+| Code format and patterns | *"no default exports"* | ESLint, Prettier | **Blocked** by the linter |
+| A convention for the whole repo | *"every component lives in its own folder with an `index.ts`"* | `AGENTS.md`, outside the `reins:rules` block | The agent reads it in every session |
+| A decision or trap of one area | *"in cart, prices are integer cents"* | The area's note ([Notes](#notes)) | The agent reads it when it works there |
+| Something to check on every PR | *"user-facing text goes through `t()`"* | The [review checklist](#the-review-checklist) | The AI review flags it |
+| How to create something | *"a component is a folder, `index.ts`, the component and a test"* | A skill ([creating one](#creating-one)) | The agent follows the recipe |
+| A job to hand over | *"write the missing tests for what I changed"* | An agent ([creating one](#creating-one)) | Your agent launches it and gets back the result |
+
+An important rule often lives in two places: a skill so it comes out right, and the checklist so the review catches it when someone skipped the skill.
+
+#### The review checklist
+
+The list the AI review, the `reviewer` agent and `reins review` check every change against; an item a change breaks comes back as a finding.
+
+- **reins brings a base one**, `.reins/core/review/checklist.md` (tests, imports, security, unusual values, failures halfway…). Updates improve it.
+- **The team's items** go in `.reins/review/checklist.md`. **The file doesn't exist until you add the first item**: ask *"add to our review checklist: …"*, or create it.
+- **One item per line, starting with `- [ ] `.** Nobody ticks the boxes: the review reads each line as a question.
+- **Added to the base, never instead of it:** write only your own items.
+
+```markdown
+- [ ] New component folders have an `index.ts` that re-exports the component.
+- [ ] User-facing text goes through `t()`, never a hard-coded string (a button label, an error message).
+- [ ] Prices are integer cents, never floats (`1999`, not `19.99`).
+```
+
+A good item can be checked by looking at the diff: *"prices are integer cents"* can, *"the code is clean"* can't. An example in parentheses tells the review what to look for.
+
+#### Changing what reins brings
+
+To change one of reins' skills or agents, copy its file from `.reins/core/` into the matching team folder (`.reins/skills/`, `.reins/agents/`) with the same name, edit it and run `pnpm reins sync`: **the team's copy wins**. The checklist is the exception above: never copy the base one.
 
 ### Cheat sheet
 
@@ -435,6 +474,11 @@ The review checklist is different: the team's `.reins/review/checklist.md` holds
 | See what's pending | `/reins-backlog` |
 | Find improvements | `/reins-audit cart` |
 | Create an agent | `/reins-agent` + what it should do |
+| **Team rules** | |
+| Add a convention for the whole repo | *"add to our part of AGENTS.md: hooks live in `use*.ts` files"* |
+| Add a decision of one area | *"add to the cart note: prices are integer cents"* |
+| Make the review check something | *"add to our review checklist: user-facing text goes through `t()`"* |
+| Create a skill | `/reins-skill` + what it should do |
 
 ### Updating reins
 
