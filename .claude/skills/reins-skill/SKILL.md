@@ -28,9 +28,9 @@ A skill is a recipe the agent follows inside the conversation. Team skills live 
    3. <check: `npx reins check` and the tests of what it created>
    4. <tell the person what was done>
    ```
-   The `description` decides when the agent loads it: name the requests, not only the topic. Keep it in double quotes, and write a `"` inside it as `\"`: an unquoted `: ` or a bare `"` breaks the YAML, and sync skips the skill with a warning. Keep the skill short (under 40 lines): it is read every time it runs. Rules already in `AGENTS.md` or the notes don't need repeating; point to them.
+   The `description` decides when the agent loads it: name the requests, not only the topic. Keep it in double quotes, and inside them write a `"` as `\"` and a `\` as `\\`: an unquoted `: `, a bare `"` or a lone `\` breaks the YAML, and sync skips the skill with a warning. Keep the skill short (under 40 lines): it is read every time it runs. Rules already in `AGENTS.md` or the notes don't need repeating; point to them.
 6. Run `npx reins sync`, then `npx reins sync --check` (0 differences).
 7. Tell the person what exists, from the files, not from sync's exit code:
-   - always: `.reins/skills/<name>/SKILL.md`, and that other agents (Codex, Cursor…) find it through the skills line of `AGENTS.md` when asked in words;
+   - always: `.reins/skills/<name>/SKILL.md`, and that the workflows line of `AGENTS.md` points other agents (Codex, Cursor…) to `.reins/skills/`;
    - only if `.claude/skills/reins-<name>/SKILL.md` exists: the Claude Code command `/reins-<name>`. Not there because the repo turned Claude Code files off (`--skip-claude`) → say so, and that `npx reins sync --claude` turns them back on;
-   - committing `.reins/skills/<name>/` gives it to the whole team. `.claude/` committed too → commit `.claude/skills/reins-<name>/` with it; `.claude/` gitignored → each teammate gets it with their next install, or `npx reins sync --local`.
+   - committing `.reins/skills/<name>/` gives it to the whole team. `.claude/` committed too → commit `.claude/skills/reins-<name>/` with it; `.claude/` gitignored → each teammate runs `npx reins sync --local` (installing dependencies usually does it, and `reins check` says so when it is missing).

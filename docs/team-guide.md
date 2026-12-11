@@ -176,10 +176,10 @@ They combine: a `release` skill can have a step that says *"launch the reviewer 
 | **Then** | `pnpm reins sync` generates `.claude/skills/reins-<name>/` for Claude Code | `pnpm reins sync` generates `.claude/agents/reins-<name>.md` for Claude Code |
 | **Using it** | `/reins-new-component PriceTag in cart`, or in words (*"create a PriceTag component for the cart"*): the agent loads it when the request matches its `description` | *"use the tester on the files I changed"*; Claude Code may also launch it on its own when the task matches its `description` |
 
-Commit the `.reins/` file and the whole team has it, with its Claude Code copy if the repo commits `.claude/`. A repo that gitignores `.claude/` gets the copy on each machine with the next install (or `pnpm reins sync --local`); one installed with `--skip-claude` gets none until `pnpm reins sync --claude`. The `description` line in the file's frontmatter matters most: it is how the agent decides when to use it, so say what it does **and when**.
+Commit the `.reins/` file and the whole team has it, with its Claude Code copy if the repo commits `.claude/`. A repo that gitignores `.claude/` gets the copy on each machine with `pnpm reins sync --local` (installing dependencies usually runs it, and `reins check` says when it is missing); one installed with `--skip-claude` gets none until `pnpm reins sync --claude`. The `description` line in the file's frontmatter matters most: it is how the agent decides when to use it, so say what it does **and when**.
 
 > [!TIP]
-> **Should it run at a fixed moment** (the tester after every medium task, say)? `/reins-agent` proposes one line for your part of `AGENTS.md` (*"Before committing → launch the tester agent"*) and waits for your OK.
+> **Should it run at a fixed moment** (the tester after every medium task, say)? `/reins-agent` proposes one line for your part of `AGENTS.md` (*"Before committing → launch the tester agent"*, with a fallback for agents without sub-agents) and waits for your OK.
 
 > [!NOTE]
 > Agents without sub-agents (Codex, Cursor…) follow an agent's file themselves, like a skill: *"follow .reins/agents/tester.md on the files I changed"*.
