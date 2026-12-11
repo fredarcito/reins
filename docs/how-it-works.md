@@ -215,7 +215,7 @@ your-repo/
 │   ├── notes/<module>.md          # per module: purpose, map, how it works, decisions, traps
 │   ├── policies/                  # triage, progress, multiagent
 │   ├── skills/  agents/           # sources for .claude/skills and .claude/agents
-│   ├── review/checklist.md
+│   ├── review/checklist.md        # optional, you create it: the team's own items, added to reins' base checklist
 │   ├── hooks/pre-commit.sh        # one line: reins check
 │   ├── backlog/                   # local: audit findings
 │   └── progress/                  # local: triage.log and one notebook per task (<branch>/<task>/)
