@@ -29,10 +29,10 @@ for the agents you already use: Claude Code, Codex, Cursor or any other.
 ## What it does
 
 - 🧠 **Your project's context lives in files.** Each area of the code gets a short note (what it does, why, its traps) in `.reins/notes/`, kept in git. When the agent works on that area, reins hands it the note first. No hidden memory: anyone can read and edit the notes.
+- 🤖 **A review that knows your project** *(optional)*. One comment per pull request push, checked against your notes, your plan and your team's own checklist: bugs, security and performance first, each with the fix. It runs on your own AI provider (Anthropic, OpenAI, Google, DeepSeek…) for a few cents per push.
 - 🔒 **Your architecture becomes a check.** You write down which code may use which. A commit that breaks it is stopped, with the reason and the fix, whatever agent wrote it.
-- 🤖 **Every pull request gets an AI review** *(optional)*. One comment per push: what the change does, then bugs, security and performance problems first, each with the fix. It knows your plan and your notes, runs on your own AI provider (Anthropic, OpenAI, Google, DeepSeek…) and costs a few cents per push.
 
-**Who it is for:** teams that write code with AI agents, in a project with several areas or layers (a frontend with features and shared code, a Rails app, a Rust workspace), and that want those boundaries to hold no matter who or what writes the code.
+**Who it is for:** teams that write code with AI agents and are tired of explaining the same project to them every session: in a project with several areas or layers (a frontend with features and shared code, a Rails app, a Rust workspace), where the team's decisions and boundaries should hold no matter who or what writes the code.
 
 ## Install
 
@@ -65,37 +65,59 @@ pnpm reins init
 
 → Each step with what you should see and what to do when something fails: **[docs/getting-started.md](docs/getting-started.md)**
 
-## What happens when a rule breaks
+## What your agent gets
 
-Say your plan puts `src/lib` (shared helpers) below `src/features`: helpers may not import features. An agent writes this helper and commits:
+### Your project's knowledge, before it writes code
 
-```js
-// src/lib/money.js
-import { CartSummary } from '@/features/cart';
+Each area has a short note in `.reins/notes/`: what it does, the decisions with their why, and the traps. When the agent opens a file of that area, reins hands it the note first, in every session and with any agent. This is what it receives before editing the cart:
+
+```markdown
+## Purpose
+Cart state and totals for the checkout.
+
+## Decisions
+- 2026-10-28: totals are integer cents. Why: float rounding broke the invoices.
+
+## Traps
+- `clear()` keeps the coupon on purpose: the coupon belongs to the session, not to the cart.
 ```
 
-The commit is stopped:
+`reins init` drafts the notes from your code; your agent fills them in with you (`/reins-notes`), and closing a task (`/reins-done`) adds what was learned. The note is in git, so the next session, and the next teammate, start from it.
+
+### A review that knows your project *(optional)*
+
+Every push to a pull request gets one comment: what the change does, then the problems, bugs, security and performance first, each with the fix. It reads the change together with your notes, your plan and your team's checklist (`.reins/review/checklist.md`), so it catches what a generic reviewer can't: a decision the change goes against, a trap it walks into. It never changes your code.
+
+It runs on your own AI provider (Anthropic, OpenAI, Google, Groq, DeepSeek, Qwen…): a few cents per push, not a seat per developer. It can be paused for a few days with one repository variable.
+
+```bash
+pnpm reins install --review    # Anthropic by default; --provider openai, google or groq; any other: --model deepseek/deepseek-v4-flash
+```
+
+Then save the provider's key as a GitHub secret and open a pull request. Step by step: **[getting started, part 2](docs/getting-started.md#part-2--turn-on-the-ai-review)**.
+
+### A check for what must never slip
+
+You write down which code may use which in `.reins/architecture.yml`. Say shared helpers in `src/lib` may not import features, and an agent writes `import { CartSummary } from '@/features/cart'` in `src/lib/money.js`. The commit is stopped:
 
 ```console
 ✖ error layer-direction  src/lib/money.js → src/features/cart/index.js
     Why: src/lib/money.js (shared) imports src/features/cart/index.js (features), but features is above shared.
     Fix: Move what src/lib/money.js needs from features down to shared or a lower layer, or invert the dependency (pass it in as props or callbacks).
-
-Result: FAIL (new errors)
 ```
 
-The agent reads the **Why** and the **Fix**, moves the code, and commits again; this time it passes. You see the change only once it respects the plan. If someone skips the check on their computer, the pull request on GitHub fails with the same message.
+The agent reads the **Why** and the **Fix**, corrects it and commits again. The same check runs on GitHub, so skipping it on a computer doesn't get the change merged.
 
 ## What you get
 
 | Without reins | With reins |
 | --- | --- |
-| A shared helper imports from a feature. Someone spots it in review, or nobody does | The commit is stopped; the agent reads the fix and corrects it |
-| A week later, the agent reads a whole module again to find out what it does and why | The module's note reaches the agent before it starts reading code |
+| You explain the same conventions to the agent every session | They are in the area's note, and reach the agent before it writes code |
+| A week later, the agent reads a whole module again to find out what it does and why | The module's note tells it in a few lines |
 | A long chat with the agent gets summarized to save space, and the task's decisions are lost | The task's notes are in a file, and come back to the agent by themselves |
-| Architecture rules live in a long prompt the agent skims | They live in `.reins/architecture.yml`, checked by a tool |
+| A generic review flags style and misses that the change breaks a team decision | The review reads your notes and checklist, and costs cents per push |
+| A shared helper imports from a feature. Someone spots it in review, or nobody does | The commit is stopped; the agent reads the fix and corrects it |
 | Adopting rules means fixing all the old problems first | Old problems are written down and tolerated; only new ones fail |
-| Pull requests wait for a person to spot the bugs | The AI review comments on every push, before a person reviews: bugs first, each with the fix |
 
 No lock-in: a Node command line tool and plain Markdown files in your repo. No service, no account, no telemetry.
 
@@ -121,21 +143,9 @@ flowchart LR
 
 More requests and how a task goes from start to pull request: **[team guide](docs/team-guide.md)**.
 
-## Optional: AI review of pull requests
-
-Once reins works for you, you can add an AI that reviews every pull request. It reads the change together with your plan and your notes, and leaves one comment: what the change does, then the problems it found (bugs, security, performance first), each with how to fix it. It never changes your code.
-
-It runs on your own account with an AI provider (Anthropic, OpenAI, Google, Groq, DeepSeek, Qwen…), so it needs that provider's API key, saved as a secret on GitHub. With the default model it costs a few cents per push.
-
-```bash
-pnpm reins install --review    # Anthropic by default; --provider openai, google or groq; any other: --model deepseek/deepseek-v4-flash
-```
-
-Then save the key on GitHub and open a pull request. Step by step, including other providers: **[getting started, part 2](docs/getting-started.md#part-2--turn-on-the-ai-review)**.
-
 ## More that comes with it
 
-These pieces are there from the start; your agent uses them when they help. They are **experimental**: they work and are tested, and real use decides which stay.
+These pieces are there from the start; your agent uses them when they help.
 
 | Piece | What it does |
 | --- | --- |
@@ -167,24 +177,9 @@ Everything in reins falls on one side of this line:
 The left side holds no matter what the agent does. The right side is short Markdown that reaches the agent at the right moment: a module's note when it opens the module, the task's notebook when a session starts.
 
 - **The check** has four rules: `layer-direction` (lower layers never import upper ones), `domain-boundary` (areas use each other only through their public entry file), `no-cycles` (no imports in a loop), and `next-server-client` for Next.
-- **A note** is one `.reins/notes/<area>.md` in git: purpose, map, decisions with their why, and traps. For example, what the agent receives before editing the cart:
-
-```markdown
-## Purpose
-Cart state and totals for the checkout.
-
-## Decisions
-- 2026-10-28: totals are integer cents. Why: float rounding broke the invoices.
-
-## Traps
-- `clear()` keeps the coupon on purpose: the coupon belongs to the session, not to the cart.
-```
+- **A note** is one `.reins/notes/<area>.md` in git: purpose, map, decisions with their why, and traps ([example above](#your-projects-knowledge-before-it-writes-code)).
 
 → In depth: [how it works](docs/how-it-works.md) · [notes and notebooks](docs/context-between-sessions.md) · [every command](docs/commands.md) (or `pnpm reins --help`) · [`architecture.yml` reference](docs/architecture-yml.md) · [a full tour with real output](docs/walkthrough.md)
-
-## Status
-
-The check, `init`, the JavaScript adapter, and the check before each commit and on GitHub are **stable**. The rest works and is tested, and is **experimental**: real use decides what stays, what gets simpler and what goes. Piece by piece: [docs/STATUS.md](docs/STATUS.md).
 
 ## Developing this repo
 
