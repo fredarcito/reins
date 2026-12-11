@@ -126,4 +126,4 @@ Ask your agent *"let's go through the PR comments"* (`/reins-pr-feedback` in Cla
 
 It reads the comments with GitHub's `gh` command and your login: run `gh auth login` once. There is no MCP server to install.
 
-To skip the review on one PR, or review all of it again, add the label `reins:skip-review` or `reins:full-review`. Settings, cost and models: [team guide, AI review](team-guide.md#ai-review-of-each-pr-optional).
+To skip the review on one PR, open it as a draft and add the label `reins:skip-review` before marking it ready; to review all of it again, add `reins:full-review` and push; to skip one push, write `[skip ci]` in the commit message ([details](getting-started.md#on-one-pull-request-or-one-push)). Settings, cost and models: [team guide, AI review](team-guide.md#ai-review-of-each-pr-optional).

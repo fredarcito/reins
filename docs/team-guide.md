@@ -345,16 +345,21 @@ Each push reviews only what changed since the last one, and a finding you fix ge
 
 Tell your agent *"let's fix the PR comments"*. It lists what is pending, from the reviewer and from teammates, and fixes it. When a finding is wrong or can wait, say so (*"that one is a false positive"*, *"leave it for DEV-1234"*): the agent replies on the thread with your reason and resolves it.
 
-| Label | What it does |
+| You want | Do this |
 | --- | --- |
-| `reins:skip-review` | Skips the review on one PR |
-| `reins:full-review` | Reviews the whole PR again instead of the last push |
+| No review on one PR (a rename, a dependency bump) | The label `reins:skip-review`: open the PR as a draft, add it, then mark it ready |
+| The whole PR reviewed again, not only the last push | The label `reins:full-review`, then push |
+| No review on one push | `[skip ci]` in the commit message (skips the whole workflow, `reins check` too; the next push reviews those changes) |
+
+How and when labels take effect: [getting started, part 4](getting-started.md#on-one-pull-request-or-one-push).
 
 #### Configuring the review
 
 You configure two things, always by asking your agent: it edits the file, and the change goes in a PR like any other, so the team sees it and it applies to everyone.
 
 **Its rules: what it checks.** Out of the box the review checks general things (bugs, security, tests, imports, unusual values). To make it check your team's rules too, say *"add to our review checklist: user-facing text goes through t(), never a hard-coded string"*. The agent writes `.reins/review/checklist.md`, one `- [ ]` line per rule, and from the next push a change that breaks one comes back as a finding. Format, examples and how to write a good rule: [the review checklist](#the-review-checklist).
+
+**Files it skips.** Generated code, translations or fixtures aren't worth a review: say *"make the review skip src/generated"*, and the agent adds the pattern to `ignore` in `.reins/review/config.yml`. Lockfiles, minified files, `dist/`, `build/` and snapshots are already skipped. Only the AI review skips them: `reins check` still checks every file. More: [getting started, files it skips](getting-started.md#files-it-skips).
 
 **Its settings: cost, model, language, what it shows.** They live in `.reins/review/config.yml`, every option there and commented. What to say for each:
 

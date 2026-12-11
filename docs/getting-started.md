@@ -547,6 +547,24 @@ Out of the box the review checks general things: bugs, security, tests, imports,
 
 From the next push, a change that breaks one comes back as a finding. Your rules are added to reins' checklist, never instead of it. How to write a good rule, and where other kinds of rules go: [part 5, step 3](#step-3--add-your-review-checklist).
 
+### Files it skips
+
+Some files aren't worth an AI's time: generated code, translations, fixtures, vendored libraries. Tell your agent:
+
+> *"Make the review skip src/generated and the translation files."*
+
+✅ **You should see:** in `.reins/review/config.yml`, the `ignore` list with one pattern per line:
+
+```yaml
+ignore:
+  - "src/generated/**"
+  - "public/locales/**/*.json"
+```
+
+- **It already skips** lockfiles, minified files (`*.min.*`), `dist/`, `build/` and snapshots (`*.snap`): add only what is yours.
+- **Only the AI review skips them.** `reins check` still checks every file, on every commit.
+- **From the next push** the review leaves them out.
+
 ### Its settings
 
 They are in `.reins/review/config.yml`. Ask your agent (*"don't let a review cost more than 50 cents"*, *"review in Spanish"*), or edit the file yourself: a line that starts with `#` is off; remove the `#` to turn it on.
@@ -560,16 +578,29 @@ They are in `.reins/review/config.yml`. Ask your agent (*"don't let a review cos
 | `severities` | Which problems are shown in full; the rest are listed folded | `severities: [critical, major]` |
 | `inline` | Which problems also get a comment on their line | `inline: [critical]`, or `inline: []` for none |
 | `max-findings` | How many problems are shown in full | `max-findings: 6` |
-| `ignore` | Files the review skips | `- "src/generated/**"` |
+| `ignore` | Files the review skips ([see above](#files-it-skips)) | `- "src/generated/**"` |
 
-### On one pull request only
+### On one pull request or one push
 
-Add a label to the pull request on GitHub:
-
-| Label | What it does |
+| You want | Do this |
 | --- | --- |
-| `reins:skip-review` | No review for this pull request |
-| `reins:full-review` | Review the whole pull request again, not only the last push |
+| No review on this pull request (a rename, a dependency bump) | The label `reins:skip-review` |
+| The whole pull request reviewed again, not only the last push | The label `reins:full-review`, then push |
+| No review on one push | `[skip ci]` in the commit message |
+
+**Labels.** In the pull request on GitHub, sidebar → **Labels**, or `gh pr edit --add-label reins:skip-review`. The workflow creates both labels the first time it runs. A label is read when the review runs, on the next push, not when you add it:
+
+- **A pull request that never gets a review:** open it as a draft (drafts are not reviewed), add `reins:skip-review`, then mark it ready.
+
+  ```bash
+  gh pr create --draft --title "Rename X to Y" --body "Only a rename"
+  gh pr edit --add-label reins:skip-review
+  gh pr ready
+  ```
+
+- **`reins:full-review`** reviews the whole pull request on every push while it is on: remove it when you are done. *Re-run jobs* in GitHub's Actions tab does not pick it up (it repeats the original event); push instead, even an empty commit: `git commit --allow-empty -m "full review"`.
+
+**`[skip ci]`** is GitHub's, not reins': a commit whose message contains it skips the **whole** workflow on that push, `reins check` included, so a branch rule that requires the check waits for the next push. The review covers what changed since the last review, so the skipped changes are reviewed on the next push anyway. To keep some files out of every review, use `ignore` in the settings above.
 
 ### Turn the review off
 
