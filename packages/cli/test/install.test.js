@@ -54,6 +54,11 @@ test('husky repo: sources, .gitignore, script, hook, CI workflow and sync, in on
   assert.match(aiReview.if, /hashFiles\('\.reins\/review\/config\.yml'\) != ''/);
   assert.match(aiReview.if, /!github\.event\.pull_request\.draft/);
   assert.match(aiReview.if, /reins:skip-review/);
+  assert.equal(aiReview.env.REINS_REVIEW, '${{ vars.REINS_REVIEW }}', 'a repository variable pauses the review on every PR');
+  assert.match(aiReview.run, /^case "\$REINS_REVIEW" in off\|/, 'paused: the step stops before anything else');
+  const tools = wf.jobs.reins.steps.find((s) => s.name === 'AI review tools');
+  assert.equal(tools.env.REINS_REVIEW, '${{ vars.REINS_REVIEW }}');
+  assert.match(tools.run, /^case "\$REINS_REVIEW" in off\|/, 'paused: nothing to install');
   assert.match(aiReview.run, /npx reins review "\$@"/);
   assert.match(aiReview.run, /git checkout -q "\$HEAD_SHA"/, 'inline comments use the PR head lines');
   assert.doesNotMatch(aiReview.run, /resolveReviewThread/, 'this job runs the PR code: it never gets the token that resolves');

@@ -350,6 +350,8 @@ Tell your agent *"let's fix the PR comments"*. It lists what is pending, from th
 | `reins:skip-review` | Skips the review on one PR |
 | `reins:full-review` | Reviews the whole PR again instead of the last push |
 
+To pause the review on every PR for a while (the budget ran out), set the repository variable `REINS_REVIEW` to `off` on GitHub; delete it to resume. No commit needed: [getting started, pause or turn off the review](getting-started.md#pause-or-turn-off-the-review).
+
 #### Configuring the review
 
 Say what you want to your agent: it edits the file, and the change goes in a PR like any other, so the team sees it and it applies to everyone. You can also edit the two files by hand: `.reins/review/config.yml` (every option is there, commented) and `.reins/review/checklist.md` (one `- [ ]` line per item).

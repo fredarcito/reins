@@ -562,9 +562,15 @@ Add a label to the pull request on GitHub:
 | `reins:skip-review` | No review for this pull request |
 | `reins:full-review` | Review the whole pull request again, not only the last push |
 
-### Turn the review off
+### Pause or turn off the review
 
-Delete `.reins/review/config.yml` and merge that. The step stays in the workflow and does nothing.
+| You want | Do this |
+| --- | --- |
+| **Pause it** for a few days (the budget ran out, a busy week) | On GitHub: **Settings → Secrets and variables → Actions → Variables → New repository variable**, name `REINS_REVIEW`, value `off`. No commit and no PR: it stops at once on every pull request, open ones included, and the check says *"reins AI review paused"* |
+| **Resume it** | Delete the variable, or set it to `on`. The next push is reviewed again |
+| **Turn it off for good** | Delete `.reins/review/config.yml` and merge that. The step stays in the workflow and does nothing |
+
+`reins check` and the architecture map keep running while the review is paused or off: they cost nothing.
 
 > [!NOTE]
 > Every settings change goes in a pull request like any other code, so the team sees it.

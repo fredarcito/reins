@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **AI review: pause it without a commit.** Set the repository variable `REINS_REVIEW` to `off` on GitHub and the review stops at once on every pull request, open ones included, with a notice on the check; delete it or set it to `on` to resume. Turning it off for good still means deleting `.reins/review/config.yml`.
+
 - **`/reins-skill`: create a team skill by asking.** The sister of `/reins-agent`: it asks what the skill does and when it is used, writes `.reins/skills/<name>/SKILL.md` with a `description` that names the requests that should load it, and runs `reins sync`. When the job is better as an agent (self-contained work that returns a result), it says so. The team guide now explains when to create a skill or an agent, with examples.
 - **AI review: instructions are checked against every setup.** A ninth question asks whether each step a change writes for people or agents (docs, skills, prompts, messages) still holds in every setup the code and the module notes describe: a feature turned off, a folder git ignores. On reins' own pull request the review had the note that says some repos ignore `.claude/`, and still missed a step that told everyone to commit it.
 - **`/reins-agent` proposes its fixed-moment line for `AGENTS.md`.** It pointed to `.reins/core/policies/`, which every sync rewrites.
