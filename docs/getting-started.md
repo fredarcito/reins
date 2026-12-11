@@ -573,7 +573,7 @@ Add a label to the pull request on GitHub:
 `reins check` and the architecture map keep running while the review is paused or off: they cost nothing.
 
 > [!NOTE]
-> The pause needs the workflow of reins 0.24 or later. A repo that turned the review on with an older version: delete the AI review steps from `.github/workflows/reins.yml` (from their `# AI review (optional)` comment to the end of the job's steps) and run `pnpm reins install --review` again; it adds them back with the pause, and says so when they are missing it.
+> The pause needs the workflow of reins 0.24 or later. A repo that turned the review on with an older version: delete the AI review steps from `.github/workflows/reins.yml` (from their `# AI review (optional)` comment to the end of the `AI review` step, keeping any step after it) and run `pnpm reins install --review` again; it adds them back with the pause, and says so when they are missing it.
 
 > [!NOTE]
 > Every settings change goes in a pull request like any other code, so the team sees it.

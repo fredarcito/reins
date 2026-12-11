@@ -685,6 +685,10 @@ test('install --review: config for the provider and the step added to an existin
   writeFileSync(path.join(dir, '.github/workflows/reins.yml'), text.slice(0, text.indexOf('\n\n  # AI review threads')) + '\n');
   assert.match((await cli(dir, ['install', '--review'])).stdout, /step predates the reins-resolve job that resolves the threads of fixed findings; delete the step/, 'an older step is told to update');
   // steps without the pause are told how to get it; deleting them and running again adds them back, never twice
+  const reviewOnlyWithout = text.replace(/^ *REINS_REVIEW: \$\{\{ vars\.REINS_REVIEW \}\} # off: paused on every PR.*\n/m, '');
+  assert.notEqual(reviewOnlyWithout, text);
+  writeFileSync(path.join(dir, '.github/workflows/reins.yml'), reviewOnlyWithout);
+  assert.match((await cli(dir, ['install', '--review'])).stdout, /predate the pause/, 'the tools steps reading it do not hide a review step that does not');
   const noPause = text.replace(/^ *REINS_REVIEW: .*\n/gm, '');
   writeFileSync(path.join(dir, '.github/workflows/reins.yml'), noPause);
   assert.match((await cli(dir, ['install', '--review'])).stdout, /the AI review steps predate the pause \(the repository variable REINS_REVIEW\)/);

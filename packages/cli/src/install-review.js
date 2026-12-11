@@ -231,8 +231,9 @@ export function addReviewStep(text, provider, { explicit = false, keyAdvice = tr
           : `${WORKFLOW_FILE}: the "${REVIEW_STEP_NAME}" step does not map ${key}; for ${setup.name}, change its provider key line to \`${key}: \${{ secrets.${key} }}\`.`);
       }
     }
-    if (!/\$\{\{ vars\.REINS_REVIEW \}\}/.test(text)) {
-      notes.push(`${WORKFLOW_FILE}: the AI review steps predate the pause (the repository variable REINS_REVIEW); to get it, delete the AI review steps (from their "# AI review (optional)" comment to the end of the job's steps) and run this again.`);
+    // the review step itself must read the variable: tools steps copied by hand with it would not pause the review
+    if (!('REINS_REVIEW' in env)) {
+      notes.push(`${WORKFLOW_FILE}: the AI review steps predate the pause (the repository variable REINS_REVIEW); to get it, delete the AI review steps (from their "# AI review (optional)" comment to the end of the "${REVIEW_STEP_NAME}" step, keeping any step after it) and run this again.`);
     }
     if (!jobs.items.some((j) => String(j.key) === RESOLVE_JOB)) {
       notes.push(`${WORKFLOW_FILE}: the "${REVIEW_STEP_NAME}" step predates the ${RESOLVE_JOB} job that resolves the threads of fixed findings; delete the step (from its "# AI review (optional)" comment) and run this again.`);
