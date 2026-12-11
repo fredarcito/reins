@@ -150,4 +150,4 @@ flowchart LR
     plan --> check["reins check --update-baseline"]
 ```
 
-Your own agents and skills follow the same path: write them in `.reins/agents/` or `.reins/skills/` (or ask `/reins-agent`), run `reins sync`.
+Your own agents and skills follow the same path: write them in `.reins/agents/` or `.reins/skills/` (or ask `/reins-agent` or `/reins-skill`), run `reins sync`.

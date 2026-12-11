@@ -137,8 +137,52 @@ Commit notes like code.
 | **reviewer** | Reads your uncommitted changes like a teammate and lists problems. Only reads | Before committing medium or large tasks | Usually on its own at the end of large tasks; otherwise *"review my changes"* |
 | **explorer** | Maps the code involved (files, areas, notes, risks) before a big change. Only reads | Before the plan of a large task | The agent launches it; you don't need to |
 
+#### Your own: a skill or an agent?
+
+The question that decides it: **does the work need what you already talked about with your agent, or can you hand it over in one sentence and wait for the result?**
+
+| | **Skill** | **Agent** |
+| --- | --- | --- |
+| **What it is** | A recipe your main agent follows | A separate helper with one job |
+| **Who runs it** | Your agent, in your conversation | Another instance, in a clean conversation of its own |
+| **What it sees** | Everything you talked about | Only the job your agent hands it |
+| **What reaches your conversation** | Every step | Only its result (a list, a plan) |
+| **Use it when** | The work needs the task's context or your OK along the way | The work is self-contained, reads a lot, or needs fresh eyes |
+
+**Skill examples:**
+
+| Skill | What it does | Why a skill |
+| --- | --- | --- |
+| `new-component` | Creates a component the repo's way: its folder, `index.ts`, the component, a test | A recipe your agent follows with your names and decisions |
+| `hotfix` | Branch from `main`, the smallest fix, a test that reproduces the bug, a PR with the incident template | Fixed steps, and you decide in between |
+| `release` | Bumps the version, writes the changelog, shows you the summary before publishing | It needs to know what changed and your OK |
+
+**Agent examples:**
+
+| Agent | You hand it | It returns | Why an agent |
+| --- | --- | --- | --- |
+| `tester` | "these 4 files changed" | The missing tests, written | Long, self-contained work that doesn't need to fill your conversation |
+| `security-auditor` | "check `src/api/auth`" | Risks with file and line | Reads a lot, only the conclusion matters; read-only |
+| `a11y-checker` | "check the checkout components" | Buttons without a label, images without alt | Fresh eyes with a fixed standard |
+
+They combine: a `release` skill can have a step that says *"launch the reviewer on the release's diff"*. The skill holds the procedure; the agent does the isolated part.
+
+#### Creating one
+
+| | Skill | Agent |
+| --- | --- | --- |
+| **Ask your agent** | `/reins-skill` + what it should do: *"/reins-skill new-component: a folder with index.ts, the component and a test"* | `/reins-agent` + what it should do: *"/reins-agent create a tester that writes missing tests for the files I changed"* |
+| **Where it lives** | `.reins/skills/<name>/SKILL.md` | `.reins/agents/<name>.md` |
+| **Then** | `pnpm reins sync` generates `.claude/skills/reins-<name>/` for Claude Code | `pnpm reins sync` generates `.claude/agents/reins-<name>.md` for Claude Code |
+| **Using it** | `/reins-new-component PriceTag in cart`, or in words (*"create a PriceTag component for the cart"*): the agent loads it when the request matches its `description` | *"use the tester on the files I changed"*; Claude Code may also launch it on its own when the task matches its `description` |
+
+Commit the `.reins/` file and the whole team has it, with its Claude Code copy if the repo commits `.claude/`. A repo that gitignores `.claude/` gets the copy on each machine with `pnpm reins sync --local` (installing dependencies usually runs it, and `reins check` says when it is missing); one installed with `--skip-claude` gets none until `pnpm reins sync --claude`. The `description` line in the file's frontmatter matters most: it is how the agent decides when to use it, so say what it does **and when**.
+
 > [!TIP]
-> **Need another agent?** Use `/reins-agent`. Example: *"/reins-agent create a tester that writes missing tests for the files I changed"*.
+> **Should it run at a fixed moment** (the tester after every medium task, say)? `/reins-agent` proposes one line for your part of `AGENTS.md` (*"Before committing → launch the tester agent"*, with a fallback for agents without sub-agents) and waits for your OK.
+
+> [!NOTE]
+> Agents without sub-agents (Codex, Cursor…) follow an agent's file themselves, like a skill: *"follow .reins/agents/tester.md on the files I changed"*.
 
 <br>
 
@@ -352,7 +396,7 @@ Measured on a 37-file PR of this repo (each push reviews only what changed):
 
 </details>
 
-The base checklist and the questions the review asks (logic, contracts, outside input and permissions, unusual values, failure halfway, concurrency and order) are general and come with reins; updating reins improves them for every repo. What only applies to your repo goes in your checklist or in the module notes, which the review reads too.
+The base checklist and the questions the review asks (logic, contracts, outside input and permissions, unusual values, failure halfway, concurrency and order, state between runs, and docs or instructions that only work in the usual setup) are general and come with reins; updating reins improves them for every repo. What only applies to your repo goes in your checklist or in the module notes, which the review reads too.
 
 <br>
 

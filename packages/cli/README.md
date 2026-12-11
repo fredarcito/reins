@@ -160,6 +160,7 @@ What `install` sets up, in the order the agent hits it:
 | `/reins-audit` | Looks for improvements and adds only new findings to the backlog |
 | `/reins-backlog` | Shows what is pending and proposes what to do next |
 | `/reins-agent` | Creates a new agent definition in `.reins/agents/` |
+| `/reins-skill` | Creates a team skill in `.reins/skills/`; says when the job is an agent instead |
 
 ## Updating
 
