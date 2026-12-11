@@ -206,6 +206,9 @@ reins drafted the plan from the code **as it is today**; you decide what it shou
 
 The agent reads `.reins/init-report.md` and proposes changes to `.reins/architecture.yml`.
 
+> [!NOTE]
+> Your agent has no `/` commands (Codex, Cursor…)? Ask: *"Review .reins/init-report.md and propose changes to .reins/architecture.yml"*
+
 **6b · Fill in the notes**
 
 ```text
@@ -214,10 +217,8 @@ The agent reads `.reins/init-report.md` and proposes changes to `.reins/architec
 
 The agent replaces the `TODO` lines of the notes in `.reins/notes/` with what it learns from the code.
 
-> [!TIP]
-> **Your agent has no `/` commands** (Codex, Cursor…)? Ask in words instead:
-> 1. *"Review .reins/init-report.md and propose changes to .reins/architecture.yml"*
-> 2. *"Fill in the TODO lines of the notes in .reins/notes/"*
+> [!NOTE]
+> Your agent has no `/` commands? Ask: *"Fill in the TODO lines of the notes in .reins/notes/"*
 
 The agent proposes each change and **applies nothing until you say yes**. Not sure a change is right? Ask a teammate who knows that code: the plan becomes a rule for the whole team.
 
