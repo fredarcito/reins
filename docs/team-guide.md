@@ -1,43 +1,66 @@
-# Team guide: working in a repo that uses reins
+<div align="center">
 
-For everyone on a team whose repo already has reins: what it is, what is in the repo, and how a task goes from start to PR. You don't need to learn its commands: you talk to your agent (Claude Code, Codex, Cursor…), and the agent runs reins.
+<img src="assets/reins-mascot.svg" alt="reins: a rider holding the reins of a galloping horse" width="120" height="90">
 
-The person who adopts reins can paste this guide as the description of the adoption PR. Replace the examples (layers, areas, numbers) with the repo's own, from `.reins/architecture.yml` and `.reins/init-report.md`.
+# Team guide
+
+**Working in a repo that uses reins.**<br>
+You don't need to learn its commands: you talk to your agent (Claude Code, Codex, Cursor…), and the agent runs reins.
+
+[What is reins?](#what-is-reins) · [How a task works](#how-a-task-works) · [AI review](#ai-review-of-each-pr-optional) · [Cheat sheet](#cheat-sheet)
+
+</div>
+
+<br>
+
+> [!NOTE]
+> **Adopting reins?** You can paste this guide as the description of the adoption PR. Replace the examples (layers, areas, numbers) with the repo's own, from `.reins/architecture.yml` and `.reins/init-report.md`.
 
 ## What is reins?
 
 A dev tool ([npm](https://www.npmjs.com/package/@agentreins/cli)) that does two things:
 
-1. **It protects the architecture.** It blocks commits that break how the app is organized. Example: a helper in `src/lib` importing from a feature in `src/features`.
-2. **It gives coding agents memory.** Agents forget everything between sessions. reins keeps short notes per area and a notebook per task, and the agent reads them before working.
+| | | |
+| :---: | --- | --- |
+| 🔒 | **It protects the architecture** | It blocks commits that break how the app is organized. Example: a helper in `src/lib` importing from a feature in `src/features` |
+| 🧠 | **It gives coding agents memory** | Agents forget everything between sessions. reins keeps short notes per area and a notebook per task, and the agent reads them before working |
 
-## Setup (once)
+### Setup (once)
 
 ```bash
-git pull && npm install      # or pnpm install / yarn
+git pull && pnpm install      # or npm install / yarn
 ```
 
-The pre-commit hook and the CLI come with the dev dependencies.
+The pre-commit hook and the CLI come with the dev dependencies. That's all.
 
-## What's in the repo
+<br>
+
+---
+
+## Part 1 · What's in the repo
 
 Almost all of it is config, not app code:
 
 | File | What it is |
 | --- | --- |
-| `.reins/architecture.yml` | **The plan**: layers, areas and rules (see below) |
+| `.reins/architecture.yml` | **The plan:** layers, areas and rules ([see below](#the-plan-how-the-app-is-organized)) |
 | `.reins/baseline.json` | The problems that already existed when reins arrived. They're tolerated; only new ones fail |
-| `.reins/notes/*.md` | One note per area (see Notes) |
+| `.reins/notes/*.md` | One note per area ([see Notes](#notes)) |
 | `.reins/agents/`, `.reins/skills/`, `.reins/review/` | Empty on purpose: the place for the team's own agents, skills and review checklist |
-| `.reins/core/` | reins' own files. **Don't edit them**: every update rewrites them |
+| `.reins/core/` | reins' own files |
 | `AGENTS.md`, `.claude/` | Instructions, skills, agents and hooks for coding agents |
 | The pre-commit hook, `.github/workflows/reins.yml` | The check on commit and on each PR |
 
-## The plan: how the app is organized
+> [!WARNING]
+> **Don't edit `.reins/core/`**: every update rewrites it. To change one of its files, see [Customizing for the team](#customizing-for-the-team).
+
+### The plan: how the app is organized
 
 "The plan" is `.reins/architecture.yml`: a short file that says how the code is supposed to be organized. reins checks every commit and PR against it. It has three parts.
 
-**1. Layers: who can import whom.** Imports only go down. For example:
+#### 1 · Layers: who can import whom
+
+Imports only go down. For example:
 
 | Layer | Folders | Can import |
 | --- | --- | --- |
@@ -46,52 +69,52 @@ Almost all of it is config, not app code:
 | components | `src/components/**` | shared |
 | shared | `src/lib/**`, `src/hooks/**` | only shared |
 
-Example of what fails: a hook in `src/hooks` importing a page from `src/pages`.
+❌ **Fails:** a hook in `src/hooks` importing a page from `src/pages`.
 
-**2. Areas (domains): each feature keeps its internals to itself.** An area groups the folders of one feature, for example **cart** = `src/features/cart/**`. Each area has a **public entry**, such as `src/features/cart/index.js`. Other areas use cart only through that file, never its internals.
+#### 2 · Areas (domains): each feature keeps its internals to itself
 
-Example of what fails: `catalog` importing `src/features/cart/cartStore.js` directly.
+An area groups the folders of one feature, for example **cart** = `src/features/cart/**`. Each area has a **public entry**, such as `src/features/cart/index.js`. Other areas use cart only through that file, never its internals.
 
-**3. Rules.**
+❌ **Fails:** `catalog` importing `src/features/cart/cartStore.js` directly.
 
-- **Layers:** imports only go down.
-- **Areas:** other areas only through the public entry.
-- **No cycles:** no files importing each other in a loop.
-- **Plan changes:** a PR that edits the plan, or adds problems to the baseline, gets an `integrity` warning so reviewers notice.
+#### 3 · Rules
+
+| Rule | What it checks |
+| --- | --- |
+| **Layers** | Imports only go down |
+| **Areas** | Other areas only through the public entry |
+| **No cycles** | No files importing each other in a loop |
+| **Plan changes** | A PR that edits the plan, or adds problems to the baseline, gets an `integrity` warning so reviewers notice |
 
 Problems that already existed are frozen in `.reins/baseline.json`. They don't fail; only new ones do.
 
-**What the plan isn't:** it doesn't judge code style, naming or logic. It only looks at **who imports whom**.
+> [!NOTE]
+> **What the plan isn't:** it doesn't judge code style, naming or logic. It only looks at **who imports whom**.
 
-**Changing it** (`/reins-arch`). The plan describes today's app, and it changes when the app does. `/reins-arch` compares the plan with the code and proposes changes with evidence. It applies **only what you approve**. Examples:
+#### Changing the plan
 
-- `/reins-arch`: check that the plan still fits. Worth doing every few months.
-- *"/reins-arch add a domain for the new billing pages and draft its note"*.
-- *"/reins-arch `src/components/checkout` belongs to cart"*.
+The plan describes today's app, and it changes when the app does. `/reins-arch` compares the plan with the code and proposes changes with evidence. It applies **only what you approve**.
 
-**When a rule doesn't fit.** Sometimes an import that breaks the plan is the right call. Don't skip the check; ask for an exception with its reason, for example *"allow catalog to import CartBadge from cart; it's shared until we move it"*. Plan changes go in a PR like any code, and the `integrity` warning is intended.
+| You type | What it does |
+| --- | --- |
+| `/reins-arch` | Checks that the plan still fits. Worth doing every few months |
+| *"/reins-arch add a domain for the new billing pages and draft its note"* | Adds the area and its note |
+| *"/reins-arch `src/components/checkout` belongs to cart"* | Moves the folder into the area |
 
-## Skills and agents
+> [!TIP]
+> **When a rule doesn't fit.** Sometimes an import that breaks the plan is the right call. Don't skip the check: ask for an exception with its reason, for example *"allow catalog to import CartBadge from cart; it's shared until we move it"*. Plan changes go in a PR like any code, and the `integrity` warning is intended.
 
-- **A skill** is a ready-made workflow. In Claude Code you start it with a slash. Example: `/reins-done` closes the task step by step. With other agents, say it in words: *"close the task"*.
-- **An agent** is a helper with one job that your main agent launches for you. reins ships two:
+### Notes
 
-| Agent | What it does | When | How |
-| --- | --- | --- | --- |
-| **reviewer** | Reads your uncommitted changes like a teammate and lists problems. Only reads | Before committing medium or large tasks | Usually on its own at the end of large tasks; otherwise *"review my changes"* |
-| **explorer** | Maps the code involved (files, areas, notes, risks) before a big change. Only reads | Before the plan of a large task | The agent launches it; you don't need to |
+A note is a short Markdown file about one area, for example `.reins/notes/cart.md`:
 
-**Need another agent?** Use `/reins-agent`. Example: *"/reins-agent create a tester that writes missing tests for the files I changed"*.
-
-## Notes
-
-A note is a short Markdown file about one area, for example `.reins/notes/cart.md`. It has:
-
-- **Purpose**: what the area does.
-- **Map**: its key files.
-- **How it works**: the main flow.
-- **Decisions**: what was decided, and why.
-- **Traps**: what looks wrong but is intentional.
+| Section | What it says |
+| --- | --- |
+| **Purpose** | What the area does |
+| **Map** | Its key files |
+| **How it works** | The main flow |
+| **Decisions** | What was decided, and why |
+| **Traps** | What looks wrong but is intentional |
 
 The `paths:` line at the top says which files it covers. When the agent opens one of those files, the note reaches it first (automatic in Claude Code; other agents find it through `AGENTS.md`). Notes are also a good intro for people.
 
@@ -100,11 +123,90 @@ The `paths:` line at the top says which files it covers. When the agent opens on
 | Fill in a note's empty parts from the code | `/reins-notes cart` |
 | Update notes that fell behind the code | `/reins-notes review` |
 | Add something you know | *"add to the cart note that totals are integer cents on purpose"* |
-| Edit by hand | Edit the `.md`, then run `npx reins sync` |
+| Edit by hand | Edit the `.md`, then run `pnpm reins sync` |
 
 Commit notes like code.
 
-## Branches and tasks
+### Skills and agents
+
+- **A skill** is a ready-made workflow. In Claude Code you start it with a slash: `/reins-done` closes the task step by step. With other agents, say it in words: *"close the task"*.
+- **An agent** is a helper with one job that your main agent launches for you. reins ships two:
+
+| Agent | What it does | When | How |
+| --- | --- | --- | --- |
+| **reviewer** | Reads your uncommitted changes like a teammate and lists problems. Only reads | Before committing medium or large tasks | Usually on its own at the end of large tasks; otherwise *"review my changes"* |
+| **explorer** | Maps the code involved (files, areas, notes, risks) before a big change. Only reads | Before the plan of a large task | The agent launches it; you don't need to |
+
+> [!TIP]
+> **Need another agent?** Use `/reins-agent`. Example: *"/reins-agent create a tester that writes missing tests for the files I changed"*.
+
+<br>
+
+---
+
+## Part 2 · Day to day
+
+### How a task works
+
+| | Step | What happens |
+| :---: | --- | --- |
+| 1 | **Start** | Create the branch, then ask your agent for the task: *"add a coupon field to the cart"*. It says the size first |
+| 2 | **Work** | The agent reads the notes of what it touches and keeps the notebook up to date |
+| 3 | **Review** | Recommended except for small tasks: *"review my changes before I open the PR"* |
+| 4 | **Close** | When it finishes, the agent suggests closing the task. Accept, or type `/reins-done` |
+| 5 | **Commit and PR** | You commit; the agent never does. CI runs the same check on the PR |
+
+#### 1 · Start: the size
+
+| Size | When | What the agent does |
+| --- | --- | --- |
+| **small** | 1–3 files | Just does it |
+| **medium** | One area, several files | Reads the note first |
+| **large** | Several areas, a feature or a refactor | The explorer maps the code, and the agent shows a plan and **waits for your OK** |
+
+> [!TIP]
+> To force a size, start your message with `[quick]` or `[deep]`. Example: *"[quick] fix the typo in the cart header"*.
+
+#### 3 · Review
+
+Say *"review my changes before I open the PR"*. Example of what you get:
+
+```text
+1. src/features/cart/CouponField.jsx:42 — no error state when the coupon is
+   invalid; users see nothing. Fix: show the API message under the field.
+2. src/lib/money.js:18 — the return type changed, but catalog still reads a
+   number. Fix: update catalog.
+Passed: architecture check, imports, no secrets.
+```
+
+Then you decide: *"fix 1, 2 is intentional"*. Without sub-agents (Cursor, Copilot…) the same phrase works: the agent runs `pnpm reins review`, which gives it the diff, the checklist and the notes.
+
+The reviewer checks the architecture, imports between areas, scope (did only what was asked), shared code with its callers updated, error and empty states, tests, notes and secrets. It's worth running when you touched shared code, several areas, or an area you don't know.
+
+> [!IMPORTANT]
+> **It doesn't replace the human PR review.** It catches the routine stuff, so the PR review can focus on product and design.
+
+#### 5 · Commit and PR
+
+If the change breaks the plan, the commit stops with the rule, why, and how to fix it. Paste it to your agent: *"fix this"*.
+
+### Closing a task
+
+**When:** the task is finished and you're happy with it, before committing or opening the PR. If the branch has several tasks, close each one.
+
+**What happens:**
+
+1. The agent runs the architecture check and a health check.
+2. It writes what it learned into the notes: decisions with their reason, and traps.
+3. It tells you what changed, what it verified and what it didn't.
+4. It asks you to confirm. **Only you decide it's done.**
+5. reins closes it only if every step is done and the notes are updated. If not, it says what's missing.
+6. The notebook is deleted a week later. What matters is already in the notes, which are committed.
+
+> [!NOTE]
+> **If you don't close it,** it stays open on its branch. New sessions on that branch keep listing it, and its notebook is kept as long as the branch exists. What it learned only reaches the notes, and the next person, when you close it.
+
+### Branches and tasks
 
 **One branch per task** (per ticket), as usual. reins doesn't force it, but it works best that way:
 
@@ -119,62 +221,19 @@ Several related tasks on one branch are fine too. Each one gets its own notebook
 
 **Resuming:**
 
-- **Same session:** after the conversation gets compacted or you run `/clear`, Claude Code gets its task back on its own.
-- **New session on the same branch:** nothing resumes by itself. The agent sees the list of open tasks on that branch. Tell it which one: *"continue the coupon task"*.
-- **Two sessions in parallel** on one branch: give each its part (*"you do the CSS, the other session is on the JS"*). Each keeps its own notebook. A session never takes over another's task unless you ask.
+| Situation | What happens |
+| --- | --- |
+| **Same session**, after the conversation gets compacted or you run `/clear` | Claude Code gets its task back on its own |
+| **New session** on the same branch | Nothing resumes by itself. The agent sees the open tasks on that branch; tell it which one: *"continue the coupon task"* |
+| **Two sessions in parallel** on one branch | Give each its part (*"you do the CSS, the other session is on the JS"*). Each keeps its own notebook; a session never takes over another's task unless you ask |
 
-## How a task works
+### Backlog and audits
 
-**1. Start.** Create the branch, then ask your agent for the task, for example *"add a coupon field to the cart"*. First it says the size:
-
-- **small**: 1–3 files. It just does it.
-- **medium**: one area, several files. It reads the note first.
-- **large**: several areas, a feature or a refactor. The explorer maps the code, and the agent shows a plan and **waits for your OK**.
-
-To force a size, start your message with `[quick]` or `[deep]`. Example: *"[quick] fix the typo in the cart header"*.
-
-**2. Work.** The agent reads the notes of what it touches and keeps the notebook up to date.
-
-**3. Review** (recommended except for small tasks). Say *"review my changes before I open the PR"*. Example of what you get:
-
-```text
-1. src/features/cart/CouponField.jsx:42 — no error state when the coupon is
-   invalid; users see nothing. Fix: show the API message under the field.
-2. src/lib/money.js:18 — the return type changed, but catalog still reads a
-   number. Fix: update catalog.
-Passed: architecture check, imports, no secrets.
-```
-
-Then you decide: *"fix 1, 2 is intentional"*. Without sub-agents (Cursor, Copilot…) the same phrase works: the agent runs `npx reins review`, which gives it the diff, the checklist and the notes.
-
-The reviewer checks the architecture, imports between areas, scope (did only what was asked), shared code with its callers updated, error and empty states, tests, notes and secrets. It's worth running when you touched shared code, several areas, or an area you don't know. **It doesn't replace the human PR review**: it catches the routine stuff, so the PR review can focus on product and design.
-
-**4. Close.** When the agent finishes, it **suggests closing the task**. Accept, or type `/reins-done`. See below.
-
-**5. Commit and PR.** You commit; the agent never does. If the change breaks the plan, the commit stops with the rule, why, and how to fix it. Paste it to your agent: *"fix this"*. CI runs the same check on the PR.
-
-## Closing a task
-
-**When:** the task is finished and you're happy with it, before committing or opening the PR. If the branch has several tasks, close each one.
-
-**What happens:**
-
-1. The agent runs the architecture check and a health check.
-2. It writes what it learned into the notes: decisions with their reason, and traps.
-3. It tells you what changed, what it verified and what it didn't.
-4. It asks you to confirm. Only you decide it's done.
-5. reins closes it only if every step is done and the notes are updated. If not, it says what's missing.
-6. The notebook is deleted a week later. What matters is already in the notes, which are committed.
-
-**If you don't close it:** it stays open on its branch. New sessions on that branch keep listing it, and its notebook is kept as long as the branch exists. What it learned only reaches the notes, and the next person, when you close it.
-
-## Backlog and audits
-
-While working, the agent often spots things worth improving that **aren't part of the current task**: duplicated code, a slow query, a component that should be split. Instead of fixing them on the spot (and turning a small task into a big one), it **writes them down in the backlog to tackle later**, and tells you. Example:
+While working, the agent often spots things worth improving that **aren't part of the current task**: duplicated code, a slow query, a component that should be split. Instead of fixing them on the spot (and turning a small task into a big one), it **writes them down in the backlog** and tells you:
 
 > *"While adding the coupon field I noticed price formatting is duplicated in 3 files in cart. It's not part of this task, so I saved it to the backlog."*
 
-Each item keeps the file and a suggested fix, so whoever picks it up later doesn't have to rediscover it. When you want to work on it, ask for it as its own task, on its own branch: *"do backlog item 3"*.
+Each item keeps the file and a suggested fix, so whoever picks it up later doesn't have to rediscover it. To work on one, ask for it as its own task, on its own branch: *"do backlog item 3"*.
 
 The backlog is a local list in `.reins/backlog/`, not committed, and the same on every branch. **Each person has their own**; turn what matters to the team into a ticket.
 
@@ -185,13 +244,22 @@ The backlog is a local list in `.reins/backlog/`, not committed, and the same on
 
 **Using `/reins-audit`:**
 
-1. **Always pass one area or folder.** Examples: `/reins-audit cart`, `/reins-audit src/components`. Without one it audits the whole repo, which is slow and expensive.
+1. **Always pass one area or folder:** `/reins-audit cart`, `/reins-audit src/components`.
 2. **Read the result:** each new finding comes with its file, the problem, a suggested fix and the areas it affects. It also lists the old items it re-checked (closes what was fixed, drops what no longer applies) and what it didn't look at.
 3. **Act on a finding** as a normal task, on its own branch: *"do backlog item 3"*.
 4. **Discard** with a reason: *"drop item 5, the two forms will diverge"*. Reasons worth keeping go into the area's note, so nobody proposes it again.
 5. **Repeat now and then:** before a cleanup sprint, when you inherit an area, or after a big feature.
 
-## The architecture map on each PR
+> [!WARNING]
+> Without an area or folder, `/reins-audit` audits the whole repo, which is slow and expensive.
+
+<br>
+
+---
+
+## Part 3 · On each pull request
+
+### The architecture map on each PR
 
 CI posts **one comment** per PR, updated on every push:
 
@@ -202,65 +270,116 @@ CI posts **one comment** per PR, updated on every push:
 
 A new cross-area import stands out instead of hiding in the diff. If nothing structural changed, it's one line. To skip it on a PR, add the label `reins:no-map`.
 
-## AI review of each PR (optional)
+### AI review of each PR (optional)
 
 An AI reviewer that knows the repo's notes and plan. It is off until someone turns it on, and it works with the provider the team already pays for (Anthropic, OpenAI, Google, Groq, DeepSeek, Qwen or any other opencode supports).
 
-**Turning it on (once, one person).** Step by step, with what to do when it fails: [Getting started, part 2](getting-started.md#part-2--turn-on-the-ai-review). In short:
+#### Turning it on (once, one person)
+
+Step by step, with what to do when it fails: [Getting started, part 2](getting-started.md#part-2--turn-on-the-ai-review). In short:
 
 1. Ask your agent: *"turn on the reins AI review with OpenAI"* (or Anthropic, Google, Groq, DeepSeek…). It runs `reins install --review`, which writes `.reins/review/config.yml` and adds one step to `.github/workflows/reins.yml` without touching the rest. If the workflow is missing permissions or the full git history, the agent adds them.
-2. In GitHub: **Settings → Secrets and variables → Actions → New repository secret**, with the name the agent gives you (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`…) and the provider's API key. This is the one thing an agent can't do, and the key never goes in the repo.
+2. In GitHub: **Settings → Secrets and variables → Actions → New repository secret**, with the name the agent gives you (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`…) and the provider's API key.
 3. Commit and open a PR. That PR gets the first review.
 
-**On every PR.** Drafts are skipped. One comment, edited on every push: a few lines on what the PR changes, then what it found: bugs, security and performance problems first, then maintainability, each with why and how to fix. The most serious ones also get a comment on their line, often with a fix you can apply in one click. Each one has a collapsed prompt you can paste into any coding agent; minor findings are listed collapsed at the end. A problem that was already there, in code your PR moved or rewrote, is listed apart under "Already there": it does not block, but it is cheap to fix while you are in that code. Each push reviews only what changed since the last one, and a finding you fix gets its thread resolved on the next push. A review costs cents; a push with nothing new costs nothing.
+> [!CAUTION]
+> Saving the secret is the one thing an agent can't do. **The key never goes in the repo.**
 
-**Acting on it.** Tell your agent *"let's fix the PR comments"*. It lists what is pending, from the reviewer and from teammates, and fixes it. When a finding is wrong or can wait, say so (*"that one is a false positive"*, *"leave it for DEV-1234"*): the agent replies on the thread with your reason and resolves it.
+#### On every PR
 
-**Labels.** `reins:skip-review` skips the review on one PR; `reins:full-review` reviews the whole PR again instead of the last push.
+Drafts are skipped. One comment, edited on every push:
 
-**Configuring the review.** Say what you want to your agent: it edits the file, and the change goes in a PR like any other, so the team sees it and it applies to everyone. You can also edit the two files by hand: `.reins/review/config.yml` (every option is there, commented) and `.reins/review/checklist.md` (one `- [ ]` line per item).
+- a few lines on what the PR changes;
+- then what it found: **bugs, security and performance first**, then maintainability, each with why and how to fix;
+- the most serious ones also get a comment on their line, often with a fix you can apply in one click;
+- each one has a collapsed prompt you can paste into any coding agent; minor findings are listed collapsed at the end;
+- a problem that was already there, in code your PR moved or rewrote, is listed apart under **"Already there"**: it does not block, but it is cheap to fix while you are in that code.
+
+Each push reviews only what changed since the last one, and a finding you fix gets its thread resolved on the next push. A review costs cents; a push with nothing new costs nothing.
+
+#### Acting on it
+
+Tell your agent *"let's fix the PR comments"*. It lists what is pending, from the reviewer and from teammates, and fixes it. When a finding is wrong or can wait, say so (*"that one is a false positive"*, *"leave it for DEV-1234"*): the agent replies on the thread with your reason and resolves it.
+
+| Label | What it does |
+| --- | --- |
+| `reins:skip-review` | Skips the review on one PR |
+| `reins:full-review` | Reviews the whole PR again instead of the last push |
+
+#### Configuring the review
+
+Say what you want to your agent: it edits the file, and the change goes in a PR like any other, so the team sees it and it applies to everyone. You can also edit the two files by hand: `.reins/review/config.yml` (every option is there, commented) and `.reins/review/checklist.md` (one `- [ ]` line per item).
 
 | You say | The agent changes | What happens |
 | --- | --- | --- |
 | *"add to our review checklist: API calls go through src/api, never fetch directly"* | `.reins/review/checklist.md` | The review also checks that, on every PR. The team's items are added to reins' base checklist, never instead of it |
 | *"the review should check accessibility: buttons with a label, images with alt"* | `.reins/review/checklist.md` | Same: one more item for the team |
 | *"use a stronger model to find problems"* | `models.find` in `.reins/review/config.yml` | Finds more, costs more (see below) |
-| *"switch the review to Google"* | the models and the key in the workflow step | The agent tells you which secret to create in GitHub |
+| *"switch the review to Google"* | The models and the key in the workflow step | The agent tells you which secret to create in GitHub |
 | *"comment minor findings on their line too"* · *"only critical ones on the line"* | `inline` (default `[critical, major]`) | Which findings also get a comment on their line; the rest stay in the summary |
 | *"show minor findings in full"* · *"review in Spanish"* · *"ignore src/generated"* | `severities` · `language` · `ignore` | Next push |
 | *"don't let a review cost more than 50 cents"* | `max-cost-per-run` | The second pass is skipped once the first one spent that (a model with no price in opencode's catalog, such as a local one, cannot be capped; the summary says so) |
 
-**What goes where.** On the code's lines, only what matters: critical and major findings, once each, resolved by themselves when fixed. Everything else is in the one summary comment: minor findings in a collapsed list at the end, so the PR does not fill up with comments. Under each finding a small grey line says how likely the review thinks it is and what it needs (`Rare · needs a key mapped by hand`): a rare one is still real, but you can weigh it against your team's setup instead of fixing everything on the list. Two settings decide it, both in `.reins/review/config.yml`:
+<details>
+<summary><b>What goes where: line comments or the summary</b></summary>
+
+<br>
+
+On the code's lines, only what matters: critical and major findings, once each, resolved by themselves when fixed. Everything else is in the one summary comment: minor findings in a collapsed list at the end, so the PR does not fill up with comments.
+
+Under each finding a small grey line says how likely the review thinks it is and what it needs (`Rare · needs a key mapped by hand`): a rare one is still real, but you can weigh it against your team's setup instead of fixing everything on the list.
+
+Two settings decide it, both in `.reins/review/config.yml`:
 
 ```yaml
 severities: [critical, major]   # shown in full in the summary; other severities are listed collapsed
 inline: [critical, major]       # also get a comment on their line; [] for none
 ```
 
-What a review costs, measured on a 37-file PR of this repo (each push reviews only what changed):
+</details>
+
+<details>
+<summary><b>What a review costs</b></summary>
+
+<br>
+
+Measured on a 37-file PR of this repo (each push reviews only what changed):
 
 | Model that finds | Model that verifies | One push of 10–12 files |
 | --- | --- | --- |
 | `anthropic/claude-haiku-5-5` (default) | `anthropic/claude-haiku-5-5` | $0.01–0.03 |
 | `anthropic/claude-sonnet-5-5` | `anthropic/claude-haiku-5-5` | $0.24 |
 
+</details>
+
 The base checklist and the questions the review asks (logic, contracts, outside input and permissions, unusual values, failure halfway, concurrency and order) are general and come with reins; updating reins improves them for every repo. What only applies to your repo goes in your checklist or in the module notes, which the review reads too.
 
-## Customizing for the team
+<br>
 
-To customize an agent or a skill, copy its file from `.reins/core/` into the matching team folder (`.reins/agents/`, `.reins/skills/`) and edit it: the team's copy wins. The review checklist is different: the team's `.reins/review/checklist.md` holds only its own items, added to reins' base one (see *Configuring the review* above). Example: *"add to our review checklist: API calls go through src/api, never fetch directly"*.
+---
 
-## Cheat sheet
+## Part 4 · Reference
+
+### Customizing for the team
+
+To customize an agent or a skill, copy its file from `.reins/core/` into the matching team folder (`.reins/agents/`, `.reins/skills/`) and edit it: **the team's copy wins**.
+
+The review checklist is different: the team's `.reins/review/checklist.md` holds only its own items, added to reins' base one (see [Configuring the review](#configuring-the-review)). Example: *"add to our review checklist: API calls go through src/api, never fetch directly"*.
+
+### Cheat sheet
 
 | You want to | Ask your agent |
 | --- | --- |
+| **Tasks** | |
 | Start a task | New branch, then *"add a coupon field to the cart"* |
 | Resume a task in a new session | *"continue the coupon task"* |
 | See what a shared file affects | *"what uses `src/lib/money.js`?"* |
 | Review your changes | *"review my changes before I open the PR"* |
+| Close the task | `/reins-done` |
+| **Pull requests** | |
 | Work through the PR's comments | *"let's fix the PR comments"* · *"that one is a false positive"* |
 | Turn on the AI review of PRs | *"turn on the reins AI review with Google"* |
-| Close the task | `/reins-done` |
+| **Plan and notes** | |
 | Fill in or refresh notes | `/reins-notes cart` · `/reins-notes review` |
 | Add a domain | *"add a domain `auth` with src/pages/signIn and src/pages/resetPassword"*, or `/reins-arch` |
 | Change what a domain covers | *"move src/components/checkout into the domain `cart`"* |
@@ -268,28 +387,29 @@ To customize an agent or a skill, copy its file from `.reins/core/` into the mat
 | Add a note without a domain | *"create a note for the login flow, covering src/pages/signIn and src/api/auth.js"* |
 | Remove a note | *"delete the note `x`"* |
 | Change the plan | `/reins-arch` + what you want |
+| **Improvements** | |
 | See what's pending | `/reins-backlog` |
 | Find improvements | `/reins-audit cart` |
 | Create an agent | `/reins-agent` + what it should do |
 
-## Updating reins
+### Updating reins
 
 When a new version comes out, one person runs this and opens a PR:
 
 ```bash
-npx reins update
+pnpm reins update
 ```
 
 Everyone else gets it with the next install.
 
-## Without an agent
+### Without an agent
 
 ```bash
-npx reins check   # checks the whole repo
+pnpm reins check   # checks the whole repo
 ```
 
-## Good to know
+### Good to know
 
 - **Please don't skip the commit hook.** `git commit --no-verify` skips it, but the same check runs on the PR, so the problem only shows up later.
 - **What to commit:** everything under `.reins/` except what's git-ignored (`progress/`, `backlog/`, `init-report.md`).
-- **Edited a note, skill or agent by hand?** `npx reins sync` puts it in `AGENTS.md` and `.claude/`.
+- **Edited a note, skill or agent by hand?** `pnpm reins sync` puts it in `AGENTS.md` and `.claude/`.
