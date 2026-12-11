@@ -94,14 +94,17 @@ nav.top a.gh:hover { background: var(--ink); color: #fff; }
 .hero-props li { list-style: none; display: flex; gap: 10px; font-size: var(--scale-3); align-items: baseline; }
 .hero-props .tick { color: var(--green); font-weight: 700; }
 .install {
-  margin-top: 28px; display: flex; align-items: stretch;
+  margin-top: 10px; display: flex; align-items: stretch;
   border: 1px solid var(--line-strong); background: var(--panel);
 }
 .install code {
-  font-family: var(--font-mono); font-size: var(--scale-2);
-  padding: 13px 16px; overflow-x: auto; min-width: 0; flex: 1; white-space: nowrap;
+  font-family: var(--font-mono); font-size: calc(var(--scale-2) * 0.86);
+  padding: 13px 12px; overflow-x: auto; min-width: 0; flex: 1; white-space: nowrap;
 }
 .install code .pkg { color: var(--green); font-weight: 600; }
+.stacks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 28px 0 0; font-size: 13px; color: var(--muted); }
+.stacks button { font: inherit; font-size: 12.5px; padding: 3px 10px; border: 1px solid var(--line, #d0d7de); border-radius: 999px; background: transparent; color: inherit; cursor: pointer; }
+.stacks button[aria-pressed="true"] { background: var(--green); border-color: var(--green); color: #fff; }
 .copy-btn {
   border: 0; border-left: 1px solid var(--line-strong); background: var(--green);
   color: #fff; font-family: var(--font-mono); font-size: var(--scale-1);
@@ -128,8 +131,22 @@ nav.top a.gh:hover { background: var(--ink); color: #fff; }
 .terminal .why { color: var(--muted); }
 .terminal .fix { color: var(--green); }
 .terminal .dim { color: var(--faint); }
+.terminal .ask { color: var(--ink); }
+.terminal .ask::before { content: "> "; color: var(--faint); }
+.terminal .reins { color: var(--green); font-weight: 600; }
+.terminal .note { color: var(--ink); padding-left: 2ch; }
 .plate-foot { border-top: 1px solid var(--line); padding: 10px 18px; font-family: var(--font-mono); font-size: 11px; color: var(--faint); }
 @media (max-width: 900px) { .hero { grid-template-columns: minmax(0, 1fr); padding-block: 44px 56px; gap: 36px; } .hero h1 { font-size: 34px; } }
+
+.plate .scenarios { padding: 12px 18px 0; }
+.plate .terminal[hidden] { display: none; }
+.cost .rules { margin-top: 0; }
+.rules-fold { margin-top: 40px; }
+.rules-fold summary { cursor: pointer; font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--green); }
+.rules-fold .rules { margin-top: 16px; }
+.cost .rules td:nth-child(2) { color: var(--ink); }
+.cost .rules strong { color: var(--green); }
+.hero-meta img { vertical-align: middle; margin-left: 6px; }
 
 /* ---------- sections ---------- */
 section { padding-block: 72px; }
@@ -265,20 +282,6 @@ section + section { border-top: 1px solid var(--line); }
 .skills code { font-family: var(--font-mono); font-size: 12.5px; color: var(--green); font-weight: 600; white-space: nowrap; }
 .skills td:last-child { color: var(--faint); font-size: 13.5px; }
 
-/* status */
-.status-band { background: var(--ink); color: #f2f3ed; margin-inline: calc(50% - 50vw); padding-block: 72px; }
-.status-band .eyebrow { color: #9cc5ac; }
-.status-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 36px; }
-.status-col { border: 1px solid var(--dark-line); padding: 20px 22px; min-width: 0; }
-.status-col > h3 { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; margin-bottom: 14px; font-weight: 600; }
-.status-col.stable > h3 { color: #b9d7c2; }
-.status-col.exp > h3 { color: #f0c47d; }
-.status-col ul { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; }
-.status-col li { font-family: var(--font-mono); font-size: 12.5px; border: 1px solid var(--dark-line); padding: 6px 11px; color: var(--dark-text); }
-.status-col.stable li { border-color: #2e5c48; color: #d9e8de; }
-.status-col p { margin-top: 14px; font-size: 13px; color: #9aa19b; line-height: 1.6; }
-.status-col a { color: #b9d7c2; }
-@media (max-width: 820px) { .status-grid { grid-template-columns: minmax(0, 1fr); } }
 
 /* quick start */
 .qs { counter-reset: step; display: grid; gap: 12px; }
@@ -420,7 +423,7 @@ html.js [data-reveal].revealed {
 /* ---------- small screens ---------- */
 .scroll-hint { display: none; }
 @media (max-width: 700px) {
-  section, .status-band, .cta { padding-block: 52px; }
+  section, .cta { padding-block: 52px; }
   .hero { padding-block: 40px 48px; gap: 30px; }
   .hero h1 { font-size: 30px; }
   .hero .lede { font-size: 16.5px; }
@@ -469,13 +472,14 @@ html.js [data-reveal].revealed {
       <img class="brand-mark" src="reins-mascot.svg" alt="" width="48" height="36">
       <span>
         <span class="brand-name">reins</span><br>
-        <span class="brand-tag">architecture &amp; memory for coding agents</span>
+        <span class="brand-tag">project knowledge &amp; review for coding agents</span>
       </span>
     </a>
     <nav class="top" aria-label="Main">
-      <a href="#check">The check</a>
-      <a href="#memory">Memory</a>
+      <a href="#memory">Knowledge</a>
       <a href="#review">AI review</a>
+      <a href="#cost">Cost</a>
+      <a href="#check">The check</a>
       <a href="#skills">Skills</a>
       <a href="#quickstart">Quick start</a>
       <a class="gh" href="https://github.com/fredarcito/reins" target="_blank" rel="noreferrer">GitHub ↗</a>
@@ -488,35 +492,61 @@ html.js [data-reveal].revealed {
   <!-- HERO -->
   <section class="hero" aria-labelledby="hero-title">
     <div>
-      <p class="eyebrow">For Vite + React, Next, Rails and Rust teams · Node 22+</p>
-      <h1 id="hero-title">Hold the reins of your coding agents.</h1>
-      <p class="lede"><b>An engineering harness for AI coding agents</b>, not another framework for building them. reins makes project knowledge persistent, architecture enforceable, and development workflows consistent across models, agents, and sessions.</p>
+      <p class="eyebrow">reins · hold the reins of your coding agents</p>
+      <h1 id="hero-title">Stop explaining your project to your agent every session.</h1>
+      <p class="lede"><b>Your agent doesn't know your project.</b> It guesses, you correct it, and next session it guesses again. reins writes your project's knowledge into short notes your agents read before they touch the code, reviews every pull request against them for cents, and checks what must never slip.</p>
       <ul class="hero-props">
-        <li><span class="tick">✓</span><span><b>Architecture becomes a check</b> — runs on every commit and PR, whatever agent wrote the code. When something breaks a rule, the commit is blocked with the reason and the fix, so the agent corrects it before you even review.</span></li>
-        <li><span class="tick">✓</span><span><b>Each module gets a short note</b> — what it does, how it works, its decisions and traps. It reaches the agent when it opens a file of that module, and the task's notebook comes back on its own after a compaction.</span></li>
-        <li><span class="tick">✓</span><span><b>Every pull request gets an AI review</b> (optional) — one comment per push, bugs, security and performance first, each with the fix. It reads your plan and your notes, runs on the AI provider you choose, and costs cents.</span></li>
+        <li><span class="tick">✓</span><span><b>Your project's knowledge, in files</b> — each area gets a short note: what it does, its decisions and its traps. The agent receives it when it opens a file of that area, in every session, whatever agent you use. Plain markdown in git: anyone can read and fix it.</span></li>
+        <li><span class="tick">✓</span><span><b>A review that knows your project, for cents</b> (optional) — one comment per push, checked against your notes and your team's own checklist. It runs on your own AI provider: a few cents per push, a fraction of a per-seat review subscription.</span></li>
+        <li><span class="tick">✓</span><span><b>A check for what must never slip</b> — which code may use which, on every commit and pull request. A broken rule is blocked with the reason and the fix, so the agent corrects it before you review.</span></li>
       </ul>
-      <div class="install">
-        <code id="install-cmd">npm install -D <span class="pkg">@agentreins/cli</span> <span class="pkg">@agentreins/adapter-js</span></code>
-        <button class="copy-btn" data-copy="npm install -D @agentreins/cli @agentreins/adapter-js" aria-label="Copy install command">Copy</button>
+      <div class="stacks" role="group" aria-label="Your stack">
+        <span>Your stack:</span>
+        <button type="button" data-stack="js" aria-pressed="true">JS / TS · Vite, Next</button>
+        <button type="button" data-stack="rails" aria-pressed="false">Ruby on Rails</button>
+        <button type="button" data-stack="rust" aria-pressed="false">Rust</button>
       </div>
-      <p class="hero-meta">Works with Claude Code, Codex, Cursor, or any agent · plain markdown · no telemetry</p>
+      <div class="install">
+        <code id="install-cmd">pnpm add -D <span class="pkg">@agentreins/cli</span> <span class="pkg" data-adapter>@agentreins/adapter-js</span></code>
+        <button class="copy-btn" data-install-copy data-copy="pnpm add -D @agentreins/cli @agentreins/adapter-js" aria-label="Copy install command">Copy</button>
+      </div>
+      <p class="hero-meta">Works with Claude Code, Codex, Cursor, or any agent · plain markdown · no telemetry <img src="https://img.shields.io/npm/d18m/@agentreins/cli?style=flat-square&amp;labelColor=30363d&amp;label=downloads&amp;color=215e49" alt="npm downloads" height="18"></p>
     </div>
 
-    <div class="plate" aria-label="Example of a blocked commit">
-      <div class="plate-head"><span>git hook · commit blocked</span><span class="live">reins check</span></div>
-      <div class="terminal" data-typein="cursor" role="img" aria-label="Terminal output showing reins check blocking a commit with the rule, reason and fix">
-        <div class="cmd">git commit -m "add billing widget"</div>
-        <div class="err">✖ error layer-direction</div>
-        <div class="dim">src/components/PriceTag.js → src/features/billing/index.js</div>
-        <div class="why">Why: src/components/PriceTag.js (components) imports <br>src/features/billing/index.js (features), but features is <br>above components.</div>
-        <div class="fix">Fix: Move what src/components/PriceTag.js needs from <br>features down to components or a lower layer, or invert <br>the dependency (pass it in as props or callbacks).</div>
-        <div class="dim">&nbsp;</div>
-        <div class="dim">reins check: 1 new (1 error, 0 warnings) · 0 in baseline · 0 fixed</div>
-        <div class="err fail-line">Result: FAIL (new errors)</div>
-        <div class="dim">pre-commit hook failed — commit blocked</div>
+    <div class="plate" aria-label="Example of the agent receiving the notes of the code it touches">
+      <div class="plate-head"><span>a new session · any agent</span><span class="live">reins notes</span></div>
+      <div class="scenarios" role="group" aria-label="Compare the agent without and with reins">
+        <button type="button" data-hero="guess" aria-pressed="false">the agent guesses</button>
+        <button type="button" data-hero="know" aria-pressed="true">the agent knows</button>
       </div>
-      <div class="plate-foot">FIG. 00 · WHAT A BROKEN RULE LOOKS LIKE — SAME CHECK LOCALLY AND IN CI</div>
+      <div class="terminal" id="hero-guess" hidden role="img" aria-label="Without notes, the agent reads 14 files, writes a new button and its own save call; the app ends up with two button styles and no toast">
+        <div class="ask">add a save button to the profile page</div>
+        <div class="dim">&nbsp;</div>
+        <div class="why">agent · no notes: reads 14 files to guess</div>
+        <div class="why">agent · writes a new &lt;button&gt; with its own colors</div>
+        <div class="why">agent · saves with fetch("/api/profile")</div>
+        <div class="dim">&nbsp;</div>
+        <div class="err">✖ the app already had &lt;Button&gt; and useSaveProfile</div>
+        <div class="err">✖ now: two button styles, and no toast on save</div>
+        <div class="dim">&nbsp;</div>
+        <div class="dim">next session: you explain it again</div>
+      </div>
+      <div class="terminal" id="hero-know" data-typein="cursor" role="img" aria-label="The person asks for a save button on the profile page; reins gives the agent the notes of the ui and profile areas; the agent reuses the app's Button and save hook">
+        <div class="ask">add a save button to the profile page</div>
+        <div class="dim">&nbsp;</div>
+        <div class="reins">reins · note for ui</div>
+        <div class="note">"Buttons: use &lt;Button&gt; from src/ui.</div>
+        <div class="note">&nbsp;Never a plain &lt;button&gt;."</div>
+        <div class="reins">reins · note for profile</div>
+        <div class="note">"Saving goes through useSaveProfile:</div>
+        <div class="note">&nbsp;it shows its own toast."</div>
+        <div class="dim">&nbsp;</div>
+        <div class="why">agent · uses &lt;Button&gt; and useSaveProfile</div>
+        <div class="fix">✓ same button and toast as the rest of the app</div>
+        <div class="dim">&nbsp;</div>
+        <div class="dim">next session: same notes, no explaining it again</div>
+      </div>
+      <div class="plate-foot">FIG. 00 · THE NOTES ARRIVE WITH THE FILES THE AGENT OPENS — WRITTEN ONCE, READ EVERY SESSION</div>
     </div>
   </section>
 
@@ -524,154 +554,41 @@ html.js [data-reveal].revealed {
   <section aria-labelledby="ww-title">
     <div class="sec-head">
       <p class="eyebrow">01 · The difference</p>
-      <h2 id="ww-title">Without reins, the review is the safety net. With reins, the check is.</h2>
-      <p>Every row is a failure mode of agent-driven development — and what changes when the rules leave the prompt and live in a tool.</p>
+      <h2 id="ww-title">Without reins, your agent guesses. With reins, it knows.</h2>
+      <p>Every row is something you have corrected an agent for, more than once. reins writes it down once, where every agent and every session reads it.</p>
     </div>
     <div class="ww">
       <div class="ww-col without">
         <header>Without reins</header>
         <ul>
-          <li><span class="mark">✕</span><span>A shared component imports from a feature. Someone spots it in review — or nobody does.</span></li>
-          <li><span class="mark">✕</span><span>A week later, the agent reads a whole module again to find out what it does and why.</span></li>
+          <li><span class="mark">✕</span><span>The agent writes a new button. The app already had one; now there are two styles.</span></li>
+          <li><span class="mark">✕</span><span>You explain the cart's rules. Next session, you explain them again.</span></li>
+          <li><span class="mark">✕</span><span>The agent "fixes" code that was strange on purpose, because nobody told it why.</span></li>
           <li><span class="mark">✕</span><span>A long conversation gets compacted and the task's decisions are lost.</span></li>
-          <li><span class="mark">✕</span><span>Architecture rules live in a long prompt the agent skims.</span></li>
-          <li><span class="mark">✕</span><span>"Review the whole project" every few weeks, from scratch.</span></li>
-          <li><span class="mark">✕</span><span>Adopting rules means fixing all the old debt first.</span></li>
+          <li><span class="mark">✕</span><span>The review is generic: it doesn't know your conventions, and it costs a seat per developer.</span></li>
+          <li><span class="mark">✕</span><span>A shared component imports from a feature. Someone spots it in review — or nobody does.</span></li>
         </ul>
       </div>
       <div class="ww-col with">
         <header>With reins</header>
         <ul>
-          <li><span class="mark">✓</span><span>The commit is blocked; the agent reads the fix and corrects it.</span></li>
-          <li><span class="mark">✓</span><span>Its note — purpose, map, decisions with their why, traps — reaches the agent as soon as it opens the module.</span></li>
-          <li><span class="mark">✓</span><span>The notebook and the notes of the files in play come back right after the compaction.</span></li>
-          <li><span class="mark">✓</span><span>They live in <span class="mono">architecture.yml</span>, checked by a tool. The prompt stays at 30 lines.</span></li>
-          <li><span class="mark">✓</span><span>Findings stay in a backlog; the next audit rechecks them.</span></li>
-          <li><span class="mark">✓</span><span>Old debt is frozen in a baseline and can only shrink.</span></li>
+          <li><span class="mark">✓</span><span>The note of <span class="mono">ui</span> says to use <span class="mono">&lt;Button&gt;</span>, and the agent does.</span></li>
+          <li><span class="mark">✓</span><span>The cart's note reaches the agent as soon as it opens a cart file, in every session.</span></li>
+          <li><span class="mark">✓</span><span>The note's Decisions and Traps say why, so the agent leaves it alone.</span></li>
+          <li><span class="mark">✓</span><span>The task's notebook and the notes of the files in play come back right after the compaction.</span></li>
+          <li><span class="mark">✓</span><span>The review reads your notes and your team's checklist, on your own provider, for cents per push.</span></li>
+          <li><span class="mark">✓</span><span>The commit is blocked with the reason and the fix; the agent corrects it before you review.</span></li>
         </ul>
       </div>
-    </div>
-  </section>
-
-  <!-- THE CHECK -->
-  <section id="check" aria-labelledby="check-title">
-    <div class="sec-head">
-      <p class="eyebrow">02 · The check</p>
-      <h2 id="check-title">The core never opens your files. It checks the edges.</h2>
-      <p>A language adapter turns the repo into a list of import edges; the core applies the rules declared in <span class="mono">architecture.yml</span> to that list. Deterministic, identical locally and in CI, whatever agent or model wrote the code.</p>
-    </div>
-
-    <div class="flow" aria-label="How a check runs">
-      <div class="stage"><b>your repo</b><span>every commit and pull request</span></div>
-      <div class="arrow" aria-hidden="true">→</div>
-      <div class="stage"><b>adapter-js</b><span>turns the code into a list of import edges</span></div>
-      <div class="arrow" aria-hidden="true">→</div>
-      <div class="stage"><b>architecture.yml</b><span>layers, domains, rules, exceptions</span></div>
-      <div class="arrow" aria-hidden="true">→</div>
-      <div class="stage"><b>finding</b><span>rule, reason and fix — as text or JSON</span></div>
-      <div class="arrow" aria-hidden="true">→</div>
-      <div class="stage blocked"><b>blocked</b><span>the hook fails fast; CI + branch protection is the real guarantee</span></div>
-    </div>
-
-    <div class="demo">
-      <div class="demo-head">
-        <span>Findings — pick a rule</span>
-        <div class="scenarios" role="group" aria-label="Choose a finding example">
-          <button type="button" data-scenario="0" aria-pressed="true">layer-direction</button>
-          <button type="button" data-scenario="1" aria-pressed="false">domain-boundary</button>
-          <button type="button" data-scenario="2" aria-pressed="false">no-cycles</button>
-        </div>
-      </div>
-      <div class="demo-body">
-        <div class="demo-map" id="demo-map" aria-live="polite">
-          <svg viewBox="0 0 440 190" role="img" aria-labelledby="mapTitle mapDesc">
-            <title id="mapTitle">Dependency diagram of the selected finding</title>
-            <desc id="mapDesc">Diagram showing the import that breaks the selected rule, in red, next to the allowed direction, in green.</desc>
-          </svg>
-          <div class="scroll-hint" aria-hidden="true">← swipe to see the whole figure →</div>
-        </div>
-        <div class="demo-out">
-          <div class="terminal" id="demo-terminal"></div>
-        </div>
-      </div>
-      <div class="demo-note" id="demo-note"></div>
-    </div>
-
-    <div class="rules">
-      <table>
-        <caption class="visually-hidden" style="display:none">Rules reins enforces</caption>
-        <thead>
-          <tr><th scope="col">Rule</th><th scope="col">What it prevents</th></tr>
-        </thead>
-        <tbody>
-          <tr><td><code>layer-direction</code></td><td>Layers importing from layers above — a component reaching into a feature.</td></tr>
-          <tr><td><code>domain-boundary</code></td><td>Importing a domain's internals instead of its public API.</td></tr>
-          <tr><td><code>no-cycles</code></td><td>Modules importing each other in a loop.</td></tr>
-          <tr><td><code>next-server-client</code><span class="opt">optional</span></td><td>'use client' components importing server-only modules.</td></tr>
-          <tr><td><code>integrity</code><span class="opt">warn by default</span></td><td>A PR that changes <code>architecture.yml</code> or grows <code>baseline.json</code> instead of fixing the violation. Set it to <code>error</code> to make it block.</td></tr>
-        </tbody>
-      </table>
-    </div>
-
-    <div class="baseline-strip">
-      <span class="mono">baseline.json</span>
-      <p><b>Adopt on an existing repo without a big-bang fix.</b> <span class="mono">reins init</span> freezes today's violations in a baseline: start green, and from then on <span class="mono">reins check</span> fails only on <b>new</b> violations. The baseline can only shrink.</p>
-    </div>
-
-    <div class="gate-panel" aria-label="Animated scene: agents meeting the reins check gate on the way to main">
-      <svg id="gate-scene" viewBox="0 0 900 320" role="img" aria-labelledby="gateTitle gateDesc">
-        <title id="gateTitle">Agents pass through the reins check gate on the way to main</title>
-        <desc id="gateDesc">An agent carrying a violation is blocked at the reins check gate, reads the reason and the fix, comes back with the code corrected and reaches main; a second agent with a clean commit passes straight through. Whatever agent wrote the code, it passes the same check.</desc>
-        <line class="track" x1="60" y1="190" x2="718" y2="190"/>
-        <polygon class="track-head" points="718,184 718,196 730,190"/>
-        <line class="dock-tick" x1="60" y1="178" x2="60" y2="202"/>
-        <text class="lbl" x="60" y="232">feature branch</text>
-        <text class="lbl" x="598" y="242" text-anchor="middle">push · PR</text>
-        <line class="gline" x1="470" y1="95" x2="470" y2="275"/>
-        <text id="gate-state" class="txt-red" x="470" y="132" text-anchor="middle">✕ blocked</text>
-        <rect id="gate-bar" class="gate-bar" x="430" y="185" width="80" height="10" rx="2"/>
-        <text class="lbl" x="470" y="300" text-anchor="middle">reins check · hook + CI</text>
-        <g id="finding" class="fade hide">
-          <text class="txt-red" x="88" y="92">Why: features is above components.</text>
-          <text class="txt-green" x="88" y="110">Fix: move it down, or invert the dependency.</text>
-        </g>
-        <g id="main-stack">
-          <rect class="stack" x="740" y="157" width="110" height="9"/>
-          <rect class="stack" x="740" y="173" width="110" height="9"/>
-          <rect class="stack" x="740" y="189" width="110" height="9"/>
-          <rect id="main-pulse" x="732" y="147" width="126" height="60" rx="4"/>
-          <text class="lbl" x="795" y="232" text-anchor="middle">main</text>
-        </g>
-        <g id="agent1" class="agent" style="transform: translateX(140px)">
-          <g id="agent1-inner" class="agent-inner">
-            <rect id="agent1-tag" class="tag-red" x="-34" y="146" width="108" height="20" rx="2"/>
-            <text id="agent1-tag-text" class="txt-red" x="20" y="160" text-anchor="middle">✕ layer-direction</text>
-            <line class="stem" x1="20" y1="166" x2="20" y2="177"/>
-            <rect class="body" x="-30" y="177" width="60" height="26" rx="3"/>
-            <text class="body-lbl" x="0" y="194" text-anchor="middle">agent</text>
-          </g>
-        </g>
-        <g id="agent2" class="agent" style="opacity: 0">
-          <g class="agent-inner">
-            <rect class="tag-green" x="-34" y="146" width="108" height="20" rx="2"/>
-            <text class="txt-green" x="20" y="160" text-anchor="middle">✓ clean commit</text>
-            <line class="stem" x1="20" y1="166" x2="20" y2="177"/>
-            <rect class="body" x="-30" y="177" width="60" height="26" rx="3"/>
-            <text class="body-lbl" x="0" y="194" text-anchor="middle">agent</text>
-          </g>
-        </g>
-      </svg>
-      <div class="scroll-hint" aria-hidden="true">← swipe to see the whole figure →</div>
-      <div class="demo-note">FIG. 04 · THE GATE — WHATEVER AGENT WROTE THE CODE, IT PASSES THE SAME CHECK. THE HOOK FAILS FAST; CI AND BRANCH PROTECTION ARE THE REAL GUARANTEE.</div>
     </div>
   </section>
 
   <!-- MEMORY -->
   <section id="memory" aria-labelledby="memory-title">
     <div class="sec-head">
-      <p class="eyebrow">03 · Context between sessions</p>
-      <h2 id="memory-title">Memory as plain markdown, not a service.</h2>
-      <p>Two kinds of memory live in <span class="mono">.reins/</span>, both readable, versionable and optional. Notes are committed; the notebook stays local to the branch.</p>
+      <p class="eyebrow">02 · Your project's knowledge</p>
+      <h2 id="memory-title">Written once, read by every agent, every session.</h2>
+      <p>Your team's knowledge lives in <span class="mono">.reins/</span> as plain markdown: a note per area of the code, committed so the whole team and every agent share it, and a notebook per task that survives compactions. No service, no hidden memory: anyone can read and fix it.</p>
     </div>
 
     <div class="notes-panel" aria-label="Animated scene: the agent opens a file and receives the note of its module, and only that one">
@@ -786,76 +703,175 @@ html.js [data-reveal].revealed {
     </div>
   </section>
 
-  <!-- ENFORCED VS INSTRUCTED -->
   <!-- AI REVIEW -->
   <section id="review" aria-labelledby="review-title">
     <div class="sec-head">
-      <p class="eyebrow">04 · AI review of pull requests (optional)</p>
-      <h2 id="review-title">A reviewer that knows your rules, on every push.</h2>
-      <p>One comment per pull request, edited on every push. It reads the change together with your architecture plan and your module notes, so it reviews against your project, not against a generic checklist. It never changes your code.</p>
+      <p class="eyebrow">03 · AI review of pull requests (optional)</p>
+      <h2 id="review-title">A reviewer that knows your project, for cents a push.</h2>
+      <p>One comment per pull request, edited on every push. It reads the change together with your notes, your plan and your team's own checklist, so it reviews against your project, not a generic list. It runs on your own AI provider and pays per use: a few cents per push instead of a subscription per developer. It never changes your code.</p>
     </div>
     <div class="review-grid">
-      <div class="pr-comment" role="img" aria-label="Example of the reins AI review comment on a pull request: two problems to fix, each with its severity, where, why and the fix">
-        <div class="pr-head"><span><b>github-actions</b> commented</span><span>reins review · push 3</span></div>
+      <div class="pr-comment" role="img" aria-label="A real comment of the reins AI review on reins' own pull request 8: one major finding with where, why and the fix">
+        <div class="pr-head"><span><b>github-actions</b> commented</span><span>reins review · PR #8</span></div>
         <div class="pr-body">
-          <div class="pr-title">reins review · <span class="state">2 to fix</span> · 1 already there</div>
-          <p class="pr-overview"><b>What this pull request changes:</b> adds a coupon field to the cart. The total is recomputed when a coupon is applied, and the coupon is saved with the order.</p>
-          <div class="finding crit">
-            <span class="pill critical">critical</span> <span class="pill kind">security</span>
-            <div class="f-title">The coupon code reaches the SQL query unescaped</div>
-            <div class="f-where">src/api/orders.js:42</div>
-            <div class="f-text">Why: the code comes from the request body and is joined into the query string.</div>
-            <div class="f-fix">Fix: pass it as a query parameter.</div>
-            <div class="f-prompt">▸ Prompt for your coding agent</div>
-          </div>
+          <div class="pr-title">reins review · <span class="state">1 to fix</span></div>
+          <p class="pr-overview"><b>What this push changes:</b> a repository variable, <span class="mono">REINS_REVIEW=off</span>, pauses the AI review on every pull request without a commit.</p>
           <div class="finding">
             <span class="pill major">major</span> <span class="pill kind">bug</span>
-            <div class="f-title">A second coupon is applied on top of the first one</div>
-            <div class="f-where">src/features/cart/cartStore.js:88</div>
-            <div class="f-text">Why: the note of <span class="mono">cart</span> says one coupon per cart; <span class="mono">applyCoupon</span> never removes the previous one.</div>
-            <div class="f-fix">Fix: replace the coupon instead of adding it.</div>
+            <div class="f-title">The pause does nothing in repos whose workflow predates this change</div>
+            <div class="f-where">docs/team-guide.md:353 · likely</div>
+            <div class="f-text">Why: <span class="mono">install --review</span> keeps an existing review step as it is, so an older workflow never gets the pause. A team sets the variable, believes the review is paused, and keeps paying for it.</div>
+            <div class="f-fix">Fix: say the pause needs the new workflow, and have <span class="mono">install --review</span> report the old one.</div>
             <div class="f-prompt">▸ Prompt for your coding agent</div>
           </div>
-          <p class="pr-folded">▸ <span class="pill minor">minor</span> 3 minor findings (folded)</p>
+          <p class="pr-folded">▸ <span class="pill minor">minor</span> 2 minor findings (folded) · $0.04 for this push</p>
         </div>
       </div>
       <ul class="review-points">
+        <li><b>A real finding</b><span>The comment on the left is the review of reins' own <a href="https://github.com/fredarcito/reins/pull/8" target="_blank" rel="noreferrer">pull request #8 ↗</a>: it read how <span class="mono">install --review</span> works and found that the new feature failed in repos installed before it.</span></li>
         <li><b>The serious ones on their line</b><span>Critical and major problems also get a comment on the line, often with a fix you apply in one click. Minor ones stay folded, so the pull request stays quiet.</span></li>
         <li><b>Only what changed</b><span>Each push reviews only the files that changed since the last one. A fixed problem gets its thread resolved by itself; a push with nothing new costs nothing.</span></li>
         <li><b>Checked twice</b><span>One pass looks for problems, a second one checks each of them in the code, so fewer false alarms reach you.</span></li>
-        <li><b>Your provider, your cost</b><span>Anthropic, OpenAI, Google, Groq, DeepSeek, Qwen or any other that <a href="https://opencode.ai" target="_blank" rel="noreferrer">opencode</a> supports. With the default model, a few cents per push.</span></li>
-        <li><b>One command to turn it on</b><span><span class="mono">npx reins install --review</span>, then the API key as a GitHub secret. <a href="https://github.com/fredarcito/reins/blob/main/docs/getting-started.md#part-2--turn-on-the-ai-review" target="_blank" rel="noreferrer">Step by step ↗</a></span></li>
+        <li><b>Your provider, your cost</b><span>Anthropic, OpenAI, Google, Groq, DeepSeek, Qwen or any other that <a href="https://opencode.ai" target="_blank" rel="noreferrer">opencode</a> supports. With the default model, $0.01–0.04 per push on reins' own pull requests: a team pays dollars a month, not a seat per developer. Pause it any day with one repository variable.</span></li>
+        <li><b>Your team's rules</b><span>Add the items your team cares about to <span class="mono">.reins/review/checklist.md</span>, one line each (<i>"user-facing text goes through t()"</i>). They are checked on every push, on top of reins' own.</span></li>
+        <li><b>One command to turn it on</b><span><span class="mono">pnpm reins install --review</span>, then the API key as a GitHub secret. <a href="https://github.com/fredarcito/reins/blob/main/docs/getting-started.md#part-2--turn-on-the-ai-review" target="_blank" rel="noreferrer">Step by step ↗</a></span></li>
       </ul>
     </div>
   </section>
 
-  <section aria-labelledby="ei-title">
+  <!-- COST -->
+  <section id="cost" class="cost" aria-labelledby="cost-title">
     <div class="sec-head">
-      <p class="eyebrow">05 · The core idea</p>
-      <h2 id="ei-title">Everything falls on one side of a line: enforced or instructed.</h2>
-      <p>What a machine refuses to let through, and what it hands the agent as guidance. Both matter; only one of them can't be ignored.</p>
+      <p class="eyebrow">04 · What it costs</p>
+      <h2 id="cost-title">Dollars a month, not a seat per developer.</h2>
+      <p>reins is free and open source. The AI review runs on your own provider's key, so you pay per use, straight to the provider: the default model costs $0.01–0.04 per push on reins' own pull requests. Pause it any day with one repository variable.</p>
     </div>
-    <div class="ei">
-      <div class="ei-col enforced">
-        <header>Enforced by a machine</header>
-        <ul>
-          <li><span class="mark">▸</span><span><span class="mono">reins check</span> in the git hook and CI</span></li>
-          <li><span class="mark">▸</span><span><span class="mono">baseline.json</span> — existing violations frozen</span></li>
-          <li><span class="mark">▸</span><span>Integrity of <span class="mono">architecture.yml</span>, <span class="mono">baseline.json</span> and generated files</span></li>
-          <li><span class="mark">▸</span><span>Branch protection: PR with human approval + CI green</span></li>
-          <li><span class="mark">▸</span><span>Claude Code permissions denying <span class="mono">git commit</span> / <span class="mono">push</span> (a first line of defense)</span></li>
-        </ul>
+    <div class="rules">
+      <table>
+        <thead><tr><th scope="col"></th><th scope="col">reins</th><th scope="col">A per-seat AI review</th></tr></thead>
+        <tbody>
+          <tr><td>The software</td><td><strong>Free</strong>, MIT license</td><td>A subscription per developer, every month</td></tr>
+          <tr><td>The AI review</td><td>Cents per push, on your own provider</td><td>Included in the seat</td></tr>
+          <tr><td>A team of 5, ~400 pushes a month</td><td><strong>About $8</strong> at $0.02 a push</td><td>5 seats</td></tr>
+          <tr><td>Also included</td><td>Notes for your agents, the architecture check, the PR map</td><td>—</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- THE CHECK -->
+  <section id="check" aria-labelledby="check-title">
+    <div class="sec-head">
+      <p class="eyebrow">05 · The check</p>
+      <h2 id="check-title">And a check for what must never slip.</h2>
+      <p>A language adapter turns the repo into a list of import edges; the core applies the rules declared in <span class="mono">architecture.yml</span> to that list. Deterministic, identical locally and in CI, whatever agent or model wrote the code.</p>
+    </div>
+
+    <div class="flow" aria-label="How a check runs">
+      <div class="stage"><b>your repo</b><span>every commit and pull request</span></div>
+      <div class="arrow" aria-hidden="true">→</div>
+      <div class="stage"><b>adapter-js</b><span>turns the code into a list of import edges</span></div>
+      <div class="arrow" aria-hidden="true">→</div>
+      <div class="stage"><b>architecture.yml</b><span>layers, domains, rules, exceptions</span></div>
+      <div class="arrow" aria-hidden="true">→</div>
+      <div class="stage"><b>finding</b><span>rule, reason and fix — as text or JSON</span></div>
+      <div class="arrow" aria-hidden="true">→</div>
+      <div class="stage blocked"><b>blocked</b><span>the hook fails fast; CI + branch protection is the real guarantee</span></div>
+    </div>
+
+    <div class="demo">
+      <div class="demo-head">
+        <span>Findings — pick a rule</span>
+        <div class="scenarios" role="group" aria-label="Choose a finding example">
+          <button type="button" data-scenario="0" aria-pressed="true">layer-direction</button>
+          <button type="button" data-scenario="1" aria-pressed="false">domain-boundary</button>
+          <button type="button" data-scenario="2" aria-pressed="false">no-cycles</button>
+        </div>
       </div>
-      <div class="ei-col instructed">
-        <header>Guidance for the agent</header>
-        <ul>
-          <li><span class="mark">▸</span><span>Announcing the task level (triage)</span></li>
-          <li><span class="mark">▸</span><span>Progress notebook</span></li>
-          <li><span class="mark">▸</span><span>Module notes, policies, skills, agents</span></li>
-          <li><span class="mark">▸</span><span>Audit backlog</span></li>
-          <li><span class="mark">▸</span><span>Multi-agent rules</span></li>
-        </ul>
+      <div class="demo-body">
+        <div class="demo-map" id="demo-map" aria-live="polite">
+          <svg viewBox="0 0 440 190" role="img" aria-labelledby="mapTitle mapDesc">
+            <title id="mapTitle">Dependency diagram of the selected finding</title>
+            <desc id="mapDesc">Diagram showing the import that breaks the selected rule, in red, next to the allowed direction, in green.</desc>
+          </svg>
+          <div class="scroll-hint" aria-hidden="true">← swipe to see the whole figure →</div>
+        </div>
+        <div class="demo-out">
+          <div class="terminal" id="demo-terminal"></div>
+        </div>
       </div>
+      <div class="demo-note" id="demo-note"></div>
+    </div>
+
+    <details class="rules-fold">
+    <summary>The rules it checks</summary>
+    <div class="rules">
+      <table>
+        <caption class="visually-hidden" style="display:none">Rules reins enforces</caption>
+        <thead>
+          <tr><th scope="col">Rule</th><th scope="col">What it prevents</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>layer-direction</code></td><td>Layers importing from layers above — a component reaching into a feature.</td></tr>
+          <tr><td><code>domain-boundary</code></td><td>Importing a domain's internals instead of its public API.</td></tr>
+          <tr><td><code>no-cycles</code></td><td>Modules importing each other in a loop.</td></tr>
+          <tr><td><code>next-server-client</code><span class="opt">optional</span></td><td>'use client' components importing server-only modules.</td></tr>
+          <tr><td><code>integrity</code><span class="opt">warn by default</span></td><td>A PR that changes <code>architecture.yml</code> or grows <code>baseline.json</code> instead of fixing the violation. Set it to <code>error</code> to make it block.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    </details>
+
+    <div class="baseline-strip">
+      <span class="mono">baseline.json</span>
+      <p><b>Adopt on an existing repo without a big-bang fix.</b> <span class="mono">reins init</span> freezes today's violations in a baseline: start green, and from then on <span class="mono">reins check</span> fails only on <b>new</b> violations. The baseline can only shrink.</p>
+    </div>
+
+    <div class="gate-panel" aria-label="Animated scene: agents meeting the reins check gate on the way to main">
+      <svg id="gate-scene" viewBox="0 0 900 320" role="img" aria-labelledby="gateTitle gateDesc">
+        <title id="gateTitle">Agents pass through the reins check gate on the way to main</title>
+        <desc id="gateDesc">An agent carrying a violation is blocked at the reins check gate, reads the reason and the fix, comes back with the code corrected and reaches main; a second agent with a clean commit passes straight through. Whatever agent wrote the code, it passes the same check.</desc>
+        <line class="track" x1="60" y1="190" x2="718" y2="190"/>
+        <polygon class="track-head" points="718,184 718,196 730,190"/>
+        <line class="dock-tick" x1="60" y1="178" x2="60" y2="202"/>
+        <text class="lbl" x="60" y="232">feature branch</text>
+        <text class="lbl" x="598" y="242" text-anchor="middle">push · PR</text>
+        <line class="gline" x1="470" y1="95" x2="470" y2="275"/>
+        <text id="gate-state" class="txt-red" x="470" y="132" text-anchor="middle">✕ blocked</text>
+        <rect id="gate-bar" class="gate-bar" x="430" y="185" width="80" height="10" rx="2"/>
+        <text class="lbl" x="470" y="300" text-anchor="middle">reins check · hook + CI</text>
+        <g id="finding" class="fade hide">
+          <text class="txt-red" x="88" y="92">Why: features is above components.</text>
+          <text class="txt-green" x="88" y="110">Fix: move it down, or invert the dependency.</text>
+        </g>
+        <g id="main-stack">
+          <rect class="stack" x="740" y="157" width="110" height="9"/>
+          <rect class="stack" x="740" y="173" width="110" height="9"/>
+          <rect class="stack" x="740" y="189" width="110" height="9"/>
+          <rect id="main-pulse" x="732" y="147" width="126" height="60" rx="4"/>
+          <text class="lbl" x="795" y="232" text-anchor="middle">main</text>
+        </g>
+        <g id="agent1" class="agent" style="transform: translateX(140px)">
+          <g id="agent1-inner" class="agent-inner">
+            <rect id="agent1-tag" class="tag-red" x="-34" y="146" width="108" height="20" rx="2"/>
+            <text id="agent1-tag-text" class="txt-red" x="20" y="160" text-anchor="middle">✕ layer-direction</text>
+            <line class="stem" x1="20" y1="166" x2="20" y2="177"/>
+            <rect class="body" x="-30" y="177" width="60" height="26" rx="3"/>
+            <text class="body-lbl" x="0" y="194" text-anchor="middle">agent</text>
+          </g>
+        </g>
+        <g id="agent2" class="agent" style="opacity: 0">
+          <g class="agent-inner">
+            <rect class="tag-green" x="-34" y="146" width="108" height="20" rx="2"/>
+            <text class="txt-green" x="20" y="160" text-anchor="middle">✓ clean commit</text>
+            <line class="stem" x1="20" y1="166" x2="20" y2="177"/>
+            <rect class="body" x="-30" y="177" width="60" height="26" rx="3"/>
+            <text class="body-lbl" x="0" y="194" text-anchor="middle">agent</text>
+          </g>
+        </g>
+      </svg>
+      <div class="scroll-hint" aria-hidden="true">← swipe to see the whole figure →</div>
+      <div class="demo-note">FIG. 04 · THE GATE — WHATEVER AGENT WROTE THE CODE, IT PASSES THE SAME CHECK. THE HOOK FAILS FAST; CI AND BRANCH PROTECTION ARE THE REAL GUARANTEE.</div>
     </div>
   </section>
 
@@ -876,54 +892,18 @@ html.js [data-reveal].revealed {
           <tr><td><code>/reins-notes review</code></td><td>Checks notes against the code and fixes what is no longer true</td><td>Every few weeks, or when doctor flags notes</td></tr>
           <tr><td><code>/reins-arch</code></td><td>Reviews <span class="mono">architecture.yml</span> against the code and proposes changes with evidence. Applies nothing until you approve each one</td><td>After <span class="mono">init</span>, and every few months</td></tr>
           <tr><td><code>/reins-audit</code></td><td>Looks for new improvements and adds only new findings to the backlog</td><td>"Review the whole project"</td></tr>
+          <tr><td><code>/reins-pr-feedback</code></td><td>Works through the pull request's review comments: fixes them, or answers and closes each one with your reason</td><td>"Let's go through the PR comments"</td></tr>
+          <tr><td><code>/reins-skill</code></td><td>Writes a skill of your team in <span class="mono">.reins/skills/</span>: a recipe your agent follows, like creating a component your way</td><td>"Create a skill that…"</td></tr>
           <tr><td><code>/reins-agent</code></td><td>Creates a new subagent in <span class="mono">.reins/agents/</span> (read-only by default)</td><td>New needs: a tester, an a11y checker...</td></tr>
         </tbody>
       </table>
     </div>
   </section>
 
-  <!-- STATUS -->
-  <div class="status-band" id="status">
-    <div class="wrap">
-      <div class="sec-head" style="margin-bottom:0">
-        <p class="eyebrow">07 · Status</p>
-        <h2 style="color:#f2f3ed">Stable core, honest edges.</h2>
-        <p style="color:var(--dark-text)">The enforcement core is stable. Agent-assisted workflows are documented as experimental — verify current behavior in the repository before relying on it in production CI.</p>
-      </div>
-      <div class="status-grid">
-        <div class="status-col stable">
-          <h3>Stable</h3>
-          <ul>
-            <li>reins check</li>
-            <li>reins init</li>
-            <li>adapter-js</li>
-            <li>next-server-client (optional)</li>
-            <li>git hook + CI</li>
-          </ul>
-          <p>The deterministic core: rules, findings, baseline.</p>
-        </div>
-        <div class="status-col exp">
-          <h3>Experimental</h3>
-          <ul>
-            <li>reins install</li>
-            <li>reins sync</li>
-            <li>notes management</li>
-            <li>reins doctor</li>
-            <li>audit / progress / review</li>
-            <li>AI review of pull requests</li>
-            <li>adapter-rails, adapter-rust</li>
-            <li>skill templates</li>
-          </ul>
-          <p><span class="mono">reins doctor</span> sits in the middle: it warns locally about agent-written artifacts but never blocks and never runs in CI. Current status: <a href="https://github.com/fredarcito/reins/blob/main/docs/STATUS.md" target="_blank" rel="noreferrer">docs/STATUS.md ↗</a></p>
-        </div>
-      </div>
-    </div>
-  </div>
-
   <!-- QUICK START -->
   <section id="quickstart" aria-labelledby="qs-title">
     <div class="sec-head">
-      <p class="eyebrow">08 · Quick start</p>
+      <p class="eyebrow">07 · Quick start</p>
       <h2 id="qs-title">Green on the first commit, from the root of your project.</h2>
       <p>Node 22 or newer. Four commands, and only new violations can fail. Every step explained, with what you should see: <a href="https://github.com/fredarcito/reins/blob/main/docs/getting-started.md" target="_blank" rel="noreferrer">the getting started guide ↗</a></p>
     </div>
@@ -931,40 +911,41 @@ html.js [data-reveal].revealed {
       <div class="qs-step">
         <span class="num">01</span>
         <div class="content">
-          <div class="qs-cmd"><code>npm install -D @agentreins/cli @agentreins/adapter-js</code><button type="button" data-copy="npm install -D @agentreins/cli @agentreins/adapter-js" aria-label="Copy command">Copy</button></div>
-          <p>Add the CLI and the JS/TS language adapter as dev dependencies (pnpm: <span class="mono">pnpm add -D</span>).</p>
+          <div class="qs-cmd"><code>pnpm add -D @agentreins/cli <span data-adapter>@agentreins/adapter-js</span></code><button type="button" data-install-copy data-copy="pnpm add -D @agentreins/cli @agentreins/adapter-js" aria-label="Copy command">Copy</button></div>
+          <p>Add the CLI and your stack's language adapter as dev dependencies: <span class="mono">adapter-js</span> for Vite + React or Next, <span class="mono">adapter-rails</span> for Ruby on Rails, <span class="mono">adapter-rust</span> for a Cargo crate or workspace. In a Rails or Rust repo this adds a small <span class="mono">package.json</span>, and reins needs Node 22 or newer there too. With npm: <span class="mono">npm install -D</span>, then <span class="mono">npx reins</span> for each command below.</p>
         </div>
       </div>
       <div class="qs-step">
         <span class="num">02</span>
         <div class="content">
-          <div class="qs-cmd"><code>npx reins install</code><button type="button" data-copy="npx reins install" aria-label="Copy command">Copy</button></div>
+          <div class="qs-cmd"><code>pnpm reins install</code><button type="button" data-copy="pnpm reins install" aria-label="Copy command">Copy</button></div>
           <p>Sets up the git hook, the CI job, <span class="mono">AGENTS.md</span> and <span class="mono">.claude/</span>. Additive and idempotent: it never overwrites your files, and never installs packages.</p>
         </div>
       </div>
       <div class="qs-step">
         <span class="num">03</span>
         <div class="content">
-          <div class="qs-cmd"><code>npx reins init</code><button type="button" data-copy="npx reins init" aria-label="Copy command">Copy</button></div>
-          <p>Drafts the architecture plan, the baseline and the module notes. Review them: in Claude Code type <span class="mono">/reins-arch</span> (the agent proposes changes with evidence, you approve each one); otherwise read <span class="mono">.reins/init-report.md</span> and edit <span class="mono">.reins/architecture.yml</span> yourself. Then <span class="mono">/reins-notes</span> — or ask your agent to fill in the notes' TODO lines.</p>
+          <div class="qs-cmd"><code>pnpm reins init</code><button type="button" data-copy="pnpm reins init" aria-label="Copy command">Copy</button></div>
+          <p>Drafts the architecture plan, the baseline and the module notes. Review them: in Claude Code type <span class="mono">/reins-arch</span> (the agent proposes changes with evidence, you approve each one); otherwise read <span class="mono">.reins/init-report.md</span> and edit <span class="mono">.reins/architecture.yml</span> yourself. Then <span class="mono">/reins-notes</span>: your agent fills in each area's note, and you add what only your team knows.</p>
         </div>
       </div>
       <div class="qs-step">
         <span class="num">04</span>
         <div class="content">
-          <div class="qs-cmd"><code>npx reins check --update-baseline</code><button type="button" data-copy="npx reins check --update-baseline" aria-label="Copy command">Copy</button></div>
-          <p>Freezes today's violations. From now on, <span class="mono">npx reins check</span> fails only on new ones. Commit everything and make the "reins" job required in branch protection.</p>
+          <div class="qs-cmd"><code>pnpm reins check --update-baseline</code><button type="button" data-copy="pnpm reins check --update-baseline" aria-label="Copy command">Copy</button></div>
+          <p>Freezes today's violations. From now on, <span class="mono">pnpm reins check</span> fails only on new ones. Commit everything and make the "reins" job required in branch protection.</p>
         </div>
       </div>
       <div class="qs-step">
         <span class="num">05</span>
         <div class="content">
-          <div class="qs-cmd"><code>npx reins install --review</code><button type="button" data-copy="npx reins install --review" aria-label="Copy command">Copy</button></div>
+          <div class="qs-cmd"><code>pnpm reins install --review</code><button type="button" data-copy="pnpm reins install --review" aria-label="Copy command">Copy</button></div>
           <p><b>Optional:</b> turns on the AI review of pull requests (Anthropic by default; <span class="mono">--provider openai</span>, <span class="mono">google</span> or <span class="mono">groq</span>). Then add the provider's API key as a repository secret in GitHub and open a pull request.</p>
         </div>
       </div>
     </div>
-    <p class="qs-note" style="margin-top:24px"><b>Updating later:</b> run <span class="mono">npx reins update</span>, then <span class="mono">npx reins doctor</span>, and commit what changed. Your notes, plan and baseline are never touched: <span class="mono">install</span> and <span class="mono">init</span> only add files or ask first.</p>
+    <p class="qs-note" style="margin-top:24px"><b>After that, you don't learn commands: you ask your agent.</b> <i>"Add to the cart note: prices are integer cents"</i>, <i>"let's go through the PR comments"</i>, <i>"close the task"</i>. It runs reins for you.</p>
+    <p class="qs-note" style="margin-top:12px"><b>Updating later:</b> run <span class="mono">pnpm reins update</span>, then <span class="mono">pnpm reins doctor</span>, and commit what changed. Your notes, plan and baseline are never touched: <span class="mono">install</span> and <span class="mono">init</span> only add files or ask first.</p>
   </section>
 
   <!-- CTA -->
@@ -1032,6 +1013,17 @@ html.js [data-reveal].revealed {
       document.body.removeChild(ta);
     }
   }
+  var stackButtons = document.querySelectorAll(".stacks button[data-stack]");
+  stackButtons.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var adapter = "@agentreins/adapter-" + btn.getAttribute("data-stack");
+      stackButtons.forEach(function (other) { other.setAttribute("aria-pressed", String(other === btn)); });
+      document.querySelectorAll("[data-adapter]").forEach(function (el) { el.textContent = adapter; });
+      document.querySelectorAll("[data-install-copy]").forEach(function (el) {
+        el.setAttribute("data-copy", "pnpm add -D @agentreins/cli " + adapter);
+      });
+    });
+  });
   document.querySelectorAll("[data-copy]").forEach(function (btn) {
     btn.addEventListener("click", function () { copyText(btn.getAttribute("data-copy"), btn); });
   });
@@ -1058,6 +1050,16 @@ html.js [data-reveal].revealed {
       }, startDelay + i * 70);
     });
   }
+
+  /* ---------- hero: the agent guesses / knows ---------- */
+  document.querySelectorAll("[data-hero]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      var which = button.getAttribute("data-hero");
+      document.querySelectorAll("[data-hero]").forEach(function (other) { other.setAttribute("aria-pressed", String(other === button)); });
+      document.getElementById("hero-guess").hidden = which !== "guess";
+      document.getElementById("hero-know").hidden = which !== "know";
+    });
+  });
 
   /* ---------- finding demo ---------- */
   var SVGNS = "http://www.w3.org/2000/svg";
@@ -1172,7 +1174,7 @@ html.js [data-reveal].revealed {
   var svgHost = mapHost.querySelector("svg");
   var termHost = document.getElementById("demo-terminal");
   var noteHost = document.getElementById("demo-note");
-  var buttons = document.querySelectorAll(".scenarios button");
+  var buttons = document.querySelectorAll(".scenarios button[data-scenario]");
 
   function defs(svg) {
     var d = el("defs", {});
@@ -1224,7 +1226,7 @@ html.js [data-reveal].revealed {
   /* ---------- scroll reveal ---------- */
   try {
     var revealSelectors = [".sec-head", ".ww", ".demo", ".rules", ".baseline-strip", ".gate-panel", ".notes-panel", ".memory-grid .doc-card",
-      ".compaction", ".ei-col", ".skills", ".status-grid .status-col", ".qs .qs-step", ".cta > div", ".cta > a"];
+      ".compaction", ".ei-col", ".skills", ".qs .qs-step", ".cta > div", ".cta > a"];
     var targets = document.querySelectorAll(revealSelectors.join(","));
     var batch = new Map();
     targets.forEach(function (elm) {
