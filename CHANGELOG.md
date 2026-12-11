@@ -5,6 +5,7 @@
 - **`/reins-skill`: create a team skill by asking.** The sister of `/reins-agent`: it asks what the skill does and when it is used, writes `.reins/skills/<name>/SKILL.md` with a `description` that names the requests that should load it, and runs `reins sync`. When the job is better as an agent (self-contained work that returns a result), it says so. The team guide now explains when to create a skill or an agent, with examples.
 - **AI review: instructions are checked against every setup.** A ninth question asks whether each step a change writes for people or agents (docs, skills, prompts, messages) still holds in every setup the code and the module notes describe: a feature turned off, a folder git ignores. On reins' own pull request the review had the note that says some repos ignore `.claude/`, and still missed a step that told everyone to commit it.
 - **`/reins-agent` proposes its fixed-moment line for `AGENTS.md`.** It pointed to `.reins/core/policies/`, which every sync rewrites.
+- **The triage policy drops the `/quick` and `/plan` aliases.** Only `[quick]` and `[deep]` set the level: no skill answers to `/quick`, and in Claude Code a message that starts with `/` is read as a command.
 - **`.reins/review/README.md` says the team's checklist adds to reins' base one.** It still said to copy the base checklist there.
 
 ## 0.23.0 · 2026-12-09

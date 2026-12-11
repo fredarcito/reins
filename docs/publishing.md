@@ -23,6 +23,8 @@ npm install -D @agentreins/cli @agentreins/adapter-js
 
 ## Every release
 
+Or ask your agent to release (`/reins-release` in Claude Code, the repo's skill in `.reins/skills/release/`): it runs these steps, stops for your OK at the version, the commit and the tag, hands you the publish with your 2FA code, and then checks the five packages on npm.
+
 ```bash
 # 1. Bump "version" in the root package.json, packages/core, packages/cli and every packages/adapters/* (same number) and in CHANGELOG.md
 # 2. Check everything and commit
