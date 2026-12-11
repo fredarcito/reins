@@ -32,7 +32,7 @@ for the agents you already use: Claude Code, Codex, Cursor or any other.
 
 ### 🧠 Knowledge
 
-Every area of your code carries its own knowledge: what it does, the decisions behind it and the traps to avoid. Your agent **knows it before** it writes code, in every session, whatever agent you use.
+Every area of your code carries its own knowledge: what it does, its decisions and its traps. Your agent **knows it before** writing code, in every session, with any agent. Written once, kept in git, readable by anyone.
 
 [How it works ↓](#-your-projects-knowledge-before-it-writes-code)
 
@@ -41,7 +41,7 @@ Every area of your code carries its own knowledge: what it does, the decisions b
 
 ### 🤖 Review
 
-Reviews that are more precise because they start from **your project's knowledge**, not from guesses: every push to a pull request is checked against what your team decided. Bugs, security and performance first, on your own AI provider, for cents. *Optional.*
+More precise reviews, because they start from **your project's knowledge**, not from guesses. Every push is checked against what your team decided: bugs, security and performance first, on your own AI provider, for cents. *Optional.*
 
 [How it works ↓](#-a-review-that-knows-your-project)
 
@@ -50,7 +50,7 @@ Reviews that are more precise because they start from **your project's knowledge
 
 ### 🔒 Architecture
 
-You write down which code may use which. A commit that breaks it is stopped with the reason and the fix, whoever or whatever wrote it.
+You write down which code may use which. A commit that breaks it is stopped with **the reason and the fix**, before anyone reviews it, whoever or whatever wrote it. Old problems are tolerated; only new ones fail.
 
 [How it works ↓](#-a-check-for-what-must-never-slip)
 
