@@ -44,7 +44,7 @@ When the person says it is a false positive, intended, or for later:
 2. Resolve it: `gh api graphql -F thread=<thread id> -f query='mutation($thread: ID!) { resolveReviewThread(input: {threadId: $thread}) { thread { id } } }'`
 3. Keep what lasts:
    - **Later:** `npx reins audit add "<path>" "<the finding> — <ticket or reason>"`.
-   - **Intended, and the reason will hold** (a decision of the module): add it to the module note (`npx reins notes <path>` names it), so the next review does not raise it again. If the note already says something about it, edit that line instead of adding one.
+   - **Intended, and the reason will hold** (a decision of the module): add it to the module note (`npx reins notes <path>` names it), so the next review does not raise it again. If a line already records that same decision, edit it instead of adding one; a line about another aspect of the same file stays as it is.
    - **False positive:** nothing more; the reply is the record.
 
 Show the reply before posting it; posting and resolving are visible to the whole team.

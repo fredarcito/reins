@@ -10,7 +10,7 @@ import { parseReviewConfig } from '../src/review/config.js';
 import { hashFileDiff, parseMarker, planRange, renderMarker, splitDiff, unquoteGitPath } from '../src/review/marker.js';
 import { OPENCODE_CONFIG, parseEvents } from '../src/review/opencode.js';
 import { extractJson, findInstructions, findingId, overviewOf, singleInstructions, validateFindings, verifyInstructions } from '../src/review/passes.js';
-import { ASSETS_URL, blocks, renderFindingsList, renderSummary, neutralize, themedImage } from '../src/review/render.js';
+import { ASSETS_URL, blocks, renderFindingsList, renderSummary, neutralize, themedImage, usageLine } from '../src/review/render.js';
 import { hunksOf, inlinePlan, placeAnchor } from '../src/review/inline.js';
 import { budgetDiff } from '../src/review/run.js';
 import { MODELS_CATALOG_URL, setupFromCatalog, upgradeToolsSteps } from '../src/install-review.js';
@@ -988,7 +988,7 @@ test('review --executor opencode: a model with no price is said, not taken as un
   assert.equal(r.code, 0, r.stderr);
   assert.equal(calls().length, 2, 'the verify pass still runs');
   assert.match(r.stdout, /> \[!NOTE\]\n> max-cost-per-run was not applied: google\/gemini-3\.8-flash has no price in opencode's model catalog \(models\.dev\)/);
-  assert.match(r.stdout, /<br>cost unknown \(no price in models\.dev\) this push · gemini-3\.8-flash<\/sub>/, 'never $0.00');
+  assert.match(r.stdout, /<br>no cost reported \(a free model, or no price in models\.dev\) this push · gemini-3\.8-flash<\/sub>/, 'never $0.00');
   assert.deepEqual(parseMarker(r.stdout).spent, { cost: 0, reviews: 0, unpriced: 1 }, 'counted apart from the priced reviews');
   const previous = path.join(tempDir(), 'previous.md');
   writeFileSync(previous, r.stdout.replace('"spent":{"cost":0,"reviews":0,"unpriced":1}', '"spent":{"cost":0.05,"reviews":2,"unpriced":1}'));
@@ -996,7 +996,19 @@ test('review --executor opencode: a model with no price is said, not taken as un
   git(dir, 'commit', '-qam', 'again');
   const next = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main', '--previous', previous], { env: { ...env, FAKE_NOCOST: '1' } });
   assert.equal(next.code, 0, next.stderr);
-  assert.match(next.stdout, /this push · \$0\.05 for this pull request over 4 reviews \(2 without a price\) · /);
+  assert.match(next.stdout, /this push · \$0\.05 for this pull request over 4 reviews \(2 with no cost reported\) · /);
+});
+
+test('cost line: no $0.00 for unpriced reviews, priced passes still shown, model names distinct and escaped', () => {
+  const pass = (stage, model, cost) => ({ stage, model, steps: 1, cost, tokens: { input: 100, output: 10, reasoning: 0, cacheRead: 0, cacheWrite: 0 } });
+  assert.equal(usageLine([], { cost: 0, reviews: 0, unpriced: 2 }).line, 'no cost reported for this pull request over 2 reviews', 'never $0.00 when no review had a price');
+  const mixed = usageLine([pass('find', 'anthropic/claude-haiku-5-5', 0.01), pass('verify', 'ollama/llama', 0)]);
+  assert.match(mixed.line, /^\*\*\$0\.01\*\* \+ no cost reported for 1 pass this push · 2 models$/, 'the known cost stays');
+  const twins = usageLine([pass('find', 'google/x', 0.01), pass('verify', 'openrouter/x', 0.01)]);
+  assert.match(twins.details, /find \(google\/x\) 1 step, verify \(openrouter\/x\) 1 step/, 'same name, two providers: two models, named in full');
+  assert.match(twins.line, / · 2 models$/);
+  const tag = usageLine([pass('find', 'evil/<img src=x>', 0.01)]);
+  assert.doesNotMatch(tag.line, /<img/, 'a model id from the config is escaped');
 });
 
 test('review --executor opencode: a finding a person closed leaves the open list for good, even when found again', async () => {
