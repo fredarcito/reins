@@ -10,7 +10,7 @@ description: "Close a coding task. Use it when the person says the task is done 
 3. Review the module notes, so the next session doesn't rediscover this module from the code. For medium and large tasks, for each module you touched (`npx reins scope <files>` lists their notes):
    - reread the whole note and fix or remove what your change contradicts (a page replaced, a flow moved, a file no longer used). Adding lines next to an outdated one is not updating it: the note still says the old thing;
    - code your change left in the repo but out of use goes under "Legacy";
-   - add the decisions you took, each with its why, and the traps you found;
+   - add the decisions you took, each with its why, and the traps you found. A decision that changes one the note already has replaces that line, dated with both (`2026-11-08, changed 2026-11-10: …`); never add a second line that contradicts it;
    - update "Map" and "How it works" if they changed;
    - a domain without a note: `npx reins notes new <domain>`, then fill in every TODO;
    - a module with parts (`.reins/notes/<module>/<part>.md`): what only concerns one part goes in that part's note, what every part shares goes in the module's note. A part with its own logic and no note: `npx reins notes new <folder>` drafts it in the module's folder;
