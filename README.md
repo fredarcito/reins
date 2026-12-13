@@ -190,6 +190,7 @@ flowchart LR
 | Start a task | *"add a coupon field to the cart"* |
 | Pick a task up in a new session | *"continue the coupon task"* |
 | Close a task | *"close the task"* (in Claude Code: `/reins-done`) |
+| Go through the pull request's review comments | *"let's go through the PR comments"* (in Claude Code: `/reins-pr-feedback`) |
 | Add a rule for the review | *"add to our review checklist: user-facing text goes through t()"* |
 
 More requests, and how a task goes from start to pull request: **[team guide](docs/team-guide.md)** · short answers: **[FAQ](docs/faq.md)**.

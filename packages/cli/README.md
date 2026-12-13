@@ -156,6 +156,7 @@ What `install` sets up, in the order the agent hits it:
 | --- | --- |
 | `/reins-done` | Closes a task: runs the checks once, updates the notebook and the notes of the modules it touched |
 | `/reins-notes` | Fills in module notes from the code; never invents a decision, leaves questions for you |
+| `/reins-pr-feedback` | Works through the pull request's review comments (the AI review's and your teammates'): fixes them or answers with your reason |
 | `/reins-arch` | Reviews `architecture.yml` against the code and proposes changes; applies nothing until you approve |
 | `/reins-audit` | Looks for improvements and adds only new findings to the backlog |
 | `/reins-backlog` | Shows what is pending and proposes what to do next |
