@@ -81,6 +81,7 @@ test('git paths: quoted names (octal UTF-8 bytes, C escapes) back to text; the r
   const chunks = splitDiff('diff --git "a/caf\\303\\251.js" "b/caf\\303\\251.js"\n+x\ndiff --git a/plain.js b/plain.js\n+y\n');
   assert.deepEqual([...chunks.keys()], ['café.js', 'plain.js']);
   assert.deepEqual(OPENCODE_CONFIG.permission.bash, { '*': 'deny', 'npx reins impact *': 'allow' }, 'reins notes new --force writes');
+  assert.equal(OPENCODE_CONFIG.agent.title.disable, true, 'the title calls resend the instructions and are not counted');
 });
 
 test('checklist: the team file adds to the base one; lines copied from the base are not listed twice', () => {

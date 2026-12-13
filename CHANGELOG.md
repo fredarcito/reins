@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **AI review: the cost it reports is the whole cost.** opencode asked its small model (Claude Haiku 4.5 with Anthropic) for a session title and a message summary on every pass, sending the whole review instructions both times; those calls were billed but never counted in the summary's `$`. On reins' own pull requests they were about half of what the provider charged. The review now turns opencode's title agent off: nothing reads those titles.
+
 ## 0.24.0 · 2026-12-11
 
 Teams shape reins in their own words: `/reins-skill` writes a team skill on request, like `/reins-agent` does for agents, and the AI review can be paused for a few days with one repository variable instead of a commit. The review also checks that instructions a change writes (docs, skills, prompts) hold in every setup the notes describe.
