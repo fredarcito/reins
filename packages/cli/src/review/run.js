@@ -148,7 +148,14 @@ export async function reviewWithOpencode(ctx, collected) {
     dismissed: [...dismissed.values()],
     marker: { v: 1, sha: head, files: hashes, open: carried.map(keep), dismissed: [...dismissed.values()] },
   };
+  const spent = () => usage.reduce((total, p) => total + p.cost, 0);
+  // the pull request's running total: the previous comment's plus this run's (failed runs cost too)
+  const pullRequestSpent = () => {
+    const before = previous?.spent ?? { cost: 0, reviews: 0 };
+    return { cost: Math.round((before.cost + spent()) * 1e6) / 1e6, reviews: before.reviews + (usage.length ? 1 : 0) };
+  };
   const finish = () => {
+    result.marker.spent = pullRequestSpent();
     out(values.json ? renderJson(result) : renderSummary(result).trimEnd());
     return result.status === 'incomplete' ? 2 : 0;
   };
@@ -176,7 +183,6 @@ export async function reviewWithOpencode(ctx, collected) {
   const files = new Set(plan.review);
   const openIds = new Map(previousOpen.map((f) => [f.id, f]));
   const stage = { root, config, env, warn: ctx.err };
-  const spent = () => usage.reduce((total, p) => total + p.cost, 0);
   const fail = (what, run, partial = []) => {
     result.status = 'incomplete';
     result.message = `The ${what} did not complete (${run.model}): ${run.error}. ${partial.length ? 'Below: what it found, not verified.' : 'This is not a clean review.'}`;

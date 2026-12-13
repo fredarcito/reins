@@ -210,15 +210,22 @@ function details(summary, lines) {
 
 const thousands = (n) => (n >= 10_000 ? `${Math.round(n / 1000)}k` : String(n));
 
-/** One line per review run: models, steps, tokens and cost. */
-export function usageLine(passes) {
-  if (!passes.length) return null;
+/**
+ * One line per review run: models, steps, tokens and cost, then what the whole pull request has cost once it has had
+ * more than one review. A run with no passes (nothing new to review) still shows the running total.
+ * @param {PassUsage[]} passes
+ * @param {import('./marker.js').Spent} [spent]
+ */
+export function usageLine(passes, spent) {
+  const total = spent && spent.reviews > 1 ? `$${spent.cost.toFixed(2)} for this pull request over ${spent.reviews} reviews` : null;
+  if (!passes.length) return total;
   const parts = passes.map((p) => `${p.model} ${p.stage} ${p.steps} step${p.steps === 1 ? '' : 's'}`);
-  const sum = (key) => passes.reduce((total, p) => total + (p.tokens[key] ?? 0), 0);
+  const sum = (key) => passes.reduce((sumSoFar, p) => sumSoFar + (p.tokens[key] ?? 0), 0);
   const cached = sum('cacheRead');
   const input = sum('input') + cached;
-  const cost = passes.reduce((total, p) => total + p.cost, 0);
-  return `${parts.join(' + ')} · ${thousands(input)} in${cached ? ` (${thousands(cached)} cached)` : ''} / ${thousands(sum('output') + sum('reasoning'))} out · $${cost.toFixed(2)}`;
+  const cost = passes.reduce((sumSoFar, p) => sumSoFar + p.cost, 0);
+  const run = `${parts.join(' + ')} · ${thousands(input)} in${cached ? ` (${thousands(cached)} cached)` : ''} / ${thousands(sum('output') + sum('reasoning'))} out · $${cost.toFixed(2)}`;
+  return total ? `${run} this push · ${total}` : run;
 }
 
 /**
@@ -264,7 +271,7 @@ export function renderSummary(result) {
     `Reviewed ${reviewed} of ${total} file${total === 1 ? '' : 's'}${skipped ? ` (${skipped})` : ''}`,
     result.notes.length && `notes: ${result.notes.join(', ')}`,
   ].filter(Boolean);
-  const usage = usageLine(result.passes);
+  const usage = usageLine(result.passes, result.marker?.spent);
   lines.push(`<sub>${[footer.join(' · '), usage].filter(Boolean).join('<br>')}</sub>`);
   return lines.join('\n').trimEnd() + '\n';
 }

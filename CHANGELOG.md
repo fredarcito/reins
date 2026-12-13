@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **AI review: the cost it reports is the whole cost.** opencode asked its small model (Claude Haiku 4.5 with Anthropic) for a session title and a message summary on every pass, sending the whole review instructions both times; those calls were billed but never counted in the summary's `$`. On reins' own pull requests they were about half of what the provider charged. The review now turns opencode's title agent off: nothing reads those titles.
+- **AI review: what the whole pull request cost.** The summary comment is rewritten on every push, so only the last push's cost was shown. Its hidden marker now keeps a running total, and from the second review on the cost line reads `$0.02 this push · $0.09 for this pull request over 4 reviews`. A push with nothing new to review adds nothing; a failed run adds what it spent. Pull requests opened before this version count from their next push.
 
 ## 0.24.0 · 2026-12-11
 

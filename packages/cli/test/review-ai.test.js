@@ -67,6 +67,9 @@ test('marker: per-file split, hashes ignore context and index lines, round trip,
   assert.deepEqual(parseMarker(body), { ...state, dismissed: [] });
   assert.equal(parseMarker('no marker'), null);
   assert.equal(parseMarker('<!-- reins:review {broken} -->'), null);
+  const withSpent = { ...state, dismissed: [], spent: { cost: 0.07, reviews: 3 } };
+  assert.deepEqual(parseMarker(renderMarker(withSpent)), withSpent, 'the running cost survives the round trip');
+  assert.equal(parseMarker(renderMarker({ ...state, spent: { cost: 'x', reviews: -1 } })).spent, undefined, 'an unreadable total starts over');
 
   const hashes = { 'src/a.js': 'h1', 'src/b.js': 'h2' };
   assert.deepEqual(planRange({ previous: null, hashes }), { incremental: false, review: ['src/a.js', 'src/b.js'], unchanged: [], since: null });
@@ -452,7 +455,8 @@ test('review --executor opencode: two passes, then incremental: nothing new cost
   assert.match(first.stdout, /reins review · 1 to fix\n\n\*\*1 finding\*\* in 2 reviewed files\n/);
   assert.match(asText(first.stdout), /> \[!WARNING\]\n> \*\*y changed meaning\*\*\n> `src\/a\.js:2` · major · found in [0-9a-f]{7}/, 'no link outside GitHub Actions');
   assert.match(first.stdout, /Reviewed 2 of 3 files \(1 ignored\)/, 'the lockfile is ignored; the config counts as a file');
-  assert.match(first.stdout, /google\/gemini-3\.8-flash find 1 step \+ google\/gemini-3\.8-flash verify 1 step · 2000 in \/ 200 out · \$0\.02/);
+  assert.match(first.stdout, /google\/gemini-3\.8-flash find 1 step \+ google\/gemini-3\.8-flash verify 1 step · 2000 in \/ 200 out · \$0\.02<\/sub>/, 'one review: no total yet');
+  assert.deepEqual(parseMarker(first.stdout).spent, { cost: 0.02, reviews: 1 });
   const [find, verify] = calls();
   assert.equal(calls().length, 2);
   assert.deepEqual([find.verify, verify.verify], [false, true]);
@@ -475,6 +479,7 @@ test('review --executor opencode: two passes, then incremental: nothing new cost
   assert.match(merged.stdout, /\*\*Nothing new to review\*\* since [0-9a-f]{7}\./);
   assert.equal(calls().length, 2, 'a base merge reviews nothing and calls no model');
   assert.equal(parseMarker(merged.stdout).open.length, 1, 'open findings carried over');
+  assert.deepEqual(parseMarker(merged.stdout).spent, { cost: 0.02, reviews: 1 }, 'a run with no call adds nothing');
 
   writeFileSync(path.join(dir, 'src/a.js'), 'const x = 1;\nconst y = 2;\nconst z = 0;\n');
   git(dir, 'commit', '-qam', 'fix y, add z');
@@ -487,6 +492,7 @@ test('review --executor opencode: two passes, then incremental: nothing new cost
   assert.match(recheck.input, /```diff\n[\s\S]*\+const z = 0;/);
   assert.match(calls()[3].input, /still open after the last review[\s\S]*"id": "[0-9a-f]{8}"/);
   assert.match(next.stdout, /\*\*This push:\*\* 0 fixed · 1 still open · 0 new/);
+  assert.match(next.stdout, /out · \$0\.02 this push · \$0\.04 for this pull request over 2 reviews<\/sub>/);
 });
 
 test('review --executor opencode: fallback model on a provider error; no JSON twice is not a clean review', async () => {
