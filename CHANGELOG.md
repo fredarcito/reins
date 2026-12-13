@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.25.0 · 2026-12-13
+
+The AI review's cost is now what the provider bills: opencode's hidden title calls, about half of the real cost on reins' own pull requests, are gone. The comment says what each push and the whole pull request cost, the money first. Module notes stop piling up contradictions: a changed decision is written over its old line.
+
+```bash
+npx reins update
+```
 
 - **AI review: no more calls left out of its cost.** opencode asked its small model (Claude Haiku 4.5 with Anthropic) for a session title and a message summary on every pass, sending the whole review instructions both times; those calls were billed but never counted in the summary's `$`. On reins' own pull requests, an estimate from the token counts puts them at about half of the cost (not checked against the provider's bill). The review now turns opencode's title agent off (nothing reads those titles), and a local review through a logging proxy matched reins' token count exactly. The `$` is still opencode's list price from models.dev, not the provider's bill.
 - **AI review: what the whole pull request cost, said plainly.** The summary comment is rewritten on every push, so only the last push's cost was shown. Its hidden marker now keeps a running total. The cost line puts the money first and the model once: `$0.02 this push · $0.09 for this pull request over 4 reviews · claude-haiku-5-5`; the passes, steps and tokens are folded under **Cost details**. A push with nothing new to review adds nothing; a failed run adds what it spent; a run cancelled by a newer push is not counted. A pass that reports no cost (a free model, or one with no price in models.dev) is said as such, never shown as `$0.00`, and its reviews are counted apart. Pull requests opened before this version count from their next push.
