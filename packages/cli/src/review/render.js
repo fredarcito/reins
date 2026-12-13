@@ -210,15 +210,64 @@ function details(summary, lines) {
 
 const thousands = (n) => (n >= 10_000 ? `${Math.round(n / 1000)}k` : String(n));
 
-/** One line per review run: models, steps, tokens and cost. */
-export function usageLine(passes) {
-  if (!passes.length) return null;
-  const parts = passes.map((p) => `${p.model} ${p.stage} ${p.steps} step${p.steps === 1 ? '' : 's'}`);
-  const sum = (key) => passes.reduce((total, p) => total + (p.tokens[key] ?? 0), 0);
+const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
+/** A pass that spent tokens and reported no cost: a free model, or one with no price in models.dev (opencode can't tell). */
+const noCost = (p) => p.cost === 0 && p.tokens.input + p.tokens.output + p.tokens.cacheRead > 0;
+
+/**
+ * Whether a run had a pass with no cost reported. run.js counts such runs apart in the pull request's total.
+ * @param {PassUsage[]} passes
+ */
+export function unpriced(passes) {
+  return passes.some(noCost);
+}
+
+/**
+ * How each model is named in the comment: without its provider (`anthropic/claude-haiku-5-5` → `claude-haiku-5-5`),
+ * unless two models of the run would then read the same. Escaped: the ids come from the pull request's config.
+ * @param {string[]} ids
+ * @returns {Map<string, string>}
+ */
+function modelNames(ids) {
+  const short = (id) => (id.includes('/') ? id.slice(id.indexOf('/') + 1) : id);
+  const counts = new Map();
+  for (const id of ids) counts.set(short(id), (counts.get(short(id)) ?? 0) + 1);
+  return new Map(ids.map((id) => [id, prose(counts.get(short(id)) > 1 ? id : short(id))]));
+}
+
+/**
+ * The cost of a review for the reader: the money first, the model once, the technical detail folded. Once the pull
+ * request has had more than one review, its running total follows the push's cost. A run with no passes (nothing new
+ * to review) still shows the total. A pass with no cost reported is said, never shown as $0.00.
+ * @param {PassUsage[]} passes
+ * @param {import('./marker.js').Spent} [spent]
+ * @returns {{ line: string | null, details: string | null }}
+ */
+export function usageLine(passes, spent) {
+  const withoutCost = spent?.unpriced ?? 0;
+  const reviews = spent ? spent.reviews + withoutCost : 0;
+  let total = null;
+  if (reviews > 1) {
+    total = spent.reviews
+      ? `$${spent.cost.toFixed(2)} for this pull request over ${plural(reviews, 'review')}${withoutCost ? ` (${withoutCost} with no cost reported)` : ''}`
+      : `no cost reported for this pull request over ${plural(reviews, 'review')}`;
+  }
+  if (!passes.length) return { line: total, details: null };
+  const ids = [...new Set(passes.map((p) => p.model))];
+  const names = modelNames(ids);
+  const cost = passes.reduce((sumSoFar, p) => sumSoFar + p.cost, 0);
+  const missing = passes.filter(noCost).length;
+  let pushCost = `**$${cost.toFixed(2)}**`;
+  if (missing === passes.length) pushCost = 'no cost reported (a free model, or no price in models.dev)';
+  else if (missing) pushCost += ` + no cost reported for ${plural(missing, 'pass')}`;
+  const line = [`${pushCost} this push`, total, ids.length === 1 ? names.get(ids[0]) : plural(ids.length, 'model')].filter(Boolean).join(' · ');
+  const sum = (key) => passes.reduce((sumSoFar, p) => sumSoFar + (p.tokens[key] ?? 0), 0);
   const cached = sum('cacheRead');
   const input = sum('input') + cached;
-  const cost = passes.reduce((total, p) => total + p.cost, 0);
-  return `${parts.join(' + ')} · ${thousands(input)} in${cached ? ` (${thousands(cached)} cached)` : ''} / ${thousands(sum('output') + sum('reasoning'))} out · $${cost.toFixed(2)}`;
+  const stages = passes.map((p) => `${p.stage}${ids.length > 1 ? ` (${names.get(p.model)})` : ''} ${plural(p.steps, 'step')}`);
+  const tokens = `${thousands(input)} tokens in${cached ? (cached === input ? ' (all cached)' : ` (${thousands(cached)} cached)`) : ''} / ${thousands(sum('output') + sum('reasoning'))} out`;
+  return { line, details: `${stages.join(', ')} · ${tokens}` };
 }
 
 /**
@@ -264,8 +313,9 @@ export function renderSummary(result) {
     `Reviewed ${reviewed} of ${total} file${total === 1 ? '' : 's'}${skipped ? ` (${skipped})` : ''}`,
     result.notes.length && `notes: ${result.notes.join(', ')}`,
   ].filter(Boolean);
-  const usage = usageLine(result.passes);
-  lines.push(`<sub>${[footer.join(' · '), usage].filter(Boolean).join('<br>')}</sub>`);
+  const usage = usageLine(result.passes, result.marker?.spent);
+  lines.push(`<sub>${[footer.join(' · '), usage.line].filter(Boolean).join('<br>')}</sub>`);
+  if (usage.details) lines.push('', `<details><summary><sub>Cost details</sub></summary>`, '', `<sub>${usage.details}</sub>`, '', '</details>');
   return lines.join('\n').trimEnd() + '\n';
 }
 

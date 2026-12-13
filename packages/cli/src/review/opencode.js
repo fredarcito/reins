@@ -8,12 +8,15 @@ import path from 'node:path';
 /**
  * Read-only: the model reads and searches the repo; bash only for `reins impact`, which writes nothing. Not `reins notes`:
  * its `new --force` subcommand overwrites a note, and the notes of the reviewed files are already in the instructions.
+ * The `title` agent is off: opencode otherwise sends the whole instructions twice per pass to its small model (a session
+ * title and a message summary nobody reads), and those calls emit no `step_finish`, so their cost never reached the summary.
  */
 export const OPENCODE_CONFIG = {
   $schema: 'https://opencode.ai/config.json',
   autoupdate: false,
   share: 'disabled',
   mcp: {},
+  agent: { title: { disable: true } },
   tools: { write: false, edit: false, patch: false, webfetch: false, todowrite: false, todoread: false, task: false },
   permission: {
     edit: 'deny',

@@ -9,7 +9,7 @@ import { CONFIG_FILE, CONFIG_TEMPLATE, loadReviewConfig } from './config.js';
 import { hashFileDiff, parseMarker, planRange, splitDiff } from './marker.js';
 import { opencodeInstalled, runPass } from './opencode.js';
 import { edgeFilesOf, edgeInstructions, extractJson, findInstructions, overviewOf, singleInstructions, stablePrefix, validateFindings, verifyInstructions } from './passes.js';
-import { renderJson, renderSummary } from './render.js';
+import { renderJson, renderSummary, unpriced } from './render.js';
 import { hunksOf, inlinePlan } from './inline.js';
 
 export const DEFAULT_IGNORE = [
@@ -148,7 +148,19 @@ export async function reviewWithOpencode(ctx, collected) {
     dismissed: [...dismissed.values()],
     marker: { v: 1, sha: head, files: hashes, open: carried.map(keep), dismissed: [...dismissed.values()] },
   };
+  const spent = () => usage.reduce((total, p) => total + p.cost, 0);
+  // The pull request's running total: the previous comment's plus this run's (a failed run costs too). A run with a model
+  // that has no price counts apart, so the total never passes off its tokens as $0. A run cancelled by a newer push is
+  // killed before it writes its comment, so what it spent is not counted.
+  const pullRequestSpent = () => {
+    const before = previous?.spent ?? { cost: 0, reviews: 0 };
+    const total = { cost: Math.round((before.cost + spent()) * 1e6) / 1e6, reviews: before.reviews };
+    const withoutPrice = (before.unpriced ?? 0) + (usage.length && unpriced(usage) ? 1 : 0);
+    if (usage.length && !unpriced(usage)) total.reviews++;
+    return withoutPrice ? { ...total, unpriced: withoutPrice } : total;
+  };
   const finish = () => {
+    result.marker.spent = pullRequestSpent();
     out(values.json ? renderJson(result) : renderSummary(result).trimEnd());
     return result.status === 'incomplete' ? 2 : 0;
   };
@@ -176,7 +188,6 @@ export async function reviewWithOpencode(ctx, collected) {
   const files = new Set(plan.review);
   const openIds = new Map(previousOpen.map((f) => [f.id, f]));
   const stage = { root, config, env, warn: ctx.err };
-  const spent = () => usage.reduce((total, p) => total + p.cost, 0);
   const fail = (what, run, partial = []) => {
     result.status = 'incomplete';
     result.message = `The ${what} did not complete (${run.model}): ${run.error}. ${partial.length ? 'Below: what it found, not verified.' : 'This is not a clean review.'}`;

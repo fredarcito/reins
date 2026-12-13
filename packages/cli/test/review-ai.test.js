@@ -10,7 +10,7 @@ import { parseReviewConfig } from '../src/review/config.js';
 import { hashFileDiff, parseMarker, planRange, renderMarker, splitDiff, unquoteGitPath } from '../src/review/marker.js';
 import { OPENCODE_CONFIG, parseEvents } from '../src/review/opencode.js';
 import { extractJson, findInstructions, findingId, overviewOf, singleInstructions, validateFindings, verifyInstructions } from '../src/review/passes.js';
-import { ASSETS_URL, blocks, renderFindingsList, renderSummary, neutralize, themedImage } from '../src/review/render.js';
+import { ASSETS_URL, blocks, renderFindingsList, renderSummary, neutralize, themedImage, usageLine } from '../src/review/render.js';
 import { hunksOf, inlinePlan, placeAnchor } from '../src/review/inline.js';
 import { budgetDiff } from '../src/review/run.js';
 import { MODELS_CATALOG_URL, setupFromCatalog, upgradeToolsSteps } from '../src/install-review.js';
@@ -67,6 +67,9 @@ test('marker: per-file split, hashes ignore context and index lines, round trip,
   assert.deepEqual(parseMarker(body), { ...state, dismissed: [] });
   assert.equal(parseMarker('no marker'), null);
   assert.equal(parseMarker('<!-- reins:review {broken} -->'), null);
+  const withSpent = { ...state, dismissed: [], spent: { cost: 0.07, reviews: 3 } };
+  assert.deepEqual(parseMarker(renderMarker(withSpent)), withSpent, 'the running cost survives the round trip');
+  assert.equal(parseMarker(renderMarker({ ...state, spent: { cost: 'x', reviews: -1 } })).spent, undefined, 'an unreadable total starts over');
 
   const hashes = { 'src/a.js': 'h1', 'src/b.js': 'h2' };
   assert.deepEqual(planRange({ previous: null, hashes }), { incremental: false, review: ['src/a.js', 'src/b.js'], unchanged: [], since: null });
@@ -81,6 +84,7 @@ test('git paths: quoted names (octal UTF-8 bytes, C escapes) back to text; the r
   const chunks = splitDiff('diff --git "a/caf\\303\\251.js" "b/caf\\303\\251.js"\n+x\ndiff --git a/plain.js b/plain.js\n+y\n');
   assert.deepEqual([...chunks.keys()], ['café.js', 'plain.js']);
   assert.deepEqual(OPENCODE_CONFIG.permission.bash, { '*': 'deny', 'npx reins impact *': 'allow' }, 'reins notes new --force writes');
+  assert.equal(OPENCODE_CONFIG.agent.title.disable, true, 'the title calls resend the instructions and are not counted');
 });
 
 test('checklist: the team file adds to the base one; lines copied from the base are not listed twice', () => {
@@ -196,7 +200,7 @@ test('render: mentions neutralized, severities filtered, max-findings collapses,
   assert.match(md, /Reviewed 1 of 3 files \(1 unchanged since the last review, 1 ignored\) · notes: billing<br>/);
   assert.match(md, /<details><summary>minor findings \(1\)<\/summary>\n\n- \[`src\/a\.js:4`\]/, 'severities not shown are listed collapsed, without the pill the section title shows');
   assert.match(md, /\*\*Fix:\*\* f\n\n<details><summary>Prompt for your coding agent<\/summary>\n\n```text\nIn `src\/a\.js` around line 1: Problem 1 @\u200bteam\n\nWhy: w\n\nSuggested fix: f\n\nCheck it against the current code first\./);
-  assert.match(md, /<sub>Reviewed 1 of 3 files[^\n]*<br>m\/x find 3 steps · 21k in \(20k cached\) \/ 100 out · \$0\.01<\/sub>\n$/);
+  assert.match(md, /<sub>Reviewed 1 of 3 files[^\n]*<br>\*\*\$0\.01\*\* this push · x<\/sub>\n\n<details><summary><sub>Cost details<\/sub><\/summary>\n\n<sub>find 3 steps · 21k tokens in \(20k cached\) \/ 100 out<\/sub>\n\n<\/details>\n$/, 'the money first, the model once without its provider, the detail folded');
 });
 
 test('render: severity and kind pills in both themes, a count per severity under the status, the robot on the agent prompt', () => {
@@ -451,7 +455,9 @@ test('review --executor opencode: two passes, then incremental: nothing new cost
   assert.match(first.stdout, /reins review · 1 to fix\n\n\*\*1 finding\*\* in 2 reviewed files\n/);
   assert.match(asText(first.stdout), /> \[!WARNING\]\n> \*\*y changed meaning\*\*\n> `src\/a\.js:2` · major · found in [0-9a-f]{7}/, 'no link outside GitHub Actions');
   assert.match(first.stdout, /Reviewed 2 of 3 files \(1 ignored\)/, 'the lockfile is ignored; the config counts as a file');
-  assert.match(first.stdout, /google\/gemini-3\.8-flash find 1 step \+ google\/gemini-3\.8-flash verify 1 step · 2000 in \/ 200 out · \$0\.02/);
+  assert.match(first.stdout, /<br>\*\*\$0\.02\*\* this push · gemini-3\.8-flash<\/sub>/, 'one review: no total yet');
+  assert.match(first.stdout, /<sub>find 1 step, verify 1 step · 2000 tokens in \/ 200 out<\/sub>/);
+  assert.deepEqual(parseMarker(first.stdout).spent, { cost: 0.02, reviews: 1 });
   const [find, verify] = calls();
   assert.equal(calls().length, 2);
   assert.deepEqual([find.verify, verify.verify], [false, true]);
@@ -474,6 +480,7 @@ test('review --executor opencode: two passes, then incremental: nothing new cost
   assert.match(merged.stdout, /\*\*Nothing new to review\*\* since [0-9a-f]{7}\./);
   assert.equal(calls().length, 2, 'a base merge reviews nothing and calls no model');
   assert.equal(parseMarker(merged.stdout).open.length, 1, 'open findings carried over');
+  assert.deepEqual(parseMarker(merged.stdout).spent, { cost: 0.02, reviews: 1 }, 'a run with no call adds nothing');
 
   writeFileSync(path.join(dir, 'src/a.js'), 'const x = 1;\nconst y = 2;\nconst z = 0;\n');
   git(dir, 'commit', '-qam', 'fix y, add z');
@@ -486,6 +493,7 @@ test('review --executor opencode: two passes, then incremental: nothing new cost
   assert.match(recheck.input, /```diff\n[\s\S]*\+const z = 0;/);
   assert.match(calls()[3].input, /still open after the last review[\s\S]*"id": "[0-9a-f]{8}"/);
   assert.match(next.stdout, /\*\*This push:\*\* 0 fixed · 1 still open · 0 new/);
+  assert.match(next.stdout, /<br>\*\*\$0\.02\*\* this push · \$0\.04 for this pull request over 2 reviews · gemini-3\.8-flash<\/sub>/);
 });
 
 test('review --executor opencode: fallback model on a provider error; no JSON twice is not a clean review', async () => {
@@ -497,7 +505,8 @@ test('review --executor opencode: fallback model on a provider error; no JSON tw
   const fallback = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main'], { env: { ...env, FAKE_MODE: 'error' } });
   assert.equal(fallback.code, 0, fallback.stderr);
   assert.deepEqual(calls().map((c) => c.model), ['google/gemini-3.8-flash', 'groq/openai/gpt-oss-120b']);
-  assert.match(fallback.stdout, /groq\/openai\/gpt-oss-120b find 1 step/);
+  assert.match(fallback.stdout, /\*\*\$0\.01\*\* this push · 2 models<\/sub>/, 'the failed attempt and the fallback');
+  assert.match(fallback.stdout, /<sub>find \(gemini-3\.8-flash\) 1 step, find \(openai\/gpt-oss-120b\) 1 step · /, 'each pass names its model');
   assert.match(fallback.stdout, /y changed meaning/);
 
   const nojson = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main', '--json'], { env: { ...env, FAKE_MODE: 'nojson' } });
@@ -979,6 +988,27 @@ test('review --executor opencode: a model with no price is said, not taken as un
   assert.equal(r.code, 0, r.stderr);
   assert.equal(calls().length, 2, 'the verify pass still runs');
   assert.match(r.stdout, /> \[!NOTE\]\n> max-cost-per-run was not applied: google\/gemini-3\.8-flash has no price in opencode's model catalog \(models\.dev\)/);
+  assert.match(r.stdout, /<br>no cost reported \(a free model, or no price in models\.dev\) this push · gemini-3\.8-flash<\/sub>/, 'never $0.00');
+  assert.deepEqual(parseMarker(r.stdout).spent, { cost: 0, reviews: 0, unpriced: 1 }, 'counted apart from the priced reviews');
+  const previous = path.join(tempDir(), 'previous.md');
+  writeFileSync(previous, r.stdout.replace('"spent":{"cost":0,"reviews":0,"unpriced":1}', '"spent":{"cost":0.05,"reviews":2,"unpriced":1}'));
+  writeFileSync(path.join(dir, 'src/a.js'), 'const x = 1;\nconst y = 4;\n');
+  git(dir, 'commit', '-qam', 'again');
+  const next = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main', '--previous', previous], { env: { ...env, FAKE_NOCOST: '1' } });
+  assert.equal(next.code, 0, next.stderr);
+  assert.match(next.stdout, /this push · \$0\.05 for this pull request over 4 reviews \(2 with no cost reported\) · /);
+});
+
+test('cost line: no $0.00 for unpriced reviews, priced passes still shown, model names distinct and escaped', () => {
+  const pass = (stage, model, cost) => ({ stage, model, steps: 1, cost, tokens: { input: 100, output: 10, reasoning: 0, cacheRead: 0, cacheWrite: 0 } });
+  assert.equal(usageLine([], { cost: 0, reviews: 0, unpriced: 2 }).line, 'no cost reported for this pull request over 2 reviews', 'never $0.00 when no review had a price');
+  const mixed = usageLine([pass('find', 'anthropic/claude-haiku-5-5', 0.01), pass('verify', 'ollama/llama', 0)]);
+  assert.match(mixed.line, /^\*\*\$0\.01\*\* \+ no cost reported for 1 pass this push · 2 models$/, 'the known cost stays');
+  const twins = usageLine([pass('find', 'google/x', 0.01), pass('verify', 'openrouter/x', 0.01)]);
+  assert.match(twins.details, /find \(google\/x\) 1 step, verify \(openrouter\/x\) 1 step/, 'same name, two providers: two models, named in full');
+  assert.match(twins.line, / · 2 models$/);
+  const tag = usageLine([pass('find', 'evil/<img src=x>', 0.01)]);
+  assert.doesNotMatch(tag.line, /<img/, 'a model id from the config is escaped');
 });
 
 test('review --executor opencode: a finding a person closed leaves the open list for good, even when found again', async () => {
