@@ -9,7 +9,7 @@ import { CONFIG_FILE, CONFIG_TEMPLATE, loadReviewConfig } from './config.js';
 import { hashFileDiff, parseMarker, planRange, splitDiff } from './marker.js';
 import { opencodeInstalled, runPass } from './opencode.js';
 import { edgeFilesOf, edgeInstructions, extractJson, findInstructions, overviewOf, singleInstructions, stablePrefix, validateFindings, verifyInstructions } from './passes.js';
-import { renderJson, renderSummary } from './render.js';
+import { renderJson, renderSummary, unpriced } from './render.js';
 import { hunksOf, inlinePlan } from './inline.js';
 
 export const DEFAULT_IGNORE = [
@@ -149,10 +149,15 @@ export async function reviewWithOpencode(ctx, collected) {
     marker: { v: 1, sha: head, files: hashes, open: carried.map(keep), dismissed: [...dismissed.values()] },
   };
   const spent = () => usage.reduce((total, p) => total + p.cost, 0);
-  // the pull request's running total: the previous comment's plus this run's (failed runs cost too)
+  // The pull request's running total: the previous comment's plus this run's (a failed run costs too). A run with a model
+  // that has no price counts apart, so the total never passes off its tokens as $0. A run cancelled by a newer push is
+  // killed before it writes its comment, so what it spent is not counted.
   const pullRequestSpent = () => {
     const before = previous?.spent ?? { cost: 0, reviews: 0 };
-    return { cost: Math.round((before.cost + spent()) * 1e6) / 1e6, reviews: before.reviews + (usage.length ? 1 : 0) };
+    const total = { cost: Math.round((before.cost + spent()) * 1e6) / 1e6, reviews: before.reviews };
+    const withoutPrice = (before.unpriced ?? 0) + (usage.length && unpriced(usage) ? 1 : 0);
+    if (usage.length && !unpriced(usage)) total.reviews++;
+    return withoutPrice ? { ...total, unpriced: withoutPrice } : total;
   };
   const finish = () => {
     result.marker.spent = pullRequestSpent();

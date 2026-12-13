@@ -81,8 +81,9 @@ export function hashFileDiff(chunk) {
 
 /**
  * `spent` adds up every review of the pull request (the comment is rewritten on each push, so the cost of earlier
- * pushes lives only here): `cost` in US dollars at opencode's list price, `reviews` the runs that called a model.
- * @typedef {{ cost: number, reviews: number }} Spent
+ * pushes lives only here): `cost` in US dollars at opencode's list price, `reviews` the runs that called a priced model,
+ * `unpriced` the runs whose model has no price in models.dev (their cost is unknown, not 0).
+ * @typedef {{ cost: number, reviews: number, unpriced?: number }} Spent
  * @typedef {{ v: 1, sha: string, files: Record<string, string>, open: object[], dismissed?: { id: string, title?: string, file?: string, reason: string }[], spent?: Spent }} MarkerState
  */
 
@@ -107,7 +108,10 @@ export function parseMarker(body) {
     const marker = { v: 1, sha: state.sha, files: state.files ?? {}, open: state.open, dismissed: Array.isArray(state.dismissed) ? state.dismissed : [] };
     const spent = state.spent;
     const isCount = (value) => Number.isFinite(value) && value >= 0;
-    if (spent && isCount(spent.cost) && isCount(spent.reviews)) marker.spent = { cost: spent.cost, reviews: Math.floor(spent.reviews) };
+    if (spent && isCount(spent.cost) && isCount(spent.reviews)) {
+      marker.spent = { cost: spent.cost, reviews: Math.floor(spent.reviews) };
+      if (isCount(spent.unpriced) && spent.unpriced >= 1) marker.spent.unpriced = Math.floor(spent.unpriced);
+    }
     return marker;
   } catch {
     return null;

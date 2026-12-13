@@ -210,22 +210,41 @@ function details(summary, lines) {
 
 const thousands = (n) => (n >= 10_000 ? `${Math.round(n / 1000)}k` : String(n));
 
+const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+/** `anthropic/claude-haiku-5-5` → `claude-haiku-5-5`: the provider is in the config, the reader wants the model. */
+const modelName = (model) => (model.includes('/') ? model.slice(model.indexOf('/') + 1) : model);
+
 /**
- * One line per review run: models, steps, tokens and cost, then what the whole pull request has cost once it has had
- * more than one review. A run with no passes (nothing new to review) still shows the running total.
+ * Whether a run used a model opencode has no price for (models.dev): tokens spent, cost 0.
+ * @param {PassUsage[]} passes
+ */
+export function unpriced(passes) {
+  return passes.some((p) => p.cost === 0 && p.tokens.input + p.tokens.output + p.tokens.cacheRead > 0);
+}
+
+/**
+ * The cost of a review for the reader: the money first, the model once, the technical detail folded. Once the pull
+ * request has had more than one review, its running total follows the push's cost. A run with no passes (nothing new
+ * to review) still shows the total.
  * @param {PassUsage[]} passes
  * @param {import('./marker.js').Spent} [spent]
+ * @returns {{ line: string | null, details: string | null }}
  */
 export function usageLine(passes, spent) {
-  const total = spent && spent.reviews > 1 ? `$${spent.cost.toFixed(2)} for this pull request over ${spent.reviews} reviews` : null;
-  if (!passes.length) return total;
-  const parts = passes.map((p) => `${p.model} ${p.stage} ${p.steps} step${p.steps === 1 ? '' : 's'}`);
+  const reviews = spent ? spent.reviews + (spent.unpriced ?? 0) : 0;
+  const withoutPrice = spent?.unpriced ? ` (${spent.unpriced} without a price)` : '';
+  const total = reviews > 1 ? `$${spent.cost.toFixed(2)} for this pull request over ${plural(reviews, 'review')}${withoutPrice}` : null;
+  if (!passes.length) return { line: total, details: null };
+  const models = [...new Set(passes.map((p) => modelName(p.model)))];
+  const cost = passes.reduce((sumSoFar, p) => sumSoFar + p.cost, 0);
+  const pushCost = unpriced(passes) ? 'cost unknown (no price in models.dev)' : `**$${cost.toFixed(2)}**`;
+  const line = [`${pushCost} this push`, total, models.length === 1 ? models[0] : plural(models.length, 'model')].filter(Boolean).join(' · ');
   const sum = (key) => passes.reduce((sumSoFar, p) => sumSoFar + (p.tokens[key] ?? 0), 0);
   const cached = sum('cacheRead');
   const input = sum('input') + cached;
-  const cost = passes.reduce((sumSoFar, p) => sumSoFar + p.cost, 0);
-  const run = `${parts.join(' + ')} · ${thousands(input)} in${cached ? ` (${thousands(cached)} cached)` : ''} / ${thousands(sum('output') + sum('reasoning'))} out · $${cost.toFixed(2)}`;
-  return total ? `${run} this push · ${total}` : run;
+  const stages = passes.map((p) => `${p.stage}${models.length > 1 ? ` (${modelName(p.model)})` : ''} ${plural(p.steps, 'step')}`);
+  const tokens = `${thousands(input)} tokens in${cached ? (cached === input ? ' (all cached)' : ` (${thousands(cached)} cached)`) : ''} / ${thousands(sum('output') + sum('reasoning'))} out`;
+  return { line, details: `${stages.join(', ')} · ${tokens}` };
 }
 
 /**
@@ -272,7 +291,8 @@ export function renderSummary(result) {
     result.notes.length && `notes: ${result.notes.join(', ')}`,
   ].filter(Boolean);
   const usage = usageLine(result.passes, result.marker?.spent);
-  lines.push(`<sub>${[footer.join(' · '), usage].filter(Boolean).join('<br>')}</sub>`);
+  lines.push(`<sub>${[footer.join(' · '), usage.line].filter(Boolean).join('<br>')}</sub>`);
+  if (usage.details) lines.push('', `<details><summary><sub>Cost details</sub></summary>`, '', `<sub>${usage.details}</sub>`, '', '</details>');
   return lines.join('\n').trimEnd() + '\n';
 }
 
