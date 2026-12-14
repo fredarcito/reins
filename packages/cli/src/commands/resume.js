@@ -8,7 +8,7 @@ import { notesFor, scopeSignals, suggestLevel, taskState } from '@agentreins/cor
 import { baseBranch, refExists } from '../base.js';
 import { ARCHITECTURE_FILE, CliError, hookEventName, isGitRepo } from '../context.js';
 import { buildImpactMapInBackground, readImporters } from '../impact-map.js';
-import { branchTasks, cleanNotebooks, resolveTask, sessionId, taskName } from '../notebooks.js';
+import { branchTasks, cleanNotebooks, closeLandedTasks, finishedTasks, resolveTask, sessionId, taskName } from '../notebooks.js';
 import { takeUnseen } from '../notes-seen.js';
 import { loadNotes, readDoctorConfig, readDomains } from '../project.js';
 import { cleanTriageLog, readTriage, taskFiles } from '../triage-log.js';
@@ -26,7 +26,9 @@ Prints what is needed to resume this session's task on the current branch: its p
 each other open task on the branch, the files the task changed (since the commit on its triage.log line; since
 where the branch started, or the base branch, when it has none), and the module notes of those files. --base compares
 with that branch instead. Run it at the start of a session or after the
-context was compacted. It also tidies .reins/progress/: triage.log lines of deleted branches and of merged tasks,
+context was compacted. It also tidies .reins/progress/: it closes the open tasks of other branches once all their
+commits are in the base branch (merged), names the open tasks of this branch that look finished (every item done,
+unchanged for 7 days) so you ask the person, and removes triage.log lines of deleted branches and of merged tasks,
 notebooks closed more than 7 days ago, and open notebooks of branches deleted more than 7 days ago.
 --hook is for the Claude Code SessionStart hook that reins sync installs: the same text arrives as context
 when a session starts, after /clear and after a compaction (prints nothing when there is nothing to resume).`;
@@ -48,12 +50,18 @@ const quietly = (fn, fallback) => {
  *   `base`: --base
  */
 export function gather(root, env, { session = null, today = new Date().toISOString().slice(0, 10), base: explicit } = {}) {
-  const empty = { branch: null, notebook: null, guessed: false, coldDir: null, others: [], closed: [], removed: [], files: [], anchor: null, compared: null, warnings: [], notes: [], task: null, measured: null };
+  const empty = { branch: null, notebook: null, guessed: false, coldDir: null, others: [], closed: [], removed: [], merged: [], finished: [], files: [], anchor: null, compared: null, warnings: [], notes: [], task: null, measured: null };
   if (!isGitRepo(root)) return empty;
   const branch = git(root, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  // tasks whose commits were merged are closed first: the triage log drops the lines that tell (cleanTriageLog below)
+  const base = quietly(() => baseBranch(root, explicit, env), null);
+  const landed = quietly(() => closeLandedTasks(root, base?.ref ?? null, today), { closed: [], failed: [] });
+  const merged = landed.closed;
   const removed = quietly(() => cleanNotebooks(root, today), []);
   const who = { session: sessionId(env, session) };
-  const { current, guessed, others, closed } = resolveTask(branchTasks(root, branch), who);
+  const tasks = branchTasks(root, branch);
+  const { current, guessed, others, closed } = resolveTask(tasks, who);
+  const finished = finishedTasks(tasks, today).map(taskName);
   let files = [];
   let anchor = null;
   let compared = null;
@@ -62,9 +70,12 @@ export function gather(root, env, { session = null, today = new Date().toISOStri
   /** @type {string[]} */
   let warnings = [];
   try {
-    const base = baseBranch(root, explicit, env);
-    warnings = base.warnings;
-    quietly(() => cleanTriageLog(root, base.ref));
+    if (!base) throw new Error('no base');
+    warnings = [
+      ...base.warnings,
+      ...landed.failed.map((f) => `could not close task ${f.task} of branch ${f.branch}, merged (${f.error}); resume tries again next session.`),
+    ];
+    quietly(() => cleanTriageLog(root, base.ref, landed.failed));
     const { log } = readTriage(root, base.ref);
     task = log ? taskState(log.entries, branch) : null;
     const changed = taskFiles(root, log, branch, { explicit, env, base });
@@ -86,6 +97,8 @@ export function gather(root, env, { session = null, today = new Date().toISOStri
     others: others.map((t) => ({ task: taskName(t), ...t.summary })),
     closed: closed.map(taskName),
     removed,
+    merged,
+    finished,
     files,
     anchor,
     compared,
@@ -127,7 +140,7 @@ const summaryLine = (t) =>
 
 /** The text an agent reads. Null when there is nothing to resume. */
 export function render(g, notes = g.notes) {
-  if (!g.branch || (!g.notebook && !g.files.length && !g.others.length && !g.removed.length && !g.warnings.length)) return null;
+  if (!g.branch || (!g.notebook && !g.files.length && !g.others.length && !g.removed.length && !g.merged.length && !g.finished.length && !g.warnings.length)) return null;
   const parts = [`Context to resume the work on branch ${g.branch} (from reins resume). Read it before continuing.`];
   if (g.notebook) {
     const name = g.notebook.task ? `task ${g.notebook.task}` : 'notebook';
@@ -147,6 +160,10 @@ export function render(g, notes = g.notes) {
     if (!g.notebook) {
       parts.push('No task chosen for this session yet. If the request continues one of these tasks, continue it: pass `--task <name>` to `npx reins progress` (its first edit claims it; `show` only reads). If it is new, create one with `npx reins progress new <task>`. If it overlaps one of them, or it is unclear, ask the person first.');
     }
+  }
+  for (const m of g.merged) parts.push(`Closed task ${m.task} of branch ${m.branch}: ${m.evidence}. Nothing to do; reins deletes its notebook 7 days from now.`);
+  if (g.finished.length) {
+    parts.push(`## Tasks that look finished\n${g.finished.map((t) => `- ${t}`).join('\n')}\nEvery item is done or dropped and the notebook has not changed for 7 days, but the task is still open. Ask the person whether it is done; if so, close it with \`npx reins progress close --task <name>\` (it checks the done steps).`);
   }
   for (const r of g.removed) parts.push(`Removed the open notebook of task ${r.task}: branch ${r.branch} no longer exists and the notebook had not changed for 7 days.`);
   if (g.files.length) {
@@ -208,8 +225,8 @@ export async function resume(ctx) {
   if (values.base && isGitRepo(root) && !refExists(root, values.base)) throw new CliError(`Base ref "${values.base}" not found.`);
   const g = gather(root, env, { today: ctx.today, base: values.base });
   if (values.json) {
-    const { branch, notebook, guessed, coldDir, others, closed, removed, files, anchor, compared, warnings, notes, task, measured } = g;
-    out(JSON.stringify({ branch, notebook, guessed, coldDir, others, closed, removed, files, anchor, compared, warnings, notes, task, measured }, null, 2));
+    const { branch, notebook, guessed, coldDir, others, closed, removed, merged, finished, files, anchor, compared, warnings, notes, task, measured } = g;
+    out(JSON.stringify({ branch, notebook, guessed, coldDir, others, closed, removed, merged, finished, files, anchor, compared, warnings, notes, task, measured }, null, 2));
     return 0;
   }
   out(render(g) ?? `Nothing to resume${g.branch ? ` on ${g.branch}` : ''}: no progress notebook and no changes on this branch.`);

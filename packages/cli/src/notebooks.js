@@ -1,9 +1,12 @@
 // Progress notebooks, one per task: which task a session works on (shared by progress, resume and doctor) and
 // the automatic cleanup that resume runs. Design: docs/proposals/multi-session-progress.md (phase 1).
-import { rmSync, readdirSync, rmdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { readFileSync, rmSync, readdirSync, rmdirSync } from 'node:fs';
 import path from 'node:path';
-import { branchFolder, cleanupPlan, parseNotebook, summarizeNotebook, PROGRESS_DIR } from '@agentreins/core';
-import { liveBranches, listNotebooks } from './project.js';
+import { branchFolder, cleanupPlan, parseNotebook, parseTriageLog, setHeader, setNext, summarizeNotebook, PROGRESS_DIR } from '@agentreins/core';
+import { writeFileAtomic } from './local-state.js';
+import { liveBranches, listNotebooks, readText } from './project.js';
+import { TRIAGE_LOG, basePatchIds, hasLanded, recordClose, squashMerged, upstreamGone } from './triage-log.js';
 
 /**
  * @typedef {import('./project.js').NotebookEntry & { summary: ReturnType<typeof summarizeNotebook> }} Task
@@ -65,6 +68,129 @@ export const branchTasks = (root, branch) => listNotebooks(root, branch).map((n)
 
 /** How a task is named to the agent. */
 export const taskName = (t) => t.task ?? `(no task name) ${t.file}`;
+
+/**
+ * The branch name a base ref stands for (`origin/main` → `main`), as `liveBranches` names it: a remote-tracking
+ * ref loses `refs/remotes/<remote>/`, a local one `refs/heads/`. Looked up in git, never in `liveBranches`, which maps
+ * `main` to the local ref when both exist (the base then read as `origin/main` and its tasks were not left out).
+ * @param {string} root
+ * @param {string} baseRef
+ */
+function baseBranchName(root, baseRef) {
+  try {
+    const full = execFileSync('git', ['rev-parse', '--symbolic-full-name', baseRef], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    if (full.startsWith('refs/remotes/')) return full.split('/').slice(3).join('/');
+    if (full.startsWith('refs/heads/')) return full.slice('refs/heads/'.length);
+  } catch {
+    /* not a branch: used as written */
+  }
+  return baseRef;
+}
+
+/** Every item done or dropped, at least one. */
+const allItemsDone = (items) => items.length > 0 && items.every((it) => ['x', 'X', '-'].includes(it.marker));
+
+/** What resume and the notebook say for each way a merge is seen. */
+const MERGE_EVIDENCE = {
+  merged: (base) => `every commit of this task is in ${base} (merged)`,
+  'remote-deleted': () => 'its remote branch was deleted (merged, as GitHub deletes it then, or removed) and every item is done',
+  squashed: (base) => `the branch's whole change is one commit of ${base} (squash merged)`,
+};
+
+/**
+ * Closes the open tasks whose work was merged, on a branch other than the base (never the base itself, where every
+ * commit is "in the base" the moment it is made). Merged means the first of:
+ * - the task's start commit (its first triage line with a commit) has commits after it, all in the base: the rule
+ *   that drops landed triage lines (a merge commit or a rebase merge);
+ * - the branch's remote branch is gone after `git fetch --prune` (`upstreamGone`) and every item of the task is done
+ *   or dropped. GitHub deletes it when the pull request is merged, squash merges included, with "Automatically delete
+ *   head branches" on; but a branch abandoned or renamed reads the same, so this weaker sign needs a finished task;
+ * - the branch's whole change is one commit of the base (`squashMerged`): a squash merge.
+ * The first and the last prove the work is in the base, so they close even with items left: the merge is done, whatever the
+ * notebook still lists (the exception to `progress close`'s done steps, in the progress policy). A squash that changed
+ * the content (conflicts, edits while merging) is not seen: resume names the task once it is finished and quiet
+ * (`finishedTasks`). Each close is recorded like `progress close`: the triage line first, then the header, so a run
+ * stopped between the two leaves a notebook that is still open and is closed again next time.
+ * A notebook that fails is left open and returned in `failed`, with the error: resume says so and keeps the task's
+ * triage lines, so the next run still has the evidence to close it.
+ * Run by resume at session start, before the triage log drops the lines it reads.
+ * @param {string} root
+ * @param {string | null} baseRef
+ * @param {string} today YYYY-MM-DD
+ * @returns {{ closed: { task: string, branch: string, how: string, evidence: string }[], failed: { task: string, branch: string, error: string }[] }}
+ */
+export function closeLandedTasks(root, baseRef, today) {
+  const text = baseRef ? readText(root, TRIAGE_LOG) : null;
+  if (!text) return { closed: [], failed: [] };
+  const entries = parseTriageLog(text).entries;
+  const live = liveBranches(root);
+  const base = baseBranchName(root, baseRef);
+  // the base's patch ids, computed once per run and only when a task gets that far (the costliest check)
+  let baseIds = null;
+  const basePatchIdsOnce = () => (baseIds ??= basePatchIds(root, baseRef));
+  const closed = [];
+  const failed = [];
+  for (const n of listNotebooks(root)) {
+    // one notebook that fails stays open for the next run; the others are still closed and reported
+    try {
+      const done = closeIfLanded(n);
+      if (done) closed.push(done);
+    } catch (error) {
+      failed.push({ task: /** @type {string} */ (n.task), branch: parseNotebook(n.text).header?.branch ?? '', error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  return { closed, failed };
+
+  /** @param {ReturnType<typeof listNotebooks>[number]} n */
+  function closeIfLanded(n) {
+    const notebook = parseNotebook(n.text);
+    const branch = notebook.header?.branch;
+    if (!n.task || notebook.header?.status !== 'open' || !branch || branch === base || !live.has(branch)) return null;
+    const tip = /** @type {string} */ (live.get(branch));
+    // the start of this task, not of an earlier task of the same name on this branch: the first line after the close
+    // that precedes the latest open line (a close this run wrote before its notebook write failed comes after it)
+    const lines = entries.filter((e) => e.branch === branch && e.task === n.task);
+    const latestOpen = lines.findLastIndex((e) => !e.closed && e.commit);
+    const closeBefore = lines.slice(0, Math.max(latestOpen, 0)).findLastIndex((e) => e.closed);
+    const start = latestOpen < 0 ? undefined : lines.slice(closeBefore + 1).find((e) => e.commit);
+    // the first sign that holds, cheapest first
+    const signs = [
+      ['merged', () => Boolean(start && hasLanded(root, tip, start.commit, baseRef))],
+      ['remote-deleted', () => allItemsDone(notebook.items) && upstreamGone(root, branch)],
+      ['squashed', () => Boolean(start && squashMerged(root, tip, baseRef, basePatchIdsOnce(), start.commit))],
+    ];
+    const how = signs.find(([, holds]) => holds())?.[0];
+    if (!how) return null;
+    // a task closed while the git checks ran is left alone
+    const abs = path.join(root, n.file);
+    if (parseNotebook(readFileSync(abs, 'utf8')).header?.status !== 'open') return null;
+    recordClose(root, branch, n.task, { session: null, date: today, why: `${how}, ${base}` });
+    // read again after recordClose (it may wait for the triage lock) and write right away: a progress edit is kept,
+    // and a task the person closed meanwhile keeps their Next step
+    const current = readFileSync(abs, 'utf8');
+    if (parseNotebook(current).header?.status !== 'open') return null;
+    writeFileAtomic(abs, setHeader(setNext(current, `Closed by reins: ${MERGE_EVIDENCE[how](base)}.`, today), { status: 'closed' }, today));
+    return { task: n.task, branch, how, evidence: MERGE_EVIDENCE[how](base) };
+  }
+}
+
+/** Days a finished task stays quiet before resume names it. */
+const FINISHED_QUIET_DAYS = 7;
+
+/**
+ * The open tasks of a branch that look finished: every item done or dropped (at least one), and the notebook
+ * unchanged for `FINISHED_QUIET_DAYS`. reins never closes them itself (only the person knows it is done); resume
+ * names them so the agent asks.
+ * @param {Task[]} tasks the branch's notebooks (`branchTasks`)
+ * @param {string} today YYYY-MM-DD
+ */
+export function finishedTasks(tasks, today) {
+  const quietSince = new Date(Date.parse(today) - FINISHED_QUIET_DAYS * 86_400_000).toISOString().slice(0, 10);
+  return tasks.filter((t) => {
+    if (t.summary.status === 'closed' || t.changed > quietSince) return false;
+    return allItemsDone(parseNotebook(t.text).items);
+  });
+}
 
 /**
  * Deletes the notebooks that no longer describe work (closed more than 7 days ago, or of a deleted branch; open
