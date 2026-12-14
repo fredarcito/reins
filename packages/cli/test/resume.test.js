@@ -7,7 +7,6 @@ import path from 'node:path';
 import { cli, exampleRepo, git } from './helpers.js';
 import { hookResponse as notesHook } from '../src/commands/notes.js';
 import { hookResponse } from '../src/commands/resume.js';
-import { triageState } from '../src/triage-log.js';
 
 const write = (dir, f, text) => {
   mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
@@ -41,16 +40,12 @@ test('resume: notebook, changed files and their notes', async () => {
 });
 
 /** An open task notebook and its triage line (started at HEAD), as `progress new` and `triage` leave them. */
-/**
- * An open task notebook and its triage line at HEAD. `session`: the real flow of a medium task, where triage runs
- * before `progress new`: the line has the session and no task name, the notebook the same session.
- */
-function openTask(dir, branch, task, items = '- [x] the change', { session } = {}) {
+function openTask(dir, branch, task, items = '- [x] the change') {
   const head = git(dir, 'rev-parse', 'HEAD').trim();
-  write(dir, notebookFile(branch, task), `# ${branch} · task: ${task}${session ? ` · session: ${session}` : ''} · status: open · updated: 2026-12-01\n**Goal:** ${task}.\n**Done criteria:**\n${items}\n**Next step:** ship it.\n`);
+  write(dir, notebookFile(branch, task), `# ${branch} · task: ${task} · status: open · updated: 2026-12-01\n**Goal:** ${task}.\n**Done criteria:**\n${items}\n**Next step:** ship it.\n`);
   const log = path.join(dir, '.reins/progress/triage.log');
   const before = existsSync(log) ? readFileSync(log, 'utf8') : '';
-  writeFileSync(log, `${before}${formatTriageLine({ date: '2026-12-01', branch, level: 'medium', reason: task, commit: head, task: session ? null : task, session: session ?? null })}\n`);
+  writeFileSync(log, `${before}${formatTriageLine({ date: '2026-12-01', branch, level: 'medium', reason: task, commit: head, task })}\n`);
 }
 
 /** A commit of code only: reins' own files stay out of git, as in a consumer repo. */
@@ -70,40 +65,21 @@ test('resume: a task whose commits were merged into the base is closed; one not 
   git(dir, 'switch', '-qc', 'feat/b', 'main');
   openTask(dir, 'feat/b', 'b');
   commitCode(dir, 'b');
-  // triaged before `progress new` named the task: its line has only the session
-  git(dir, 'switch', '-qc', 'feat/s', 'main');
-  openTask(dir, 'feat/s', 's', '- [x] the change', { session: 'sess-1' });
-  const startOfS = git(dir, 'rev-parse', 'HEAD').trim().slice(0, 12);
-  commitCode(dir, 's');
-  // a newer line of another task on that branch: the close of s must not copy its level or commit
-  const log = path.join(dir, '.reins/progress/triage.log');
-  writeFileSync(log, `${readFileSync(log, 'utf8')}${formatTriageLine({ date: '2026-12-01', branch: 'feat/s', level: 'small', reason: 'other', commit: git(dir, 'rev-parse', 'HEAD').trim(), task: 'other' })}\n`);
   git(dir, 'switch', '-q', 'main');
   openTask(dir, 'main', 'm');
   commitCode(dir, 'm');
 
-  // what the close of s copies: its own level and start, found by its session, not the newer line of 'other'
-  const stateOfS = triageState(dir, 'feat/s', 's', 'sess-1');
-  assert.deepEqual([stateOfS?.level, stateOfS?.commit?.slice(0, 12)], ['medium', startOfS]);
   const before = await cli(dir, ['resume', '--json', '--base', 'main']);
   assert.deepEqual(JSON.parse(before.stdout).merged, [], 'nothing merged yet');
   assert.equal(statusOf(dir, 'main', 'm'), 'open', 'every commit on the base is "in the base": a task there is never closed by it');
 
   git(dir, 'merge', '-q', '--no-ff', '-m', 'merge a', 'feat/a');
-  git(dir, 'merge', '-q', '--no-ff', '-m', 'merge s', 'feat/s');
   const after = await cli(dir, ['resume', '--base', 'main']);
   assert.equal(after.code, 0, after.stderr);
   assert.match(after.stdout, /Closed task a of branch feat\/a: every commit of this task is in main \(merged\)/);
   assert.equal(statusOf(dir, 'feat/a', 'a'), 'closed');
   assert.match(readFileSync(path.join(dir, notebookFile('feat/a', 'a')), 'utf8'), /\*\*Next step:\*\* Closed by reins: every commit of this task is in main \(merged\)\./);
   assert.equal(statusOf(dir, 'feat/b', 'b'), 'open', 'not merged');
-  assert.equal(statusOf(dir, 'feat/s', 's'), 'closed', 'a triage line without the task name is found by its session');
-  // the same session starts another task on that branch, no commits yet: the merged task's line is not its start
-  git(dir, 'switch', '-q', 'feat/s');
-  openTask(dir, 'feat/s', 's2', '- [ ] the change', { session: 'sess-1' });
-  git(dir, 'switch', '-q', 'main');
-  await cli(dir, ['resume', '--base', 'main']);
-  assert.equal(statusOf(dir, 'feat/s', 's2'), 'open', "an earlier task of the session ends at its close");
   assert.equal(statusOf(dir, 'main', 'm'), 'open');
   assert.doesNotMatch((await cli(dir, ['resume', '--base', 'main'])).stdout, /Closed task a/, 'said once');
 });
@@ -134,6 +110,25 @@ test('resume: a task it cannot close is reported, keeps its triage lines and clo
   assert.equal(statusOf(dir, 'feat/a', 'a'), 'closed');
 });
 
+test('resume: the real flow (triage, then progress new names the task) closes the task once squash merged', async () => {
+  const dir = exampleRepo('next-app');
+  const as = { env: { CLAUDE_CODE_SESSION_ID: 'flow-1' } };
+  git(dir, 'switch', '-qc', 'feat/flow');
+  await cli(dir, ['triage', 'the flow', '--files', 'src/flow.ts'], as);
+  await cli(dir, ['progress', 'new', 'flow'], as);
+  const lines = readFileSync(path.join(dir, '.reins/progress/triage.log'), 'utf8').trim().split('\n');
+  assert.match(lines.at(-2), /\| feat\/flow \| \w+ \| the flow \| commit:\w+ \| session:flow-1$/, 'triage names no task yet');
+  assert.match(lines.at(-1), /\| feat\/flow \| \w+ \| task flow started: the flow \| commit:\w+ \| task:flow \| session:flow-1$/, 'progress new names its start');
+  commitCode(dir, 'flow');
+  git(dir, 'switch', '-q', 'main');
+  git(dir, 'merge', '-q', '--squash', 'feat/flow');
+  git(dir, 'commit', '-qm', 'feat/flow (#3)');
+
+  const r = await cli(dir, ['resume', '--base', 'main']);
+  assert.match(r.stdout, /Closed task flow of branch feat\/flow: the branch's whole change is one commit of main \(squash merged\)\./);
+  assert.equal(statusOf(dir, 'feat/flow', 'flow'), 'closed');
+});
+
 test('resume: a squash merge is seen by the deleted remote branch, or by the change found in the base', async () => {
   const dir = exampleRepo('next-app');
   const remote = mkdtempSync(path.join(tmpdir(), 'reins-remote-'));
@@ -147,7 +142,7 @@ test('resume: a squash merge is seen by the deleted remote branch, or by the cha
   git(dir, 'push', '-q', '-u', 'origin', 'feat/gone');
   // squashed with the remote branch kept, after main moved on
   git(dir, 'switch', '-qc', 'feat/squashed', 'main');
-  openTask(dir, 'feat/squashed', 'squashed', '- [x] the change', { session: 'sess-2' });
+  openTask(dir, 'feat/squashed', 'squashed');
   commitCode(dir, 'squashed1');
   commitCode(dir, 'squashed2');
   // squashed with a change edited while merging: not the same change
@@ -216,14 +211,6 @@ test('resume: a squash merge is seen by the deleted remote branch, or by the cha
   assert.equal(statusOf(dir, 'feat/again', 'again'), 'open', 'a matching commit from before the fork is not a squash of the branch');
   assert.equal(statusOf(dir, 'feat/squashed', 'next'), 'open', 'a task with no commits is not closed by an earlier squash');
   assert.equal(statusOf(dir, 'feat/reused', 'reused'), 'open', 'a task reusing a closed name starts after that close');
-
-  // the session of 'squashed' starts another task on that branch, no commits yet: its unnamed lines could be either
-  // task's, so they are not used and the earlier squash does not close it
-  git(dir, 'switch', '-q', 'feat/squashed');
-  openTask(dir, 'feat/squashed', 'later', '- [ ] the change', { session: 'sess-2' });
-  git(dir, 'switch', '-q', 'main');
-  await cli(dir, ['resume', '--base', 'origin/main']);
-  assert.equal(statusOf(dir, 'feat/squashed', 'later'), 'open', "a second task of the session does not take the first one's start");
 });
 
 test('resume: an open task with every item done and quiet for 7 days is named, never closed', async () => {
