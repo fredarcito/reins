@@ -111,12 +111,12 @@ const MERGE_EVIDENCE = {
  * the content (conflicts, edits while merging) is not seen: resume names the task once it is finished and quiet
  * (`finishedTasks`). Each close is recorded like `progress close`: the triage line first, then the header, so a run
  * stopped between the two leaves a notebook that is still open and is closed again next time.
+ * A notebook that fails is left open and returned in `failed`, with the error: resume says so and keeps the task's
+ * triage lines, so the next run still has the evidence to close it.
  * Run by resume at session start, before the triage log drops the lines it reads.
  * @param {string} root
  * @param {string | null} baseRef
  * @param {string} today YYYY-MM-DD
- * A notebook that fails is left open and returned in `failed`, with the error: resume says so and keeps the task's
- * triage lines, so the next run still has the evidence to close it.
  * @returns {{ closed: { task: string, branch: string, how: string, evidence: string }[], failed: { task: string, branch: string, error: string }[] }}
  */
 export function closeLandedTasks(root, baseRef, today) {

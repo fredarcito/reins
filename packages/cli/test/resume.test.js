@@ -84,7 +84,8 @@ test('resume: a task whose commits were merged into the base is closed; one not 
   assert.doesNotMatch((await cli(dir, ['resume', '--base', 'main'])).stdout, /Closed task a/, 'said once');
 });
 
-test('resume: a task it cannot close is reported, keeps its triage lines and closes next time', async () => {
+// a read-only folder is what makes the write fail, and root writes there anyway
+test('resume: a task it cannot close is reported, keeps its triage lines and closes next time', { skip: process.getuid?.() === 0 && 'root ignores folder permissions' }, async () => {
   const dir = exampleRepo('next-app');
   git(dir, 'switch', '-qc', 'feat/a');
   openTask(dir, 'feat/a', 'a');
