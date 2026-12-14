@@ -7,6 +7,7 @@ import path from 'node:path';
 import { cli, exampleRepo, git } from './helpers.js';
 import { hookResponse as notesHook } from '../src/commands/notes.js';
 import { hookResponse } from '../src/commands/resume.js';
+import { triageState } from '../src/triage-log.js';
 
 const write = (dir, f, text) => {
   mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
@@ -72,11 +73,18 @@ test('resume: a task whose commits were merged into the base is closed; one not 
   // triaged before `progress new` named the task: its line has only the session
   git(dir, 'switch', '-qc', 'feat/s', 'main');
   openTask(dir, 'feat/s', 's', '- [x] the change', { session: 'sess-1' });
+  const startOfS = git(dir, 'rev-parse', 'HEAD').trim().slice(0, 12);
   commitCode(dir, 's');
+  // a newer line of another task on that branch: the close of s must not copy its level or commit
+  const log = path.join(dir, '.reins/progress/triage.log');
+  writeFileSync(log, `${readFileSync(log, 'utf8')}${formatTriageLine({ date: '2026-12-01', branch: 'feat/s', level: 'small', reason: 'other', commit: git(dir, 'rev-parse', 'HEAD').trim(), task: 'other' })}\n`);
   git(dir, 'switch', '-q', 'main');
   openTask(dir, 'main', 'm');
   commitCode(dir, 'm');
 
+  // what the close of s copies: its own level and start, found by its session, not the newer line of 'other'
+  const stateOfS = triageState(dir, 'feat/s', 's', 'sess-1');
+  assert.deepEqual([stateOfS?.level, stateOfS?.commit?.slice(0, 12)], ['medium', startOfS]);
   const before = await cli(dir, ['resume', '--json', '--base', 'main']);
   assert.deepEqual(JSON.parse(before.stdout).merged, [], 'nothing merged yet');
   assert.equal(statusOf(dir, 'main', 'm'), 'open', 'every commit on the base is "in the base": a task there is never closed by it');
@@ -90,6 +98,12 @@ test('resume: a task whose commits were merged into the base is closed; one not 
   assert.match(readFileSync(path.join(dir, notebookFile('feat/a', 'a')), 'utf8'), /\*\*Next step:\*\* Closed by reins: every commit of this task is in main \(merged\)\./);
   assert.equal(statusOf(dir, 'feat/b', 'b'), 'open', 'not merged');
   assert.equal(statusOf(dir, 'feat/s', 's'), 'closed', 'a triage line without the task name is found by its session');
+  // the same session starts another task on that branch, no commits yet: the merged task's line is not its start
+  git(dir, 'switch', '-q', 'feat/s');
+  openTask(dir, 'feat/s', 's2', '- [ ] the change', { session: 'sess-1' });
+  git(dir, 'switch', '-q', 'main');
+  await cli(dir, ['resume', '--base', 'main']);
+  assert.equal(statusOf(dir, 'feat/s', 's2'), 'open', "an earlier task of the session ends at its close");
   assert.equal(statusOf(dir, 'main', 'm'), 'open');
   assert.doesNotMatch((await cli(dir, ['resume', '--base', 'main'])).stdout, /Closed task a/, 'said once');
 });
@@ -202,6 +216,14 @@ test('resume: a squash merge is seen by the deleted remote branch, or by the cha
   assert.equal(statusOf(dir, 'feat/again', 'again'), 'open', 'a matching commit from before the fork is not a squash of the branch');
   assert.equal(statusOf(dir, 'feat/squashed', 'next'), 'open', 'a task with no commits is not closed by an earlier squash');
   assert.equal(statusOf(dir, 'feat/reused', 'reused'), 'open', 'a task reusing a closed name starts after that close');
+
+  // the session of 'squashed' starts another task on that branch, no commits yet: its unnamed lines could be either
+  // task's, so they are not used and the earlier squash does not close it
+  git(dir, 'switch', '-q', 'feat/squashed');
+  openTask(dir, 'feat/squashed', 'later', '- [ ] the change', { session: 'sess-2' });
+  git(dir, 'switch', '-q', 'main');
+  await cli(dir, ['resume', '--base', 'origin/main']);
+  assert.equal(statusOf(dir, 'feat/squashed', 'later'), 'open', "a second task of the session does not take the first one's start");
 });
 
 test('resume: an open task with every item done and quiet for 7 days is named, never closed', async () => {

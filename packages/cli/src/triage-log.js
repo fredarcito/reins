@@ -178,16 +178,18 @@ export function appendTriageLine(root, line) {
 }
 
 /**
- * The task's state from triage.log: its own lines when it has a name, else this session's, else the branch's.
- * Null without a line.
+ * The task's state from triage.log: the lines with its name; else this session's (for a named task, only the
+ * unnamed ones: triage runs before `progress new` names the task, and another task's lines are not its); else the
+ * branch's. Null without a line.
  * @param {string | null} task
  */
 export function triageState(root, branch, task, session = null) {
   const text = readText(root, TRIAGE_LOG);
   if (!text) return null;
   const entries = parseTriageLog(text).entries.filter((e) => e.branch === branch);
-  const own = task ? entries.filter((e) => e.task === task) : entries.filter((e) => session && e.session === session);
-  return taskState(own.length ? own : entries, branch);
+  const named = task ? entries.filter((e) => e.task === task) : [];
+  const bySession = entries.filter((e) => session && e.session === session && (!task || !e.task));
+  return taskState(named.length ? named : bySession.length ? bySession : entries, branch);
 }
 
 /**

@@ -130,7 +130,14 @@ export function closeLandedTasks(root, baseRef, today) {
   const basePatchIdsOnce = () => (baseIds ??= basePatchIds(root, baseRef));
   const closed = [];
   const failed = [];
-  for (const n of listNotebooks(root)) {
+  const notebooks = listNotebooks(root);
+  // tasks per branch and session: with two, the session's unnamed lines could be either's, so neither uses them
+  const tasksOfSession = new Map();
+  for (const n of notebooks) {
+    const { branch, session } = parseNotebook(n.text).header ?? {};
+    if (branch && session) tasksOfSession.set(`${branch}\0${session}`, (tasksOfSession.get(`${branch}\0${session}`) ?? 0) + 1);
+  }
+  for (const n of notebooks) {
     // one notebook that fails stays open for the next run; the others are still closed and reported
     try {
       const done = closeIfLanded(n);
@@ -147,14 +154,18 @@ export function closeLandedTasks(root, baseRef, today) {
     const branch = notebook.header?.branch;
     if (!n.task || notebook.header?.status !== 'open' || !branch || branch === base || !live.has(branch)) return null;
     const tip = /** @type {string} */ (live.get(branch));
-    // the start of this task, not of an earlier task of the same name on this branch: the first line after the close
-    // that precedes the latest open line (a close this run wrote before its notebook write failed comes after it)
     // its lines: those named after it, and the session's unnamed ones (triage runs before `progress new` names the task)
-    const session = notebook.header?.session;
-    const lines = entries.filter((e) => e.branch === branch && (e.task === n.task || (!e.task && session && e.session === session)));
-    const latestOpen = lines.findLastIndex((e) => !e.closed && e.commit);
-    const closeBefore = lines.slice(0, Math.max(latestOpen, 0)).findLastIndex((e) => e.closed);
-    const start = latestOpen < 0 ? undefined : lines.slice(closeBefore + 1).find((e) => e.commit);
+    // when it is the session's only task on the branch
+    const session = notebook.header?.session ?? null;
+    const soleTaskOfSession = Boolean(session) && tasksOfSession.get(`${branch}\0${session}`) === 1;
+    const isOwn = (e) => e.task === n.task || (soleTaskOfSession && !e.task && e.session === session);
+    // its start: its first line after the last close on the branch, of any task, before its latest open line. An
+    // earlier task of this session or of the same name ends at its close; a close this run wrote before its notebook
+    // write failed comes after the start and does not count
+    const branchLines = entries.filter((e) => e.branch === branch);
+    const latestOpen = branchLines.findLastIndex((e) => isOwn(e) && !e.closed && e.commit);
+    const closeBefore = branchLines.slice(0, Math.max(latestOpen, 0)).findLastIndex((e) => e.closed);
+    const start = latestOpen < 0 ? undefined : branchLines.slice(closeBefore + 1).find((e) => isOwn(e) && e.commit);
     // the first sign that holds, cheapest first
     const signs = [
       ['merged', () => Boolean(start && hasLanded(root, tip, start.commit, baseRef))],
@@ -166,7 +177,7 @@ export function closeLandedTasks(root, baseRef, today) {
     // a task closed while the git checks ran is left alone
     const abs = path.join(root, n.file);
     if (parseNotebook(readFileSync(abs, 'utf8')).header?.status !== 'open') return null;
-    recordClose(root, branch, n.task, { session: null, date: today, why: `${how}, ${base}` });
+    recordClose(root, branch, n.task, { session, date: today, why: `${how}, ${base}` });
     // read again after recordClose (it may wait for the triage lock) and write right away: a progress edit is kept,
     // and a task the person closed meanwhile keeps their Next step
     const current = readFileSync(abs, 'utf8');
