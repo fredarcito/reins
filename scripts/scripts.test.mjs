@@ -129,4 +129,15 @@ test('releaseNotes closes a fence only with the same character and at least its 
 test('releaseNotes refuses a fence left open over the next version', () => {
   const unclosed = '## 0.2.0 · 2026-12-14\n\n```bash\nnpx reins update\n\n## 0.1.0 · 2026-12-01\n\n- old\n';
   assert.throws(() => releaseNotes(unclosed, '0.2.0'), /never closed before "## 0.1.0 · 2026-12-01"/);
+  const atEnd = '## 0.2.0 · 2026-12-14\n\n```bash\nnpx reins update\n';
+  assert.throws(() => releaseNotes(atEnd, '0.2.0'), /never closed/);
+  const closedTooLate = '## 0.2.0 · 2026-12-14\n\n```\nx\n\n## 0.1.0 · 2026-12-01\n\n```bash\nnpx reins update\n```\n\n## 0.0.1 · 2026-11-01\n';
+  assert.throws(() => releaseNotes(closedTooLate, '0.2.0'), /never closed before "## 0.1.0 · 2026-12-01"/);
+  assert.throws(() => releaseNotes(closedTooLate, '0.1.0'), /never closed before "## 0.1.0 · 2026-12-01"/);
+});
+
+test('releaseNotes keeps a version heading shown as an example inside a closed fence', () => {
+  const changelog = '## 0.2.0 · 2026-12-14\n\n```markdown\n## 0.1.0 · 2026-12-01\n```\n\n- Current change.\n\n## 0.1.0 · 2026-12-01\n\n- Previous change.\n';
+  assert.equal(releaseNotes(changelog, '0.2.0'), '# Changelog\n\n## 0.2.0 · 2026-12-14\n\n```markdown\n## 0.1.0 · 2026-12-01\n```\n\n- Current change.\n');
+  assert.equal(releaseNotes(changelog, '0.1.0'), '# Changelog\n\n## 0.1.0 · 2026-12-01\n\n- Previous change.\n');
 });
