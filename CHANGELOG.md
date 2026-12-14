@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **`install --review` no longer writes a workflow GitHub cannot read.** A job whose `outputs` were written on one line (`outputs: {}`) got the review's output line added below it, which is invalid YAML. An empty `outputs: {}` or `outputs: ~` now becomes a list with that line, keeping a comment or an anchor next to it (a bare `outputs:` with a comment works as before); one line with keys (`outputs: { a: b }`) stops the command with what to change, and nothing is written. Before writing, reins also reads the workflow back and refuses to write one that does not parse. Found by reins' own review on pull request 8.
+
 ## 0.25.0 · 2026-12-13
 
 The AI review's cost is now what the provider bills: opencode's hidden title calls, about half of the real cost on reins' own pull requests, are gone. The comment says what each push and the whole pull request cost, the money first. Module notes stop piling up contradictions: a changed decision is written over its old line.
