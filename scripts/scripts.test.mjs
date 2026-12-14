@@ -113,3 +113,8 @@ test('releaseNotes copies the version section as written, up to the next "## "',
   assert.equal(releaseNotes(changelog, '0.1'), null);
   assert.equal(releaseNotes(changelog, '0.3.0'), null);
 });
+
+test('releaseNotes keeps a "## " line inside a fenced code block', () => {
+  const changelog = '## 0.2.0 · 2026-12-14\n\n```bash\n## install\nnpx reins update\n```\n\n- a\n\n## 0.1.0 · 2026-12-01\n';
+  assert.equal(releaseNotes(changelog, '0.2.0'), '# Changelog\n\n## 0.2.0 · 2026-12-14\n\n```bash\n## install\nnpx reins update\n```\n\n- a\n');
+});

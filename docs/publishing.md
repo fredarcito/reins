@@ -39,12 +39,12 @@ pnpm -r publish --access public
 
 # 5. Tag the release commit (annotated, like every previous release) and push it
 git tag -a v0.x.y -m "Release v0.x.y"
-git push origin main v0.x.y
+git push --atomic origin main v0.x.y
 ```
 
 Tag after publishing, not before: if the publish fails and you fix something, the tag still points at what was published.
 
-Pushing the tag creates the GitHub release (`.github/workflows/release.yml`): titled `V0.x.y`, with `# Changelog` and the version's `## 0.x.y · <date>` section of `CHANGELOG.md` as its notes (`scripts/release-notes.mjs`). Without the tag on GitHub there is no release, so don't skip `git push origin main v0.x.y`. A version with no CHANGELOG section fails the run and creates nothing; a release that already exists is left alone.
+Pushing the tag creates the GitHub release (`.github/workflows/release.yml`): titled `V0.x.y`, with `# Changelog` and the version's `## 0.x.y · <date>` section of `CHANGELOG.md` as its notes (`scripts/release-notes.mjs`). Without the tag on GitHub there is no release, so don't skip the push. `--atomic` pushes both or neither: without it GitHub can take the tag and refuse `main` (when `main` moved meanwhile), and the release would point at a commit `main` lacks. A release that already exists is left alone. A version with no CHANGELOG section fails the run and creates nothing; re-running the run or pushing the tag again won't help, so add the section, commit and push it, then create the release by hand from it: `node scripts/release-notes.mjs 0.x.y > notes.md && gh release create v0.x.y --title V0.x.y --notes-file notes.md --verify-tag`. Never move the tag: it points at what npm has.
 
 `pnpm -r publish`:
 

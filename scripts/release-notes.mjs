@@ -14,8 +14,16 @@ export function releaseNotes(changelog, version) {
   const lines = changelog.replace(/\r\n/g, '\n').split('\n');
   const start = lines.findIndex((line) => line.startsWith(`## ${wanted} · `) || line === `## ${wanted}`);
   if (start === -1) return null;
-  let end = lines.findIndex((line, index) => index > start && line.startsWith('## '));
-  if (end === -1) end = lines.length;
+  // A "## " line inside a fenced code block (a shell comment, say) is not a heading.
+  let insideFence = false;
+  let end = lines.length;
+  for (let index = start + 1; index < lines.length; index++) {
+    if (/^\s*(```|~~~)/.test(lines[index])) insideFence = !insideFence;
+    else if (!insideFence && lines[index].startsWith('## ')) {
+      end = index;
+      break;
+    }
+  }
   const section = lines.slice(start, end).join('\n').trimEnd();
   return `# Changelog\n\n${section}\n`;
 }
