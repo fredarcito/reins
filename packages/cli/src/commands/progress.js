@@ -88,8 +88,9 @@ const num = (s) => {
 function nameTaskStart(root, branch, task, session, date) {
   const text = session ? readText(root, TRIAGE_LOG) : null;
   if (!text) return;
-  const measured = parseTriageLog(text).entries.filter((e) => e.branch === branch && e.session === session && !e.closed).at(-1);
-  if (!measured?.commit || measured.task) return;
+  // the session's latest line on the branch: closed (an earlier task ended), named or without a commit → nothing to copy
+  const measured = parseTriageLog(text).entries.filter((e) => e.branch === branch && e.session === session).at(-1);
+  if (!measured?.commit || measured.task || measured.closed) return;
   appendTriageLine(root, formatTriageLine({
     date, branch, level: measured.level, reason: `task ${task} started: ${measured.reason}`, commit: measured.commit, task, session,
   }));
@@ -121,9 +122,10 @@ export async function progress(ctx) {
     if (problems.length) {
       throw new CliError(`${tpl.source} doesn't produce a valid notebook:\n${problems.map((pr) => `  - ${pr}`).join('\n')}\nFix the template (keep the header \`# <branch> · status: open · updated: YYYY-MM-DD\`), or delete it to use the default one.`);
     }
+    // the start line first: if it cannot be written, there is no notebook yet and the same command can run again
+    nameTaskStart(root, branch, task, session, date);
     mkdirSync(path.dirname(abs), { recursive: true });
     writeFileSync(abs, text);
-    nameTaskStart(root, branch, task, session, date);
     out(`Created ${file}${values.hot ? '' : ' (mini)'}. Fill in the goal and the done criteria before editing code.`);
     // a notebook is for a medium or large task: a level this session never measured is a guess
     if (session && declaredLevel(root, session) === null) {

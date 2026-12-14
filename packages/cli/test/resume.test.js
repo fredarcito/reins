@@ -129,6 +129,34 @@ test('resume: the real flow (triage, then progress new names the task) closes th
   assert.equal(statusOf(dir, 'feat/flow', 'flow'), 'closed');
 });
 
+test('progress new: a task created after the session closed a small one does not take its start', async () => {
+  const dir = exampleRepo('next-app');
+  const as = { env: { CLAUDE_CODE_SESSION_ID: 'after-1' } };
+  git(dir, 'switch', '-qc', 'feat/after');
+  await cli(dir, ['triage', 'a small fix', '--files', 'src/small.ts'], as);
+  const closed = await cli(dir, ['progress', 'close', '--notes-ok', 'no module changed'], as);
+  assert.match(closed.stdout, /Closed the small task on feat\/after \(no notebook\)/, closed.stderr);
+  const before = readFileSync(path.join(dir, '.reins/progress/triage.log'), 'utf8');
+  await cli(dir, ['progress', 'new', 'next'], as);
+  assert.equal(readFileSync(path.join(dir, '.reins/progress/triage.log'), 'utf8'), before, 'no start copied from the closed task');
+});
+
+test('progress new: when the start line cannot be written, no notebook is left and the command can run again', async () => {
+  if (process.getuid?.() === 0) return; // root writes through chmod
+  const dir = exampleRepo('next-app');
+  const as = { env: { CLAUDE_CODE_SESSION_ID: 'retry-1' } };
+  git(dir, 'switch', '-qc', 'feat/retry');
+  await cli(dir, ['triage', 'the retry', '--files', 'src/retry.ts'], as);
+  const log = path.join(dir, '.reins/progress/triage.log');
+  chmodSync(log, 0o444);
+  await assert.rejects(cli(dir, ['progress', 'new', 'retry'], as), /EACCES/);
+  assert.equal(existsSync(path.join(dir, notebookFile('feat/retry', 'retry'))), false, 'no notebook without its start');
+  chmodSync(log, 0o644);
+  const again = await cli(dir, ['progress', 'new', 'retry'], as);
+  assert.equal(again.code, 0, again.stderr);
+  assert.match(readFileSync(log, 'utf8').trim().split('\n').at(-1), /\| task:retry \| session:retry-1$/);
+});
+
 test('resume: a squash merge is seen by the deleted remote branch, or by the change found in the base', async () => {
   const dir = exampleRepo('next-app');
   const remote = mkdtempSync(path.join(tmpdir(), 'reins-remote-'));
