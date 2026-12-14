@@ -93,7 +93,7 @@ const allItemsDone = (items) => items.length > 0 && items.every((it) => ['x', 'X
 /** What resume and the notebook say for each way a merge is seen. */
 const MERGE_EVIDENCE = {
   merged: (base) => `every commit of this task is in ${base} (merged)`,
-  'remote-deleted': () => 'its remote branch was deleted, as GitHub does when the pull request is merged',
+  'remote-deleted': () => 'its remote branch was deleted (merged, as GitHub deletes it then, or removed) and every item is done',
   squashed: (base) => `the branch's whole change is one commit of ${base} (squash merged)`,
 };
 
@@ -115,11 +115,13 @@ const MERGE_EVIDENCE = {
  * @param {string} root
  * @param {string | null} baseRef
  * @param {string} today YYYY-MM-DD
- * @returns {{ task: string, branch: string, how: string, evidence: string }[]} the tasks closed
+ * A notebook that fails is left open and returned in `failed`, with the error: resume says so and keeps the task's
+ * triage lines, so the next run still has the evidence to close it.
+ * @returns {{ closed: { task: string, branch: string, how: string, evidence: string }[], failed: { task: string, branch: string, error: string }[] }}
  */
 export function closeLandedTasks(root, baseRef, today) {
   const text = baseRef ? readText(root, TRIAGE_LOG) : null;
-  if (!text) return [];
+  if (!text) return { closed: [], failed: [] };
   const entries = parseTriageLog(text).entries;
   const live = liveBranches(root);
   const base = baseBranchName(root, baseRef);
@@ -127,16 +129,17 @@ export function closeLandedTasks(root, baseRef, today) {
   let baseIds = null;
   const basePatchIdsOnce = () => (baseIds ??= basePatchIds(root, baseRef));
   const closed = [];
+  const failed = [];
   for (const n of listNotebooks(root)) {
     // one notebook that fails stays open for the next run; the others are still closed and reported
     try {
       const done = closeIfLanded(n);
       if (done) closed.push(done);
-    } catch {
-      // left open: resume tries again next session
+    } catch (error) {
+      failed.push({ task: /** @type {string} */ (n.task), branch: parseNotebook(n.text).header?.branch ?? '', error: error instanceof Error ? error.message : String(error) });
     }
   }
-  return closed;
+  return { closed, failed };
 
   /** @param {ReturnType<typeof listNotebooks>[number]} n */
   function closeIfLanded(n) {
@@ -144,7 +147,12 @@ export function closeLandedTasks(root, baseRef, today) {
     const branch = notebook.header?.branch;
     if (!n.task || notebook.header?.status !== 'open' || !branch || branch === base || !live.has(branch)) return null;
     const tip = /** @type {string} */ (live.get(branch));
-    const start = entries.find((e) => e.branch === branch && e.task === n.task && e.commit);
+    // the start of this task, not of an earlier task of the same name on this branch: the first line after the close
+    // that precedes the latest open line (a close this run wrote before its notebook write failed comes after it)
+    const lines = entries.filter((e) => e.branch === branch && e.task === n.task);
+    const latestOpen = lines.findLastIndex((e) => !e.closed && e.commit);
+    const closeBefore = lines.slice(0, Math.max(latestOpen, 0)).findLastIndex((e) => e.closed);
+    const start = latestOpen < 0 ? undefined : lines.slice(closeBefore + 1).find((e) => e.commit);
     // the first sign that holds, cheapest first
     const signs = [
       ['merged', () => Boolean(start && hasLanded(root, tip, start.commit, baseRef))],
@@ -157,8 +165,10 @@ export function closeLandedTasks(root, baseRef, today) {
     const abs = path.join(root, n.file);
     if (parseNotebook(readFileSync(abs, 'utf8')).header?.status !== 'open') return null;
     recordClose(root, branch, n.task, { session: null, date: today, why: `${how}, ${base}` });
-    // read again after recordClose (it may wait for the triage lock) and write right away: a progress edit is kept
+    // read again after recordClose (it may wait for the triage lock) and write right away: a progress edit is kept,
+    // and a task the person closed meanwhile keeps their Next step
     const current = readFileSync(abs, 'utf8');
+    if (parseNotebook(current).header?.status !== 'open') return null;
     writeFileAtomic(abs, setHeader(setNext(current, `Closed by reins: ${MERGE_EVIDENCE[how](base)}.`, today), { status: 'closed' }, today));
     return { task: n.task, branch, how, evidence: MERGE_EVIDENCE[how](base) };
   }

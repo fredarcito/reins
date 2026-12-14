@@ -55,7 +55,8 @@ export function gather(root, env, { session = null, today = new Date().toISOStri
   const branch = git(root, ['rev-parse', '--abbrev-ref', 'HEAD']);
   // tasks whose commits were merged are closed first: the triage log drops the lines that tell (cleanTriageLog below)
   const base = quietly(() => baseBranch(root, explicit, env), null);
-  const merged = quietly(() => closeLandedTasks(root, base?.ref ?? null, today), []);
+  const landed = quietly(() => closeLandedTasks(root, base?.ref ?? null, today), { closed: [], failed: [] });
+  const merged = landed.closed;
   const removed = quietly(() => cleanNotebooks(root, today), []);
   const who = { session: sessionId(env, session) };
   const tasks = branchTasks(root, branch);
@@ -70,8 +71,11 @@ export function gather(root, env, { session = null, today = new Date().toISOStri
   let warnings = [];
   try {
     if (!base) throw new Error('no base');
-    warnings = base.warnings;
-    quietly(() => cleanTriageLog(root, base.ref));
+    warnings = [
+      ...base.warnings,
+      ...landed.failed.map((f) => `could not close task ${f.task} of branch ${f.branch}, merged (${f.error}); resume tries again next session.`),
+    ];
+    quietly(() => cleanTriageLog(root, base.ref, landed.failed));
     const { log } = readTriage(root, base.ref);
     task = log ? taskState(log.entries, branch) : null;
     const changed = taskFiles(root, log, branch, { explicit, env, base });

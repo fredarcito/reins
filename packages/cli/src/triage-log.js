@@ -95,7 +95,7 @@ export function basePatchIds(root, baseRef) {
  * merge. Compared by `git patch-id --stable`, which ignores line numbers and whitespace, with the base's last commits
  * (`basePatchIds`). A squash that resolved conflicts, or a change edited while merging, differs and is not found.
  * Only evidence of this task counts: the task has commits since `since` (a new task on a branch squashed before
- * has none), and the matching commit came after the fork (the same change made, reverted and made again on the base
+ * has none; after a rebase `since` is no longer on the branch, and the commits since the fork count instead), and the matching commit came after the fork (the same change made, reverted and made again on the base
  * before the branch started is not its squash).
  * @param {string} root
  * @param {string} tip the branch's ref
@@ -106,7 +106,7 @@ export function basePatchIds(root, baseRef) {
 export function squashMerged(root, tip, baseRef, baseIds, since) {
   if (!baseRef || !baseIds.size) return false;
   try {
-    if (!isAncestor(root, since, tip) || count(root, [`${since}..${tip}`]) === 0) return false;
+    if (isAncestor(root, since, tip) && count(root, [`${since}..${tip}`]) === 0) return false;
     const fork = run(root, ['merge-base', baseRef, tip]);
     if (count(root, [`${fork}..${tip}`]) === 0) return false;
     const [[branchId] = []] = patchIdPairs(root, bigGit(root, ['diff', '--no-color', fork, tip]));
@@ -207,12 +207,21 @@ export function recordClose(root, branch, task, { session, date, reason, why }) 
 
 /**
  * Removes the stale lines from triage.log (comments and unreadable lines stay). Run by resume at session start.
+ * @param {string} root
+ * @param {string | null} baseRef
+ * @param {{ branch: string, task: string }[]} [keep] tasks whose lines stay even when stale: the ones resume could not
+ *   close this run (`closeLandedTasks`), which need them to close next time
  * @returns {number} lines removed
  */
-export function cleanTriageLog(root, baseRef) {
+export function cleanTriageLog(root, baseRef, keep = []) {
   const file = path.join(root, TRIAGE_LOG);
   return withFileLock(file, () => {
     const { text, stale } = readTriage(root, baseRef);
+    if (text && keep.length) {
+      for (const e of parseTriageLog(text).entries) {
+        if (keep.some((k) => k.branch === e.branch && k.task === e.task)) stale.delete(e.line);
+      }
+    }
     if (!text || !stale.size) return 0;
     writeFileAtomic(file, text.split('\n').filter((_, i) => !stale.has(i + 1)).join('\n'));
     return stale.size;
