@@ -790,14 +790,24 @@ test('install --review: config for the provider and the step added to an existin
 test('install --review: a job whose outputs are written on one line gets valid YAML, or nothing written', async () => {
   const { parse } = await import('yaml');
   const workflow = (outputs) => ['name: ci', 'on: [pull_request]', 'jobs:', '  reins:', '    runs-on: ubuntu-latest', `    ${outputs}`, '    steps:', '      - run: npx reins check', ''].join('\n');
-  for (const empty of ['outputs: {}', 'outputs: {} # none yet', 'outputs: ~']) {
+  // each form and the outputs line it must leave above the review's line (a comment or an anchor stays as written)
+  const kept = {
+    'outputs: {}': 'outputs:',
+    'outputs: {} # none yet': 'outputs: # none yet',
+    'outputs: ~': 'outputs:',
+    'outputs: # a: b': 'outputs: # a: b',
+    'outputs:': 'outputs:',
+    'outputs: &none {}': 'outputs: &none',
+    'outputs: &none': 'outputs: &none',
+  };
+  for (const [empty, line] of Object.entries(kept)) {
     const dir = tempDir({ '.github/workflows/reins.yml': workflow(empty) });
     git(dir, 'init', '-q', '-b', 'main');
     const r = await cli(dir, ['install', '--review']);
     assert.equal(r.code, 0, `${empty}: ${r.stderr}`);
     const text = readFileSync(path.join(dir, '.github/workflows/reins.yml'), 'utf8');
     assert.equal(parse(text).jobs.reins.outputs.resolve, '${{ steps.ai-review.outputs.resolve }}', empty);
-    if (empty.includes('#')) assert.match(text, /^ {4}outputs: # none yet\n {6}resolve: /m, 'the comment stays');
+    assert.ok(text.includes(`\n    ${line}\n      resolve: `), `${empty} → ${line}`);
   }
   const dir = tempDir({ '.github/workflows/reins.yml': workflow('outputs: { version: "${{ steps.v.outputs.v }}" }') });
   git(dir, 'init', '-q', '-b', 'main');
