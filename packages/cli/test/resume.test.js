@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { formatTriageLine, notebookFile } from '@agentreins/core';
 import path from 'node:path';
 import { cli, exampleRepo, git } from './helpers.js';
 import { hookResponse as notesHook } from '../src/commands/notes.js';
@@ -35,6 +37,104 @@ test('resume: notebook, changed files and their notes', async () => {
   assert.match(r.stdout, /### \.reins\/notes\/orders\.md \(applies to src\/features\/orders\/\*\*\)\n## Purpose\nOrders list\./);
   const json = JSON.parse((await cli(dir, ['resume', '--json'], { env: { GITHUB_BASE_REF: 'main' } })).stdout);
   assert.deepEqual([json.branch, json.files, json.notes.map((n) => n.file)], ['feat/filters', ['src/features/orders/queries.ts'], ['.reins/notes/orders.md']]);
+});
+
+/** An open task notebook and its triage line (started at HEAD), as `progress new` and `triage` leave them. */
+function openTask(dir, branch, task, items = '- [x] the change') {
+  const head = git(dir, 'rev-parse', 'HEAD').trim();
+  write(dir, notebookFile(branch, task), `# ${branch} · task: ${task} · status: open · updated: 2026-12-01\n**Goal:** ${task}.\n**Done criteria:**\n${items}\n**Next step:** ship it.\n`);
+  const log = path.join(dir, '.reins/progress/triage.log');
+  const before = existsSync(log) ? readFileSync(log, 'utf8') : '';
+  writeFileSync(log, `${before}${formatTriageLine({ date: '2026-12-01', branch, level: 'medium', reason: task, commit: head, task })}\n`);
+}
+
+/** A commit of code only: reins' own files stay out of git, as in a consumer repo. */
+function commitCode(dir, message) {
+  write(dir, `src/${message}.ts`, `export const ${message} = 1;\n`);
+  git(dir, 'add', 'src');
+  git(dir, 'commit', '-qm', message);
+}
+
+const statusOf = (dir, branch, task) => readFileSync(path.join(dir, notebookFile(branch, task)), 'utf8').match(/status: (\w+)/)[1];
+
+test('resume: a task whose commits were merged into the base is closed; one not merged, or on the base itself, stays open', async () => {
+  const dir = exampleRepo('next-app');
+  git(dir, 'switch', '-qc', 'feat/a');
+  openTask(dir, 'feat/a', 'a');
+  commitCode(dir, 'a');
+  git(dir, 'switch', '-qc', 'feat/b', 'main');
+  openTask(dir, 'feat/b', 'b');
+  commitCode(dir, 'b');
+  git(dir, 'switch', '-q', 'main');
+  openTask(dir, 'main', 'm');
+  commitCode(dir, 'm');
+
+  const before = await cli(dir, ['resume', '--json', '--base', 'main']);
+  assert.deepEqual(JSON.parse(before.stdout).merged, [], 'nothing merged yet');
+  assert.equal(statusOf(dir, 'main', 'm'), 'open', 'every commit on the base is "in the base": a task there is never closed by it');
+
+  git(dir, 'merge', '-q', '--no-ff', '-m', 'merge a', 'feat/a');
+  const after = await cli(dir, ['resume', '--base', 'main']);
+  assert.equal(after.code, 0, after.stderr);
+  assert.match(after.stdout, /Closed task a of branch feat\/a: every commit of this task is in main \(merged\)/);
+  assert.equal(statusOf(dir, 'feat/a', 'a'), 'closed');
+  assert.match(readFileSync(path.join(dir, notebookFile('feat/a', 'a')), 'utf8'), /\*\*Next step:\*\* Closed by reins: every commit of this task is in main \(merged\)\./);
+  assert.equal(statusOf(dir, 'feat/b', 'b'), 'open', 'not merged');
+  assert.equal(statusOf(dir, 'main', 'm'), 'open');
+  assert.doesNotMatch((await cli(dir, ['resume', '--base', 'main'])).stdout, /Closed task a/, 'said once');
+});
+
+test('resume: a squash merge is seen by the deleted remote branch, or by the change found in the base', async () => {
+  const dir = exampleRepo('next-app');
+  const remote = mkdtempSync(path.join(tmpdir(), 'reins-remote-'));
+  git(remote, 'init', '-q', '--bare');
+  git(dir, 'remote', 'add', 'origin', remote);
+  git(dir, 'push', '-q', '-u', 'origin', 'main');
+  // GitHub squashes and deletes the remote branch; the person fetches with --prune and keeps the local branch
+  git(dir, 'switch', '-qc', 'feat/gone');
+  openTask(dir, 'feat/gone', 'gone');
+  commitCode(dir, 'gone');
+  git(dir, 'push', '-q', '-u', 'origin', 'feat/gone');
+  // squashed with the remote branch kept, after main moved on
+  git(dir, 'switch', '-qc', 'feat/squashed', 'main');
+  openTask(dir, 'feat/squashed', 'squashed');
+  commitCode(dir, 'squashed1');
+  commitCode(dir, 'squashed2');
+  // squashed with a change edited while merging: not the same change
+  git(dir, 'switch', '-qc', 'feat/edited', 'main');
+  openTask(dir, 'feat/edited', 'edited');
+  commitCode(dir, 'edited');
+  git(dir, 'switch', '-q', 'main');
+  commitCode(dir, 'other');
+  for (const branch of ['feat/gone', 'feat/squashed', 'feat/edited']) {
+    git(dir, 'merge', '-q', '--squash', branch);
+    if (branch === 'feat/edited') write(dir, 'src/edited.ts', 'export const edited = 2;\n');
+    git(dir, 'add', 'src');
+    git(dir, 'commit', '-qm', `${branch} (#1)`);
+  }
+  git(dir, 'push', '-q', 'origin', 'main', ':feat/gone');
+  git(dir, 'fetch', '-q', '--prune');
+
+  const r = await cli(dir, ['resume', '--base', 'main']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /Closed task gone of branch feat\/gone: its remote branch was deleted, as GitHub does when the pull request is merged\./);
+  assert.match(r.stdout, /Closed task squashed of branch feat\/squashed: the branch's whole change is one commit of main \(squash merged\)\./);
+  assert.deepEqual(['gone', 'squashed', 'edited'].map((t) => statusOf(dir, `feat/${t}`, t)), ['closed', 'closed', 'open'], 'an edited squash is not the same change');
+});
+
+test('resume: an open task with every item done and quiet for 7 days is named, never closed', async () => {
+  const dir = exampleRepo('next-app');
+  openTask(dir, 'main', 'done-one', '- [x] the change\n- [-] the docs: not needed');
+  openTask(dir, 'main', 'busy', '- [x] the change\n- [ ] the docs');
+  openTask(dir, 'main', 'fresh', '- [x] the change');
+  const old = new Date('2026-10-20T12:00:00Z'); // the cli helper's today is 2026-11-04: 15 days before
+  for (const task of ['done-one', 'busy']) utimesSync(path.join(dir, notebookFile('main', task)), old, old);
+
+  const r = await cli(dir, ['resume', '--base', 'main']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /## Tasks that look finished\n- done-one\nEvery item is done or dropped and the notebook has not changed for 7 days, but the task is still open\. Ask the person whether it is done/);
+  assert.doesNotMatch(r.stdout, /look finished\n(- .+\n)*- (busy|fresh)\n/, 'an item left, or changed this week');
+  assert.equal(statusOf(dir, 'main', 'done-one'), 'open', 'only the person closes it');
 });
 
 test('resume: nothing to resume on a clean branch; the hook then prints nothing', async () => {

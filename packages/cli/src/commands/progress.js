@@ -7,14 +7,14 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   NotebookError, notebookFile, taskFolder, listItems, markDone, markStarted, markDropped, addItem, setNext, newNotebook, setHeader,
-  parseNotebook, formatProblems, TASK_RE, formatTriageLine, parseTriageLog, taskState,
+  parseNotebook, formatProblems, TASK_RE, parseTriageLog,
 } from '@agentreins/core';
 import { CliError } from '../context.js';
 import { declaredLevel } from '../impact-map.js';
 import { branchTasks, explicitTask, resolveTask, sessionId, taskName } from '../notebooks.js';
 import { readText } from '../project.js';
 import { readTemplate } from '../templates.js';
-import { TRIAGE_LOG, appendTriageLine } from '../triage-log.js';
+import { TRIAGE_LOG, recordClose, triageState } from '../triage-log.js';
 import { doctorResult, levelDrift } from './doctor.js';
 
 /**
@@ -203,32 +203,6 @@ export async function progress(ctx) {
     if (e instanceof NotebookError) throw new CliError(e.message);
     throw e;
   }
-}
-
-/**
- * The task's state from triage.log: its own lines when it has a name, else this session's, else the branch's.
- * Null without a line.
- * @param {string | null} task
- */
-function triageState(root, branch, task, session = null) {
-  const text = readText(root, TRIAGE_LOG);
-  if (!text) return null;
-  const entries = parseTriageLog(text).entries.filter((e) => e.branch === branch);
-  const own = task ? entries.filter((e) => e.task === task) : entries.filter((e) => session && e.session === session);
-  return taskState(own.length ? own : entries, branch);
-}
-
-/**
- * Appends the `status:closed` line, so "open" and "closed" are states reins can read with or without a notebook
- * (resume stops asking for triage, check and doctor stop proposing the close). Skipped when nothing was measured.
- */
-function recordClose(root, branch, task, { session, date, reason }) {
-  const state = triageState(root, branch, task, session);
-  if (!state || state.closed) return;
-  appendTriageLine(root, formatTriageLine({
-    date, branch, level: state.level, reason: reason ? `closed (notes unchanged: ${reason})` : 'closed',
-    commit: state.commit, task: task ?? state.task, session, closed: true,
-  }));
 }
 
 /** Whether this session's latest triage line on the branch names no task and is still open. */

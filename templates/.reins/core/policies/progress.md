@@ -37,7 +37,7 @@ The person routes work between sessions; reins does not deliver messages.
 - What is needed to finish goes in the notebook. An improvement found on the way goes to the backlog (`npx reins audit add`), not into this task.
 - The header says `status: open|closed`. Only the person decides a task is done: ask, then close it with `npx reins progress close`, never by editing the header. What lasts beyond the task (decisions with their why, traps, how the module works) goes to the module note in `.reins/notes/` before closing. `close` refuses until every item is done or dropped and the module notes the doctor flags are updated (`--notes-ok "<why>"` when nothing durable changed).
 - Create it with `npx reins progress new <task>` (`--hot` for large tasks): it uses the templates in `.reins/templates/`. Prefer `npx reins progress done|add|next` to rewriting the file (keeps the format valid).
-- Cleanup is automatic (`reins resume`): a closed task is deleted 7 days after closing or when its branch is gone; an open task only when its branch is gone and it has not changed for 7 days. An open task of a live branch is never deleted.
+- Cleanup is automatic (`reins resume`): an open task of another branch is closed once merged (its commits in the base branch, or after a squash merge its remote branch deleted or its change found in the base); a closed task is deleted 7 days after closing or when its branch is gone; an open task only when its branch is gone and it has not changed for 7 days. An open task of a live branch is never deleted. A task resume lists under "Tasks that look finished" (every item done, unchanged for 7 days) is still open: ask the person, then `reins progress close --task <name>`.
 
 ## Verification (once, at the end)
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Finished tasks no longer stay open forever.** A task closed only when the person said it was done at the right moment, and an open task of a live branch was never cleaned up: reins' own `main` had 11 finished tasks still open, shown to every new session. Now `reins resume` closes the open task of a feature branch once it was merged, recorded as closed like `progress close`, and says so once. Merged means: all the task's commits are in the base branch (a merge commit); or, for a squash merge, which leaves no commit of the branch in the base, its remote branch is gone after `git fetch --prune` (GitHub deletes it on merge with "Automatically delete head branches" on), or the branch's whole change is one commit of the base (`git patch-id`). It never closes a task of the base branch itself, where every commit is in the base as soon as it is made. A squash that changed the content while merging is not seen. For those, resume lists an open task whose items are all done or dropped and that has not changed for 7 days under "Tasks that look finished", and the agent asks the person before closing it.
+
 ## 0.25.0 · 2026-12-13
 
 The AI review's cost is now what the provider bills: opencode's hidden title calls, about half of the real cost on reins' own pull requests, are gone. The comment says what each push and the whole pull request cost, the money first. Module notes stop piling up contradictions: a changed decision is written over its old line.

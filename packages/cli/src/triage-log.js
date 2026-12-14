@@ -4,7 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { parseTriageLog, taskAnchor } from '@agentreins/core';
+import { formatTriageLine, parseTriageLog, taskAnchor, taskState } from '@agentreins/core';
 import { REINS_DIR, isGitRepo } from './context.js';
 import { comparison } from './base.js';
 import { withFileLock, writeFileAtomic } from './local-state.js';
@@ -33,6 +33,63 @@ const count = (root, args) => {
 export const isAncestor = (root, commit, ref) => ok(root, ['merge-base', '--is-ancestor', commit, ref]);
 
 /**
+ * Whether the work started at `commit` on a branch has landed: the branch has commits since it and all of them are
+ * already in the base. False with no commit since (every task on main, or right after branching, starts so), with a
+ * rebased commit (no longer an ancestor of the tip) and without a base.
+ * @param {string} root
+ * @param {string} tip the branch's ref (from `liveBranches`)
+ * @param {string} commit
+ * @param {string | null} baseRef
+ */
+export function hasLanded(root, tip, commit, baseRef) {
+  if (!baseRef) return false;
+  const since = isAncestor(root, commit, tip) ? count(root, [`${commit}..${tip}`]) : null;
+  return Boolean(since && count(root, [`${commit}..${tip}`, '--not', baseRef]) === 0);
+}
+
+/**
+ * Whether the branch's remote branch was deleted: it had an upstream and a `git fetch --prune` found it gone. With
+ * GitHub's "Automatically delete head branches" (or GitLab's equivalent), that happens when its pull request is
+ * merged, squash merges included, which leave no trace in git. A remote branch deleted by hand reads the same.
+ */
+export const upstreamGone = (root, branch) => {
+  try {
+    return run(root, ['for-each-ref', '--format=%(upstream:track)', `refs/heads/${branch}`]) === '[gone]';
+  } catch {
+    return false;
+  }
+};
+
+/** Commits of the base searched for a squash of the branch. */
+const SQUASH_SEARCH = 200;
+
+/**
+ * Whether the branch's whole change (from where it left the base to its tip) is in the base as one commit: a squash
+ * merge. Compared by `git patch-id --stable`, which ignores line numbers and whitespace, against the base's last
+ * commits since the branch left it. A squash that resolved conflicts, or a change edited while merging, differs and
+ * is not found.
+ * @param {string} root
+ * @param {string} tip the branch's ref
+ * @param {string | null} baseRef
+ */
+export function squashMerged(root, tip, baseRef) {
+  if (!baseRef) return false;
+  // diffs can be large: a buffer well over the default 1 MB, so a big branch is compared, not skipped
+  const big = (args, input) => execFileSync('git', args, { cwd: root, input, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['pipe', 'pipe', 'ignore'] });
+  try {
+    const fork = run(root, ['merge-base', baseRef, tip]);
+    if (count(root, [`${fork}..${tip}`]) === 0) return false;
+    const patchIds = (diff) => (diff ? big(['patch-id', '--stable'], diff) : '').split('\n').filter(Boolean).map((line) => line.split(' ')[0]);
+    const [branchId] = patchIds(big(['diff', '--no-color', fork, tip]));
+    if (!branchId) return false;
+    const baseIds = patchIds(big(['log', '-p', '--no-color', '--no-merges', `-${SQUASH_SEARCH}`, `${fork}..${baseRef}`]));
+    return baseIds.includes(branchId);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Lines that no longer describe work in progress:
  * - their branch is gone (no local branch, no remote-tracking ref);
  * - or the task's work has landed: there are commits on the branch since the line's commit and all of them are
@@ -50,11 +107,7 @@ export function staleLines(root, entries, baseRef) {
   const landed = new Map();
   const isLanded = (branch, commit) => {
     const key = `${branch}\0${commit}`;
-    if (!landed.has(key)) {
-      const tip = /** @type {string} */ (live.get(branch));
-      const since = isAncestor(root, commit, tip) ? count(root, [`${commit}..${tip}`]) : null;
-      landed.set(key, Boolean(baseRef && since && count(root, [`${commit}..${tip}`, '--not', baseRef]) === 0));
-    }
+    if (!landed.has(key)) landed.set(key, hasLanded(root, /** @type {string} */ (live.get(branch)), commit, baseRef));
     return landed.get(key);
   };
   const drop = new Set();
@@ -95,6 +148,34 @@ export function appendTriageLine(root, line) {
     const current = readText(root, TRIAGE_LOG);
     appendFileSync(file, `${current && !current.endsWith('\n') ? '\n' : ''}${line}\n`);
   });
+}
+
+/**
+ * The task's state from triage.log: its own lines when it has a name, else this session's, else the branch's.
+ * Null without a line.
+ * @param {string | null} task
+ */
+export function triageState(root, branch, task, session = null) {
+  const text = readText(root, TRIAGE_LOG);
+  if (!text) return null;
+  const entries = parseTriageLog(text).entries.filter((e) => e.branch === branch);
+  const own = task ? entries.filter((e) => e.task === task) : entries.filter((e) => session && e.session === session);
+  return taskState(own.length ? own : entries, branch);
+}
+
+/**
+ * Appends the `status:closed` line, so "open" and "closed" are states reins can read with or without a notebook
+ * (resume stops asking for triage, check and doctor stop proposing the close). Skipped when nothing was measured.
+ * @param {{ session: string | null, date: string, reason?: string, why?: string }} opts `reason`: the person's, for
+ *   notes left unchanged; `why`: who closed it, when it was not the person (`closed (<why>)`)
+ */
+export function recordClose(root, branch, task, { session, date, reason, why }) {
+  const state = triageState(root, branch, task, session);
+  if (!state || state.closed) return;
+  appendTriageLine(root, formatTriageLine({
+    date, branch, level: state.level, reason: reason ? `closed (notes unchanged: ${reason})` : why ? `closed (${why})` : 'closed',
+    commit: state.commit, task: task ?? state.task, session, closed: true,
+  }));
 }
 
 /**

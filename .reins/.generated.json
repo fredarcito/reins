@@ -5,7 +5,7 @@
     ".reins/core/agents/explorer.md": "ee9871f367357c07b9b9a20a6906cd4e1dcffeb82ea32add9f83bf19af4deeac",
     ".reins/core/agents/reviewer.md": "f8d6acf19929200cbeedb6cfe7c847dc7c06c5c310e383dcb263c9e21b572253",
     ".reins/core/policies/multiagent.md": "cf0b480d58de00100d2a00a15d462dacf2e5fd9e9b1df69e012e77e25cf48726",
-    ".reins/core/policies/progress.md": "ae9c79777f26b8909130edf08ba24b44633c195714aa07250eeedc1b15c12504",
+    ".reins/core/policies/progress.md": "59c66660fb805c5f09663f877f9eba2fc0a4761a4107c244930e0708bd844fce",
     ".reins/core/policies/triage.md": "35a99757f59e5164626dd61d6e5f12f589ab7a6b08452b7d2a0fb2483d296ede",
     ".reins/core/review/checklist.md": "615a3cc1fc1482aa654b1089fa258d2bd73bcb1605efe44316e471cc9bfc1ea9",
     ".reins/core/review/config.example.yml": "a3346aa40da766b0924d05f0bbebc1c0854d6c839bc97b05e04fd2ce8f03749d",
