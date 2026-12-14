@@ -40,12 +40,16 @@ test('resume: notebook, changed files and their notes', async () => {
 });
 
 /** An open task notebook and its triage line (started at HEAD), as `progress new` and `triage` leave them. */
-function openTask(dir, branch, task, items = '- [x] the change') {
+/**
+ * An open task notebook and its triage line at HEAD. `session`: the real flow of a medium task, where triage runs
+ * before `progress new`: the line has the session and no task name, the notebook the same session.
+ */
+function openTask(dir, branch, task, items = '- [x] the change', { session } = {}) {
   const head = git(dir, 'rev-parse', 'HEAD').trim();
-  write(dir, notebookFile(branch, task), `# ${branch} · task: ${task} · status: open · updated: 2026-12-01\n**Goal:** ${task}.\n**Done criteria:**\n${items}\n**Next step:** ship it.\n`);
+  write(dir, notebookFile(branch, task), `# ${branch} · task: ${task}${session ? ` · session: ${session}` : ''} · status: open · updated: 2026-12-01\n**Goal:** ${task}.\n**Done criteria:**\n${items}\n**Next step:** ship it.\n`);
   const log = path.join(dir, '.reins/progress/triage.log');
   const before = existsSync(log) ? readFileSync(log, 'utf8') : '';
-  writeFileSync(log, `${before}${formatTriageLine({ date: '2026-12-01', branch, level: 'medium', reason: task, commit: head, task })}\n`);
+  writeFileSync(log, `${before}${formatTriageLine({ date: '2026-12-01', branch, level: 'medium', reason: task, commit: head, task: session ? null : task, session: session ?? null })}\n`);
 }
 
 /** A commit of code only: reins' own files stay out of git, as in a consumer repo. */
@@ -65,6 +69,10 @@ test('resume: a task whose commits were merged into the base is closed; one not 
   git(dir, 'switch', '-qc', 'feat/b', 'main');
   openTask(dir, 'feat/b', 'b');
   commitCode(dir, 'b');
+  // triaged before `progress new` named the task: its line has only the session
+  git(dir, 'switch', '-qc', 'feat/s', 'main');
+  openTask(dir, 'feat/s', 's', '- [x] the change', { session: 'sess-1' });
+  commitCode(dir, 's');
   git(dir, 'switch', '-q', 'main');
   openTask(dir, 'main', 'm');
   commitCode(dir, 'm');
@@ -74,12 +82,14 @@ test('resume: a task whose commits were merged into the base is closed; one not 
   assert.equal(statusOf(dir, 'main', 'm'), 'open', 'every commit on the base is "in the base": a task there is never closed by it');
 
   git(dir, 'merge', '-q', '--no-ff', '-m', 'merge a', 'feat/a');
+  git(dir, 'merge', '-q', '--no-ff', '-m', 'merge s', 'feat/s');
   const after = await cli(dir, ['resume', '--base', 'main']);
   assert.equal(after.code, 0, after.stderr);
   assert.match(after.stdout, /Closed task a of branch feat\/a: every commit of this task is in main \(merged\)/);
   assert.equal(statusOf(dir, 'feat/a', 'a'), 'closed');
   assert.match(readFileSync(path.join(dir, notebookFile('feat/a', 'a')), 'utf8'), /\*\*Next step:\*\* Closed by reins: every commit of this task is in main \(merged\)\./);
   assert.equal(statusOf(dir, 'feat/b', 'b'), 'open', 'not merged');
+  assert.equal(statusOf(dir, 'feat/s', 's'), 'closed', 'a triage line without the task name is found by its session');
   assert.equal(statusOf(dir, 'main', 'm'), 'open');
   assert.doesNotMatch((await cli(dir, ['resume', '--base', 'main'])).stdout, /Closed task a/, 'said once');
 });
@@ -123,7 +133,7 @@ test('resume: a squash merge is seen by the deleted remote branch, or by the cha
   git(dir, 'push', '-q', '-u', 'origin', 'feat/gone');
   // squashed with the remote branch kept, after main moved on
   git(dir, 'switch', '-qc', 'feat/squashed', 'main');
-  openTask(dir, 'feat/squashed', 'squashed');
+  openTask(dir, 'feat/squashed', 'squashed', '- [x] the change', { session: 'sess-2' });
   commitCode(dir, 'squashed1');
   commitCode(dir, 'squashed2');
   // squashed with a change edited while merging: not the same change

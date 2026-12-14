@@ -149,7 +149,9 @@ export function closeLandedTasks(root, baseRef, today) {
     const tip = /** @type {string} */ (live.get(branch));
     // the start of this task, not of an earlier task of the same name on this branch: the first line after the close
     // that precedes the latest open line (a close this run wrote before its notebook write failed comes after it)
-    const lines = entries.filter((e) => e.branch === branch && e.task === n.task);
+    // its lines: those named after it, and the session's unnamed ones (triage runs before `progress new` names the task)
+    const session = notebook.header?.session;
+    const lines = entries.filter((e) => e.branch === branch && (e.task === n.task || (!e.task && session && e.session === session)));
     const latestOpen = lines.findLastIndex((e) => !e.closed && e.commit);
     const closeBefore = lines.slice(0, Math.max(latestOpen, 0)).findLastIndex((e) => e.closed);
     const start = latestOpen < 0 ? undefined : lines.slice(closeBefore + 1).find((e) => e.commit);
