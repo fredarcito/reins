@@ -787,6 +787,38 @@ test('install --review: config for the provider and the step added to an existin
   assert.match((await cli(tempDir(), ['install', '--review'])).stderr, /No \.github\/workflows\/reins\.yml: run `reins install` first/);
 });
 
+test('install --review: a job whose outputs are written on one line gets valid YAML, or nothing written', async () => {
+  const { parse } = await import('yaml');
+  const workflow = (outputs) => ['name: ci', 'on: [pull_request]', 'jobs:', '  reins:', '    runs-on: ubuntu-latest', `    ${outputs}`, '    steps:', '      - run: npx reins check', ''].join('\n');
+  // each form and the outputs line it must leave above the review's line (a comment or an anchor stays as written)
+  const kept = {
+    'outputs: {}': 'outputs:',
+    'outputs: {} # none yet': 'outputs: # none yet',
+    'outputs: ~': 'outputs:',
+    'outputs: # a: b': 'outputs: # a: b',
+    'outputs:': 'outputs:',
+    'outputs: &none {}': 'outputs: &none',
+    'outputs: &none': 'outputs: &none',
+  };
+  for (const [empty, line] of Object.entries(kept)) {
+    const dir = tempDir({ '.github/workflows/reins.yml': workflow(empty) });
+    git(dir, 'init', '-q', '-b', 'main');
+    const r = await cli(dir, ['install', '--review']);
+    assert.equal(r.code, 0, `${empty}: ${r.stderr}`);
+    const text = readFileSync(path.join(dir, '.github/workflows/reins.yml'), 'utf8');
+    assert.equal(parse(text).jobs.reins.outputs.resolve, '${{ steps.ai-review.outputs.resolve }}', empty);
+    assert.ok(text.includes(`\n    ${line}\n      resolve: `), `${empty} → ${line}`);
+  }
+  const dir = tempDir({ '.github/workflows/reins.yml': workflow('outputs: { version: "${{ steps.v.outputs.v }}" }') });
+  git(dir, 'init', '-q', '-b', 'main');
+  const before = readFileSync(path.join(dir, '.github/workflows/reins.yml'), 'utf8');
+  const r = await cli(dir, ['install', '--review']);
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /writes its `outputs` on one line/);
+  assert.equal(readFileSync(path.join(dir, '.github/workflows/reins.yml'), 'utf8'), before, 'the workflow is untouched');
+  assert.ok(!existsSync(path.join(dir, '.reins/review/config.yml')), 'and no config is written alone');
+});
+
 test('install --review --provider openai after install: the template step gets the provider key, nothing else changes', async () => {
   const { parse } = await import('yaml');
   const dir = tempDir({ 'package.json': '{"name":"app","devDependencies":{"@agentreins/cli":"*"}}' });

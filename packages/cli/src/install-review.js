@@ -274,16 +274,32 @@ export function addReviewStep(text, provider, { explicit = false, keyAdvice = tr
   // a step deleted to be added again (an upgrade) leaves its output line and its job behind: never write them twice
   const hasOutput = outputsPair?.value?.items?.some?.((pair) => String(pair.key) === 'resolve') ?? false;
   const hasResolveJob = jobs.items.some((j) => String(j.key) === RESOLVE_JOB);
+  // the shape of the job's `outputs`, decided once: the line goes under a block mapping only. `outputs: {}` or
+  // `outputs: ~` lose that token, which becomes the block (an anchor or a comment around it stays); a flow mapping with
+  // keys (`outputs: { a: b }`) is the person's to rewrite; a bare `outputs:` (a zero-width value) just gets the line
+  const outputsValue = outputsPair?.value ?? null;
+  const valueToken = outputsValue?.range ? text.slice(outputsValue.range[0], outputsValue.range[1]) : '';
+  const emptyFlowOrNull = outputsValue?.flow ? !outputsValue.items?.length : outputsValue?.value === null && !outputsValue.items;
+  const outputsShape = !outputsPair ? 'absent' : outputsValue?.flow && !emptyFlowOrNull ? 'one-line' : emptyFlowOrNull && valueToken ? 'empty-token' : 'block';
+  if (!hasOutput && outputsShape === 'one-line') {
+    throw new CliError(`${WORKFLOW_FILE}: the job ${job.key} writes its \`outputs\` on one line ({ … }); write them one per line (\`outputs:\` and each key below it) and run this again.`);
+  }
   const outputs = hasOutput
     ? ''
     : outputsPair
       ? `\n${' '.repeat(fieldColumn + 2)}${OUTPUT_LINE}`
       : `${' '.repeat(fieldColumn)}outputs:\n${' '.repeat(fieldColumn + 2)}${OUTPUT_LINE}\n`;
+  // the empty token only (`{}` or `~`) and one space next to it: before it at the end of the line, after it before a comment
+  const removeToken = outputsShape === 'empty-token' && !hasOutput;
+  const lineAfterToken = removeToken ? text.slice(outputsValue.range[1], lineEndAfter(outputsValue.range[1] + 1)) : '';
+  const tokenStart = removeToken ? outputsValue.range[0] - (text[outputsValue.range[0] - 1] === ' ' && !lineAfterToken.trim() ? 1 : 0) : null;
+  const tokenEnd = removeToken ? outputsValue.range[1] + (lineAfterToken.startsWith(' ') && lineAfterToken.trim() ? 1 : 0) : null;
   // the job that resolves the threads, after the last job
   const jobAt = lineEndAfter(jobs.items.at(-1).value.range[1]);
   const resolveJob = resolveJobText(String(job.key), keyColumn(job));
-  // three insertions, applied from the start of the file; at the same offset, in this order
+  // three insertions (and the empty outputs value removed), applied from the start of the file; at the same offset, in this order
   const inserts = [
+    ...(removeToken ? [{ at: tokenStart, to: tokenEnd, text: '' }] : []),
     { at: outputsAt, text: outputs },
     { at: stepAt, text: `\n${step}` },
     { at: jobAt, text: hasResolveJob ? '' : `\n\n${resolveJob}` },
@@ -294,10 +310,15 @@ export function addReviewStep(text, provider, { explicit = false, keyAdvice = tr
   let from = 0;
   for (const insert of inserts) {
     updated += text.slice(from, insert.at) + insert.text;
-    from = insert.at;
+    from = insert.to ?? insert.at;
   }
   updated += text.slice(from);
   if (!updated.endsWith('\n')) updated += '\n';
+  // the step is written as text: never leave a workflow GitHub cannot read (a shape of the job reins did not foresee)
+  const written = parseDocument(updated);
+  if (written.errors.length || written.getIn(['jobs', String(job.key), 'outputs', 'resolve']) === undefined) {
+    throw new CliError(`${WORKFLOW_FILE}: adding the "${REVIEW_STEP_NAME}" step to the job ${job.key} would not give valid YAML (nothing was written); add it by hand from reins' workflow template (templates/${WORKFLOW_FILE}).`);
+  }
 
   const permissions = doc.get('permissions')?.toJSON?.() ?? doc.get('permissions');
   // without a permissions key the token gets the repo's default, read-only in many organizations
