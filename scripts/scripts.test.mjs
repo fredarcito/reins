@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { lint, importSpecifiers } from './lint.mjs';
 import { renameScope } from './rename-scope.mjs';
+import { releaseNotes } from './release-notes.mjs';
 
 /** Builds a minimal fake repo. files: { relativePath: content } */
 function fakeRepo(files) {
@@ -103,4 +104,12 @@ test('renameScope rewrites names and imports, skips history and longer scopes', 
 
 test('renameScope rejects invalid scopes', () => {
   assert.throws(() => renameScope(fakeRepo(base()), 'acme'), /Invalid scope/);
+});
+
+test('releaseNotes copies the version section as written, up to the next "## "', () => {
+  const changelog = '# Changelog\n\n## Unreleased\n\n- next\n\n## 0.2.0 · 2026-12-14\n\nSummary.\n\n### Fixed\n- a\n\n## 0.1.0 · 2026-12-01\n\n- first\n';
+  assert.equal(releaseNotes(changelog, 'v0.2.0'), '# Changelog\n\n## 0.2.0 · 2026-12-14\n\nSummary.\n\n### Fixed\n- a\n');
+  assert.equal(releaseNotes(changelog, '0.1.0'), '# Changelog\n\n## 0.1.0 · 2026-12-01\n\n- first\n');
+  assert.equal(releaseNotes(changelog, '0.1'), null);
+  assert.equal(releaseNotes(changelog, '0.3.0'), null);
 });

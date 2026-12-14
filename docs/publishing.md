@@ -44,6 +44,8 @@ git push origin main v0.x.y
 
 Tag after publishing, not before: if the publish fails and you fix something, the tag still points at what was published.
 
+Pushing the tag creates the GitHub release (`.github/workflows/release.yml`): titled `V0.x.y`, with `# Changelog` and the version's `## 0.x.y · <date>` section of `CHANGELOG.md` as its notes (`scripts/release-notes.mjs`). Without the tag on GitHub there is no release, so don't skip `git push origin main v0.x.y`. A version with no CHANGELOG section fails the run and creates nothing; a release that already exists is left alone.
+
 `pnpm -r publish`:
 
 - publishes in dependency order: `@agentreins/core`, the adapters (`adapter-js`, `adapter-rails`, `adapter-rust`), then `@agentreins/cli`;

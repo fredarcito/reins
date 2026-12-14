@@ -1,0 +1,32 @@
+# GitHub release for every version tag: pushing v0.x.y (step 5 of docs/publishing.md) creates the
+# release "V0.x.y" with that version's CHANGELOG.md section as its notes. A tag pushed again, or one
+# whose release was created by hand, is left alone. A version with no CHANGELOG section fails the
+# run and creates nothing.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "Release $GITHUB_REF_NAME already exists: nothing to do."
+            exit 0
+          fi
+          version="${GITHUB_REF_NAME#v}"
+          node scripts/release-notes.mjs "$version" > notes.md
+          gh release create "$GITHUB_REF_NAME" --title "V$version" --notes-file notes.md --verify-tag
