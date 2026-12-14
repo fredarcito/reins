@@ -104,7 +104,14 @@ test('resume: a squash merge is seen by the deleted remote branch, or by the cha
   git(dir, 'switch', '-qc', 'feat/edited', 'main');
   openTask(dir, 'feat/edited', 'edited');
   commitCode(dir, 'edited');
+  // abandoned: its remote branch deleted without a merge, items left
+  git(dir, 'switch', '-qc', 'feat/abandoned', 'main');
+  openTask(dir, 'feat/abandoned', 'abandoned', '- [x] started\n- [ ] not finished');
+  commitCode(dir, 'abandoned');
+  git(dir, 'push', '-q', '-u', 'origin', 'feat/abandoned');
+  // a task in progress on the base branch itself, its commits pushed
   git(dir, 'switch', '-q', 'main');
+  openTask(dir, 'main', 'ongoing');
   commitCode(dir, 'other');
   for (const branch of ['feat/gone', 'feat/squashed', 'feat/edited']) {
     git(dir, 'merge', '-q', '--squash', branch);
@@ -112,14 +119,17 @@ test('resume: a squash merge is seen by the deleted remote branch, or by the cha
     git(dir, 'add', 'src');
     git(dir, 'commit', '-qm', `${branch} (#1)`);
   }
-  git(dir, 'push', '-q', 'origin', 'main', ':feat/gone');
+  git(dir, 'push', '-q', 'origin', 'main', ':feat/gone', ':feat/abandoned');
   git(dir, 'fetch', '-q', '--prune');
 
-  const r = await cli(dir, ['resume', '--base', 'main']);
+  // the base as it is in real use: the remote-tracking ref, while a local main exists too
+  const r = await cli(dir, ['resume', '--base', 'origin/main']);
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /Closed task gone of branch feat\/gone: its remote branch was deleted, as GitHub does when the pull request is merged\./);
   assert.match(r.stdout, /Closed task squashed of branch feat\/squashed: the branch's whole change is one commit of main \(squash merged\)\./);
   assert.deepEqual(['gone', 'squashed', 'edited'].map((t) => statusOf(dir, `feat/${t}`, t)), ['closed', 'closed', 'open'], 'an edited squash is not the same change');
+  assert.equal(statusOf(dir, 'feat/abandoned', 'abandoned'), 'open', 'a deleted remote branch alone does not close a task with items left');
+  assert.equal(statusOf(dir, 'main', 'ongoing'), 'open', 'origin/main is the base branch main: its tasks are never closed');
 });
 
 test('resume: an open task with every item done and quiet for 7 days is named, never closed', async () => {

@@ -63,27 +63,42 @@ export const upstreamGone = (root, branch) => {
 /** Commits of the base searched for a squash of the branch. */
 const SQUASH_SEARCH = 200;
 
+// diffs can be large: a buffer well over the default 1 MB, so a big change is compared, not skipped
+const bigGit = (root, args, input) => execFileSync('git', args, { cwd: root, input, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['pipe', 'pipe', 'ignore'] });
+const patchIdsOf = (root, diff) => (diff ? bigGit(root, ['patch-id', '--stable'], diff) : '').split('\n').filter(Boolean).map((line) => line.split(' ')[0]);
+
+/**
+ * The `git patch-id --stable` of the base's last commits (merges left out): what `squashMerged` looks a branch up
+ * in. Computed once per run, for every task (`git log -p` is the costly part). Empty when git fails.
+ * @param {string} root
+ * @param {string | null} baseRef
+ * @returns {Set<string>}
+ */
+export function basePatchIds(root, baseRef) {
+  if (!baseRef) return new Set();
+  try {
+    return new Set(patchIdsOf(root, bigGit(root, ['log', '-p', '--no-color', '--no-merges', `-${SQUASH_SEARCH}`, baseRef])));
+  } catch {
+    return new Set();
+  }
+}
+
 /**
  * Whether the branch's whole change (from where it left the base to its tip) is in the base as one commit: a squash
- * merge. Compared by `git patch-id --stable`, which ignores line numbers and whitespace, against the base's last
- * commits since the branch left it. A squash that resolved conflicts, or a change edited while merging, differs and
- * is not found.
+ * merge. Compared by `git patch-id --stable`, which ignores line numbers and whitespace, with the base's last commits
+ * (`basePatchIds`). A squash that resolved conflicts, or a change edited while merging, differs and is not found.
  * @param {string} root
  * @param {string} tip the branch's ref
  * @param {string | null} baseRef
+ * @param {Set<string>} baseIds from `basePatchIds`
  */
-export function squashMerged(root, tip, baseRef) {
-  if (!baseRef) return false;
-  // diffs can be large: a buffer well over the default 1 MB, so a big branch is compared, not skipped
-  const big = (args, input) => execFileSync('git', args, { cwd: root, input, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['pipe', 'pipe', 'ignore'] });
+export function squashMerged(root, tip, baseRef, baseIds) {
+  if (!baseRef || !baseIds.size) return false;
   try {
     const fork = run(root, ['merge-base', baseRef, tip]);
     if (count(root, [`${fork}..${tip}`]) === 0) return false;
-    const patchIds = (diff) => (diff ? big(['patch-id', '--stable'], diff) : '').split('\n').filter(Boolean).map((line) => line.split(' ')[0]);
-    const [branchId] = patchIds(big(['diff', '--no-color', fork, tip]));
-    if (!branchId) return false;
-    const baseIds = patchIds(big(['log', '-p', '--no-color', '--no-merges', `-${SQUASH_SEARCH}`, `${fork}..${baseRef}`]));
-    return baseIds.includes(branchId);
+    const [branchId] = patchIdsOf(root, bigGit(root, ['diff', '--no-color', fork, tip]));
+    return Boolean(branchId && baseIds.has(branchId));
   } catch {
     return false;
   }

@@ -1,11 +1,12 @@
 // Progress notebooks, one per task: which task a session works on (shared by progress, resume and doctor) and
 // the automatic cleanup that resume runs. Design: docs/proposals/multi-session-progress.md (phase 1).
-import { rmSync, readdirSync, rmdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { readFileSync, rmSync, readdirSync, rmdirSync } from 'node:fs';
 import path from 'node:path';
 import { branchFolder, cleanupPlan, parseNotebook, parseTriageLog, setHeader, setNext, summarizeNotebook, PROGRESS_DIR } from '@agentreins/core';
 import { writeFileAtomic } from './local-state.js';
 import { liveBranches, listNotebooks, readText } from './project.js';
-import { TRIAGE_LOG, hasLanded, recordClose, squashMerged, upstreamGone } from './triage-log.js';
+import { TRIAGE_LOG, basePatchIds, hasLanded, recordClose, squashMerged, upstreamGone } from './triage-log.js';
 
 /**
  * @typedef {import('./project.js').NotebookEntry & { summary: ReturnType<typeof summarizeNotebook> }} Task
@@ -69,11 +70,25 @@ export const branchTasks = (root, branch) => listNotebooks(root, branch).map((n)
 export const taskName = (t) => t.task ?? `(no task name) ${t.file}`;
 
 /**
- * The branch name a base ref stands for (`origin/main` → `main`), as `liveBranches` names it.
- * @param {Map<string, string>} live
+ * The branch name a base ref stands for (`origin/main` → `main`), as `liveBranches` names it: a remote-tracking
+ * ref loses `refs/remotes/<remote>/`, a local one `refs/heads/`. Looked up in git, never in `liveBranches`, which maps
+ * `main` to the local ref when both exist (the base then read as `origin/main` and its tasks were not left out).
+ * @param {string} root
  * @param {string} baseRef
  */
-const baseBranchName = (live, baseRef) => [...live].find(([, ref]) => ref === `refs/remotes/${baseRef}`)?.[0] ?? baseRef;
+function baseBranchName(root, baseRef) {
+  try {
+    const full = execFileSync('git', ['rev-parse', '--symbolic-full-name', baseRef], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    if (full.startsWith('refs/remotes/')) return full.split('/').slice(3).join('/');
+    if (full.startsWith('refs/heads/')) return full.slice('refs/heads/'.length);
+  } catch {
+    /* not a branch: used as written */
+  }
+  return baseRef;
+}
+
+/** Every item done or dropped, at least one. */
+const allItemsDone = (items) => items.length > 0 && items.every((it) => ['x', 'X', '-'].includes(it.marker));
 
 /** What resume and the notebook say for each way a merge is seen. */
 const MERGE_EVIDENCE = {
@@ -87,11 +102,15 @@ const MERGE_EVIDENCE = {
  * commit is "in the base" the moment it is made). Merged means the first of:
  * - the task's start commit (its first triage line with a commit) has commits after it, all in the base: the rule
  *   that drops landed triage lines (a merge commit or a rebase merge);
- * - the branch's remote branch is gone after `git fetch --prune` (`upstreamGone`): GitHub deletes it when the pull
- *   request is merged, squash merges included, with "Automatically delete head branches" on;
- * - the branch's whole change is one commit of the base (`squashMerged`), when the remote branch was kept.
- * A squash that changed the content (conflicts, edits while merging) is not seen: resume names the task once it is
- * finished and quiet (`finishedTasks`). Each close is recorded like `progress close` (header and triage line).
+ * - the branch's remote branch is gone after `git fetch --prune` (`upstreamGone`) and every item of the task is done
+ *   or dropped. GitHub deletes it when the pull request is merged, squash merges included, with "Automatically delete
+ *   head branches" on; but a branch abandoned or renamed reads the same, so this weaker sign needs a finished task;
+ * - the branch's whole change is one commit of the base (`squashMerged`): a squash merge.
+ * The first and the last prove the work is in the base, so they close even with items left: the merge is done, whatever the
+ * notebook still lists (the exception to `progress close`'s done steps, in the progress policy). A squash that changed
+ * the content (conflicts, edits while merging) is not seen: resume names the task once it is finished and quiet
+ * (`finishedTasks`). Each close is recorded like `progress close`: the triage line first, then the header, so a run
+ * stopped between the two leaves a notebook that is still open and is closed again next time.
  * Run by resume at session start, before the triage log drops the lines it reads.
  * @param {string} root
  * @param {string | null} baseRef
@@ -103,25 +122,31 @@ export function closeLandedTasks(root, baseRef, today) {
   if (!text) return [];
   const entries = parseTriageLog(text).entries;
   const live = liveBranches(root);
-  const base = baseBranchName(live, baseRef);
+  const base = baseBranchName(root, baseRef);
+  // the base's patch ids, computed once per run and only when a task gets that far (the costliest check)
+  let baseIds = null;
+  const basePatchIdsOnce = () => (baseIds ??= basePatchIds(root, baseRef));
   const closed = [];
   for (const n of listNotebooks(root)) {
-    const header = parseNotebook(n.text).header;
-    const branch = header?.branch;
-    if (!n.task || header?.status !== 'open' || !branch || branch === base || !live.has(branch)) continue;
+    const notebook = parseNotebook(n.text);
+    const branch = notebook.header?.branch;
+    if (!n.task || notebook.header?.status !== 'open' || !branch || branch === base || !live.has(branch)) continue;
     const tip = /** @type {string} */ (live.get(branch));
     const start = entries.find((e) => e.branch === branch && e.task === n.task && e.commit);
-    // the first signal that holds, cheapest first: a squash merge leaves no commit of the branch in the base
-    const signals = [
+    // the first sign that holds, cheapest first
+    const signs = [
       ['merged', () => Boolean(start && hasLanded(root, tip, start.commit, baseRef))],
-      ['remote-deleted', () => upstreamGone(root, branch)],
-      ['squashed', () => squashMerged(root, tip, baseRef)],
+      ['remote-deleted', () => allItemsDone(notebook.items) && upstreamGone(root, branch)],
+      ['squashed', () => squashMerged(root, tip, baseRef, basePatchIdsOnce())],
     ];
-    const how = signals.find(([, holds]) => holds())?.[0];
+    const how = signs.find(([, holds]) => holds())?.[0];
     if (!how) continue;
-    const next = setNext(n.text, `Closed by reins: ${MERGE_EVIDENCE[how](base)}.`, today);
-    writeFileAtomic(path.join(root, n.file), setHeader(next, { status: 'closed' }, today));
+    // read again: a progress edit made while the git checks ran is kept, and a task closed meanwhile is left alone
+    const abs = path.join(root, n.file);
+    const current = readFileSync(abs, 'utf8');
+    if (parseNotebook(current).header?.status !== 'open') continue;
     recordClose(root, branch, n.task, { session: null, date: today, why: `${how}, ${base}` });
+    writeFileAtomic(abs, setHeader(setNext(current, `Closed by reins: ${MERGE_EVIDENCE[how](base)}.`, today), { status: 'closed' }, today));
     closed.push({ task: n.task, branch, how, evidence: MERGE_EVIDENCE[how](base) });
   }
   return closed;
@@ -141,8 +166,7 @@ export function finishedTasks(tasks, today) {
   const quietSince = new Date(Date.parse(today) - FINISHED_QUIET_DAYS * 86_400_000).toISOString().slice(0, 10);
   return tasks.filter((t) => {
     if (t.summary.status === 'closed' || t.changed > quietSince) return false;
-    const items = parseNotebook(t.text).items;
-    return items.length > 0 && items.every((it) => ['x', 'X', '-'].includes(it.marker));
+    return allItemsDone(parseNotebook(t.text).items);
   });
 }
 
