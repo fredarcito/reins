@@ -280,7 +280,7 @@ flowchart LR
 
 | Command | Effect |
 | --- | --- |
-| `progress new [--hot]` | Notebook from `.reins/templates/` (mini; `--hot` adds the cold folder). Adapt those templates to your team; a missing one falls back to the packaged default |
+| `progress new [--hot]` | Notebook from `.reins/templates/` (mini; `--hot` adds the cold folder). Adapt those templates to your team; a missing one falls back to the packaged default. Also writes the task's start in triage.log with its name (the session's last measurement on the branch), so `resume` can close it once merged |
 | `progress show` | Numbered items |
 | `progress add <text> [--criteria]` | `- [ ]` in Subtasks (or Done criteria) |
 | `progress start <n>` | `[~]`; any other `[~]` goes back to `[ ]` |

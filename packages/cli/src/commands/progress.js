@@ -7,14 +7,14 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   NotebookError, notebookFile, taskFolder, listItems, markDone, markStarted, markDropped, addItem, setNext, newNotebook, setHeader,
-  parseNotebook, formatProblems, TASK_RE, parseTriageLog,
+  parseNotebook, formatProblems, TASK_RE, parseTriageLog, formatTriageLine,
 } from '@agentreins/core';
 import { CliError } from '../context.js';
 import { declaredLevel } from '../impact-map.js';
 import { branchTasks, explicitTask, resolveTask, sessionId, taskName } from '../notebooks.js';
 import { readText } from '../project.js';
 import { readTemplate } from '../templates.js';
-import { TRIAGE_LOG, recordClose, triageState } from '../triage-log.js';
+import { TRIAGE_LOG, appendTriageLine, recordClose, triageState } from '../triage-log.js';
 import { doctorResult, levelDrift } from './doctor.js';
 
 /**
@@ -79,6 +79,23 @@ const num = (s) => {
   return n;
 };
 
+/**
+ * Gives the task its own start line: triage runs before `progress new` names the task, so the session's last
+ * measurement on the branch has no task name. Appends that line again (same commit and level) with the task's name,
+ * so every reader (resume closing merged tasks, the close line's level) finds the task by name instead of guessing
+ * from the session. Nothing when the session measured nothing here, or when that measurement already names a task.
+ */
+function nameTaskStart(root, branch, task, session, date) {
+  const text = session ? readText(root, TRIAGE_LOG) : null;
+  if (!text) return;
+  // the session's latest line on the branch: closed (an earlier task ended), named or without a commit → nothing to copy
+  const measured = parseTriageLog(text).entries.filter((e) => e.branch === branch && e.session === session).at(-1);
+  if (!measured?.commit || measured.task || measured.closed) return;
+  appendTriageLine(root, formatTriageLine({
+    date, branch, level: measured.level, reason: `task ${task} started: ${measured.reason}`, commit: measured.commit, task, session,
+  }));
+}
+
 /** @param {{ root: string, values: Record<string, any>, positionals: string[], out: (s: string) => void, today?: string }} ctx */
 export async function progress(ctx) {
   const { root, values, out } = ctx;
@@ -105,6 +122,8 @@ export async function progress(ctx) {
     if (problems.length) {
       throw new CliError(`${tpl.source} doesn't produce a valid notebook:\n${problems.map((pr) => `  - ${pr}`).join('\n')}\nFix the template (keep the header \`# <branch> · status: open · updated: YYYY-MM-DD\`), or delete it to use the default one.`);
     }
+    // the start line first: if it cannot be written, there is no notebook yet and the same command can run again
+    nameTaskStart(root, branch, task, session, date);
     mkdirSync(path.dirname(abs), { recursive: true });
     writeFileSync(abs, text);
     out(`Created ${file}${values.hot ? '' : ' (mini)'}. Fill in the goal and the done criteria before editing code.`);
