@@ -128,28 +128,40 @@ export function closeLandedTasks(root, baseRef, today) {
   const basePatchIdsOnce = () => (baseIds ??= basePatchIds(root, baseRef));
   const closed = [];
   for (const n of listNotebooks(root)) {
+    // one notebook that fails stays open for the next run; the others are still closed and reported
+    try {
+      const done = closeIfLanded(n);
+      if (done) closed.push(done);
+    } catch {
+      // left open: resume tries again next session
+    }
+  }
+  return closed;
+
+  /** @param {ReturnType<typeof listNotebooks>[number]} n */
+  function closeIfLanded(n) {
     const notebook = parseNotebook(n.text);
     const branch = notebook.header?.branch;
-    if (!n.task || notebook.header?.status !== 'open' || !branch || branch === base || !live.has(branch)) continue;
+    if (!n.task || notebook.header?.status !== 'open' || !branch || branch === base || !live.has(branch)) return null;
     const tip = /** @type {string} */ (live.get(branch));
     const start = entries.find((e) => e.branch === branch && e.task === n.task && e.commit);
     // the first sign that holds, cheapest first
     const signs = [
       ['merged', () => Boolean(start && hasLanded(root, tip, start.commit, baseRef))],
       ['remote-deleted', () => allItemsDone(notebook.items) && upstreamGone(root, branch)],
-      ['squashed', () => squashMerged(root, tip, baseRef, basePatchIdsOnce())],
+      ['squashed', () => Boolean(start && squashMerged(root, tip, baseRef, basePatchIdsOnce(), start.commit))],
     ];
     const how = signs.find(([, holds]) => holds())?.[0];
-    if (!how) continue;
-    // read again: a progress edit made while the git checks ran is kept, and a task closed meanwhile is left alone
+    if (!how) return null;
+    // a task closed while the git checks ran is left alone
     const abs = path.join(root, n.file);
-    const current = readFileSync(abs, 'utf8');
-    if (parseNotebook(current).header?.status !== 'open') continue;
+    if (parseNotebook(readFileSync(abs, 'utf8')).header?.status !== 'open') return null;
     recordClose(root, branch, n.task, { session: null, date: today, why: `${how}, ${base}` });
+    // read again after recordClose (it may wait for the triage lock) and write right away: a progress edit is kept
+    const current = readFileSync(abs, 'utf8');
     writeFileAtomic(abs, setHeader(setNext(current, `Closed by reins: ${MERGE_EVIDENCE[how](base)}.`, today), { status: 'closed' }, today));
-    closed.push({ task: n.task, branch, how, evidence: MERGE_EVIDENCE[how](base) });
+    return { task: n.task, branch, how, evidence: MERGE_EVIDENCE[how](base) };
   }
-  return closed;
 }
 
 /** Days a finished task stays quiet before resume names it. */

@@ -65,40 +65,52 @@ const SQUASH_SEARCH = 200;
 
 // diffs can be large: a buffer well over the default 1 MB, so a big change is compared, not skipped
 const bigGit = (root, args, input) => execFileSync('git', args, { cwd: root, input, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['pipe', 'pipe', 'ignore'] });
-const patchIdsOf = (root, diff) => (diff ? bigGit(root, ['patch-id', '--stable'], diff) : '').split('\n').filter(Boolean).map((line) => line.split(' ')[0]);
+// `git patch-id` prints "<patch id> <commit>" per commit of the input
+const patchIdPairs = (root, diff) => (diff ? bigGit(root, ['patch-id', '--stable'], diff) : '').split('\n').filter(Boolean).map((line) => line.split(' '));
 
 /**
- * The `git patch-id --stable` of the base's last commits (merges left out): what `squashMerged` looks a branch up
- * in. Computed once per run, for every task (`git log -p` is the costly part). Empty when git fails.
+ * The `git patch-id --stable` of the base's last commits (merges left out), each with the commits that carry it: what
+ * `squashMerged` looks a branch up in. Computed once per run, for every task (`git log -p` is the costly part). Empty
+ * when git fails.
  * @param {string} root
  * @param {string | null} baseRef
- * @returns {Set<string>}
+ * @returns {Map<string, string[]>} patch id → commits
  */
 export function basePatchIds(root, baseRef) {
-  if (!baseRef) return new Set();
+  /** @type {Map<string, string[]>} */
+  const ids = new Map();
+  if (!baseRef) return ids;
   try {
-    return new Set(patchIdsOf(root, bigGit(root, ['log', '-p', '--no-color', '--no-merges', `-${SQUASH_SEARCH}`, baseRef])));
+    for (const [id, commit] of patchIdPairs(root, bigGit(root, ['log', '-p', '--no-color', '--no-merges', `-${SQUASH_SEARCH}`, baseRef]))) {
+      ids.set(id, [...(ids.get(id) ?? []), commit]);
+    }
   } catch {
-    return new Set();
+    ids.clear();
   }
+  return ids;
 }
 
 /**
  * Whether the branch's whole change (from where it left the base to its tip) is in the base as one commit: a squash
  * merge. Compared by `git patch-id --stable`, which ignores line numbers and whitespace, with the base's last commits
  * (`basePatchIds`). A squash that resolved conflicts, or a change edited while merging, differs and is not found.
+ * Only evidence of this task counts: the task has commits since `since` (a new task on a branch squashed before
+ * has none), and the matching commit came after the fork (the same change made, reverted and made again on the base
+ * before the branch started is not its squash).
  * @param {string} root
  * @param {string} tip the branch's ref
  * @param {string | null} baseRef
- * @param {Set<string>} baseIds from `basePatchIds`
+ * @param {Map<string, string[]>} baseIds from `basePatchIds`
+ * @param {string} since the task's start commit
  */
-export function squashMerged(root, tip, baseRef, baseIds) {
+export function squashMerged(root, tip, baseRef, baseIds, since) {
   if (!baseRef || !baseIds.size) return false;
   try {
+    if (!isAncestor(root, since, tip) || count(root, [`${since}..${tip}`]) === 0) return false;
     const fork = run(root, ['merge-base', baseRef, tip]);
     if (count(root, [`${fork}..${tip}`]) === 0) return false;
-    const [branchId] = patchIdsOf(root, bigGit(root, ['diff', '--no-color', fork, tip]));
-    return Boolean(branchId && baseIds.has(branchId));
+    const [[branchId] = []] = patchIdPairs(root, bigGit(root, ['diff', '--no-color', fork, tip]));
+    return (baseIds.get(branchId) ?? []).some((commit) => !isAncestor(root, commit, fork));
   } catch {
     return false;
   }

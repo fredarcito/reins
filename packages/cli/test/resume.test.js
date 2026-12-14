@@ -113,6 +113,13 @@ test('resume: a squash merge is seen by the deleted remote branch, or by the cha
   git(dir, 'switch', '-q', 'main');
   openTask(dir, 'main', 'ongoing');
   commitCode(dir, 'other');
+  // a change made and reverted on main before the branch started, then made again on the branch: not its squash
+  commitCode(dir, 'again');
+  git(dir, 'revert', '--no-edit', 'HEAD');
+  git(dir, 'switch', '-qc', 'feat/again', 'main');
+  openTask(dir, 'feat/again', 'again');
+  commitCode(dir, 'again');
+  git(dir, 'switch', '-q', 'main');
   for (const branch of ['feat/gone', 'feat/squashed', 'feat/edited']) {
     git(dir, 'merge', '-q', '--squash', branch);
     if (branch === 'feat/edited') write(dir, 'src/edited.ts', 'export const edited = 2;\n');
@@ -121,6 +128,10 @@ test('resume: a squash merge is seen by the deleted remote branch, or by the cha
   }
   git(dir, 'push', '-q', 'origin', 'main', ':feat/gone', ':feat/abandoned');
   git(dir, 'fetch', '-q', '--prune');
+  // a new task on the squashed branch, kept after the merge, with no commits yet: the old squash is not its work
+  git(dir, 'switch', '-q', 'feat/squashed');
+  openTask(dir, 'feat/squashed', 'next');
+  git(dir, 'switch', '-q', 'main');
 
   // the base as it is in real use: the remote-tracking ref, while a local main exists too
   const r = await cli(dir, ['resume', '--base', 'origin/main']);
@@ -130,6 +141,8 @@ test('resume: a squash merge is seen by the deleted remote branch, or by the cha
   assert.deepEqual(['gone', 'squashed', 'edited'].map((t) => statusOf(dir, `feat/${t}`, t)), ['closed', 'closed', 'open'], 'an edited squash is not the same change');
   assert.equal(statusOf(dir, 'feat/abandoned', 'abandoned'), 'open', 'a deleted remote branch alone does not close a task with items left');
   assert.equal(statusOf(dir, 'main', 'ongoing'), 'open', 'origin/main is the base branch main: its tasks are never closed');
+  assert.equal(statusOf(dir, 'feat/again', 'again'), 'open', 'a matching commit from before the fork is not a squash of the branch');
+  assert.equal(statusOf(dir, 'feat/squashed', 'next'), 'open', 'a task with no commits is not closed by an earlier squash');
 });
 
 test('resume: an open task with every item done and quiet for 7 days is named, never closed', async () => {
