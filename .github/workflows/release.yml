@@ -6,7 +6,7 @@ name: release
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["v[0-9]*.[0-9]*.[0-9]*"] # version tags only: not vendor-fix, not vv0.26.0
 
 permissions:
   contents: write

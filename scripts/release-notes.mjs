@@ -35,29 +35,32 @@ function scanHeadings(lines) {
 }
 
 /**
+ * A version heading inside a code block is always an error: a fence left open or closed too late
+ * swallows the next version's section, and an example of a heading has the same shape, so no rule
+ * tells the two apart. The CHANGELOG writes no version heading inside a code block.
  * @param {string} changelog CHANGELOG.md contents
  * @param {string} version e.g. "0.26.0" (a leading "v" is dropped)
  * @returns {string | null} the notes, or null when the version has no section
- * @throws when a code fence left open swallows a version's heading
+ * @throws when a version heading of the section's range is inside a code block, or a fence of the section is never closed
  */
 export function releaseNotes(changelog, version) {
   const wanted = version.replace(/^v/, '');
   const lines = changelog.replace(/\r\n/g, '\n').split('\n');
   const { real, fenced, openAtEnd } = scanHeadings(lines);
   const isWanted = (/** @type {number} */ index) => lines[index].startsWith(`## ${wanted} · `) || lines[index] === `## ${wanted}`;
+  const insideCode = (/** @type {number} */ index) => new Error(
+    `line ${index + 1}: the version heading "${lines[index].trimEnd()}" is inside a code block. `
+    + 'Close the code block before it; if it is an example, write it another way (indented, or without the "## ")',
+  );
   const start = real.find(isWanted);
-  const unclosed = (/** @type {string} */ heading) => new Error(`a code fence is never closed before "${heading}"`);
   if (start === undefined) {
     const swallowed = fenced.find(isWanted);
-    if (swallowed !== undefined) throw unclosed(lines[swallowed]);
+    if (swallowed !== undefined) throw insideCode(swallowed);
     return null;
   }
   const end = real.find((index) => index > start) ?? lines.length;
-  // A version heading inside a fence is an example when that version also has a real heading;
-  // when it has none, a fence left open (or closed too late) swallowed the version's section.
-  const realHeadings = new Set(real.map((index) => lines[index].trimEnd()));
-  const swallowed = fenced.find((index) => index > start && index < end && VERSION_HEADING.test(lines[index]) && !realHeadings.has(lines[index].trimEnd()));
-  if (swallowed !== undefined) throw unclosed(lines[swallowed]);
+  const swallowed = fenced.find((index) => index > start && index < end && VERSION_HEADING.test(lines[index]));
+  if (swallowed !== undefined) throw insideCode(swallowed);
   if (openAtEnd && openAtEnd.line > start && openAtEnd.line < end) {
     throw new Error(`the "## ${wanted}" section has a code fence (${openAtEnd.marker}) that is never closed`);
   }
@@ -75,7 +78,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     notes = releaseNotes(readFileSync(file, 'utf8'), version);
   } catch (error) {
-    console.error(`${file}: ${error instanceof Error ? error.message : error}. Close it, then tag.`);
+    console.error(`${file}: ${error instanceof Error ? error.message : error}. Fix it, then create the release.`);
     process.exit(1);
   }
   if (notes === null) {
