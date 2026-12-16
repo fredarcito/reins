@@ -85,6 +85,8 @@ test('git paths: quoted names (octal UTF-8 bytes, C escapes) back to text; the r
   assert.deepEqual([...chunks.keys()], ['café.js', 'plain.js']);
   assert.deepEqual(OPENCODE_CONFIG.permission.bash, { '*': 'deny', 'npx reins impact *': 'allow' }, 'reins notes new --force writes');
   assert.equal(OPENCODE_CONFIG.agent.title.disable, true, 'the title calls resend the instructions and are not counted');
+  assert.equal(OPENCODE_CONFIG.tools.skill, false, 'opencode 1.19 loads skills from ~/.agents/skills');
+  assert.equal(OPENCODE_CONFIG.permission.skill, 'deny');
 });
 
 test('checklist: the team file adds to the base one; lines copied from the base are not listed twice', () => {
@@ -133,6 +135,12 @@ test('passes: a provider error names its status and the upstream message a route
   const direct = { name: 'APIError', data: { message: 'invalid x-api-key', statusCode: 401, responseBody: '{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}' } };
   assert.equal(describeError(direct), 'HTTP 401: invalid x-api-key');
   assert.equal(describeError({ name: 'UnknownError' }), 'UnknownError');
+  assert.equal(describeError({ data: { message: '' } }), 'unknown error', 'an empty message still fails the run');
+  const objectMessage = { data: { message: 'Provider returned error', responseBody: JSON.stringify({ error: { metadata: { raw: JSON.stringify({ error: { message: { code: 'x' } } }) } } }) } };
+  assert.equal(describeError(objectMessage), 'Provider returned error ({"code":"x"})');
+  const emoji = describeError({ data: { message: `${'a'.repeat(398)}😀😀` } });
+  assert.equal(Array.from(emoji).length, 400);
+  assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(emoji), 'no lone high surrogate at the cut');
   // a long upstream body is cut, so the summary never carries a whole response
   const long = describeError({ data: { message: 'Provider returned error', responseBody: JSON.stringify({ error: { metadata: { raw: 'x'.repeat(2000) } } }) } });
   assert.equal(long.length, 400);

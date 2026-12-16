@@ -129,8 +129,14 @@ export function compareVersions(left, right) {
  * @returns {{ pinned: string, verified: string } | null} null when the review is off, its config is invalid, or the pin is current
  */
 export function opencodeBehind(root) {
-  const pinned = loadReviewConfig(root)?.config?.opencode;
-  const template = readText(root, CONFIG_TEMPLATE);
+  let pinned;
+  let template;
+  try {
+    pinned = loadReviewConfig(root)?.config?.opencode;
+    template = readText(root, CONFIG_TEMPLATE);
+  } catch {
+    return null; // doctor is informational: an unreadable file (a folder, no permission) is not its finding
+  }
   if (!pinned || typeof template !== 'string') return null;
   const verified = parseReviewConfig(template).config?.opencode;
   if (!verified || compareVersions(pinned, verified) >= 0) return null;

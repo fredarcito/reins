@@ -73,7 +73,7 @@ test('husky repo: sources, .gitignore, script, hook, CI workflow and sync, in on
   assert.equal(resolver.steps[0].env.THREADS, '${{ needs.reins.outputs.resolve }}');
   assert.doesNotMatch(resolver.steps[0].run, /\$\{\{/);
   assert.match(aiReview.run, /resolvedBy \{ login \}/, 'reads who resolved each thread');
-  assert.match(aiReview.run, /test\("\^github-actions"\) \| not/, 'threads the workflow resolved are not dismissals');
+  assert.match(aiReview.run, /test\(\\"\^github-actions\\"\) \| not/, 'threads the workflow resolved are not dismissals (review-workflow.test.js runs it)');
   assert.equal(aiReview.env.HEAD_SHA, '${{ github.event.pull_request.head.sha }}');
   assert.equal(aiReview.env.GH_TOKEN, '${{ github.token }}');
   assert.doesNotMatch(aiReview.run, /\$\{\{/, 'untrusted values go through env');

@@ -10,6 +10,7 @@ import path from 'node:path';
  * its `new --force` subcommand overwrites a note, and the notes of the reviewed files are already in the instructions.
  * The `title` agent is off: opencode otherwise sends the whole instructions twice per pass to its small model (a session
  * title and a message summary nobody reads), and those calls emit no `step_finish`, so their cost never reached the summary.
+ * The `skill` tool (opencode 1.19) is off: it loads skills from the machine's ~/.agents/skills, outside the review's control.
  */
 export const OPENCODE_CONFIG = {
   $schema: 'https://opencode.ai/config.json',
@@ -17,10 +18,11 @@ export const OPENCODE_CONFIG = {
   share: 'disabled',
   mcp: {},
   agent: { title: { disable: true } },
-  tools: { write: false, edit: false, patch: false, webfetch: false, todowrite: false, todoread: false, task: false },
+  tools: { write: false, edit: false, patch: false, webfetch: false, todowrite: false, todoread: false, task: false, skill: false },
   permission: {
     edit: 'deny',
     webfetch: 'deny',
+    skill: 'deny',
     external_directory: 'deny',
     bash: { '*': 'deny', 'npx reins impact *': 'allow' },
   },
@@ -77,8 +79,9 @@ function upstreamMessage(responseBody) {
   const metadata = parseJsonObject(responseBody)?.error?.metadata;
   if (!metadata || metadata.raw == null) return null;
   const raw = parseJsonObject(metadata.raw);
-  const message = raw ? (raw.error?.message ?? raw.message ?? JSON.stringify(raw)) : String(metadata.raw);
-  return metadata.provider_name ? `${metadata.provider_name}: ${message}` : String(message);
+  const found = raw ? (raw.error?.message ?? raw.message ?? raw) : metadata.raw;
+  const message = typeof found === 'string' ? found : JSON.stringify(found); // an object message is shown, not `[object Object]`
+  return metadata.provider_name ? `${metadata.provider_name}: ${message}` : message;
 }
 
 /**
@@ -88,11 +91,13 @@ function upstreamMessage(responseBody) {
  */
 export function describeError(error) {
   const data = error?.data ?? {};
-  const message = String(data.message ?? error?.message ?? error?.name ?? 'unknown error');
+  // an empty message still names a failure: runPass tells a failed run by a non-empty error
+  const message = String(data.message || error?.message || error?.name || 'unknown error');
   const upstream = upstreamMessage(data.responseBody);
   const status = Number.isInteger(data.statusCode) ? `HTTP ${data.statusCode}: ` : '';
   const line = `${status}${message}${upstream && !message.includes(upstream) ? ` (${upstream})` : ''}`.replace(/\s+/g, ' ').trim();
-  return line.length > PROVIDER_ERROR_MAX ? `${line.slice(0, PROVIDER_ERROR_MAX - 1)}…` : line;
+  const characters = Array.from(line); // by code point: a cut never splits an emoji into a lone surrogate
+  return characters.length > PROVIDER_ERROR_MAX ? `${characters.slice(0, PROVIDER_ERROR_MAX - 1).join('')}…` : line;
 }
 
 /**

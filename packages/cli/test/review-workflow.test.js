@@ -1,0 +1,142 @@
+// Runs the workflow template's "AI review" step script with fake gh, git, npm and npx on the PATH: the posting order,
+// the threads read, dedup of inline comments and the failure note, without GitHub or a model.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import path from 'node:path';
+import { parse } from 'yaml';
+import { tempDir } from './helpers.js';
+
+const TEMPLATE = new URL('../../../templates/.github/workflows/reins.yml', import.meta.url);
+const hasJq = spawnSync('jq', ['--version']).status === 0;
+
+/** The run script of the "AI review" step, as the template has it. */
+function reviewScript() {
+  // placeholders the template fills at install: {{setup}} is a whole line of steps
+  const text = readFileSync(TEMPLATE, 'utf8').replace('{{setup}}\n', '').replaceAll(/\{\{\w+\}\}/g, 'x');
+  const steps = parse(text).jobs.reins.steps;
+  return steps.find((step) => step.name === 'AI review').run;
+}
+
+// Fake gh: answers from files in $FAKE, logs every call that writes to GitHub in $FAKE/calls (one line per call).
+const FAKE_GH = `#!/usr/bin/env bash
+log() { printf '%s\\n' "$*" >> "$FAKE/calls"; }
+args="$*"
+case "$args" in
+  "label create"*) exit 0 ;;
+  "api repos/o/r/issues/7/comments --paginate"*) [ -f "$FAKE/previous.md" ] && echo 123; exit 0 ;;
+  "api repos/o/r/issues/comments/123 --jq .body") cat "$FAKE/previous.md"; exit 0 ;;
+  "api graphql"*) if [ -f "$FAKE/threads-fail" ]; then cat "$FAKE/threads-fail"; exit 1; fi; cat "$FAKE/threads.json"; exit 0 ;;
+  "api -X PATCH repos/o/r/issues/comments/123 -F body=@"*) file="\${args##*body=@}"; log "PATCH $(head -c 400 "$file" | tr '\\n' '|')"; exit 0 ;;
+  "api repos/o/r/pulls/7/reviews --input "*) log "REVIEW $(jq -c '[.comments[].body]' "\${args##*--input }")"; exit 0 ;;
+  "pr comment"*) log "COMMENT"; exit 0 ;;
+esac
+echo "unexpected gh $args" >&2; exit 9
+`;
+const FAKE_NPX = `#!/usr/bin/env bash
+if [ -f "$FAKE/review.json" ]; then cat "$FAKE/review.json"; exit 0; fi
+echo "config error" >&2; exit 2
+`;
+
+function setup({ previous = true } = {}) {
+  const dir = tempDir();
+  const fake = path.join(dir, 'fake');
+  const bin = path.join(dir, 'bin');
+  const temp = path.join(dir, 'runner');
+  mkdirSync(fake);
+  mkdirSync(bin);
+  mkdirSync(path.join(temp, 'reins-opencode/1.19.6/bin'), { recursive: true });
+  mkdirSync(path.join(dir, 'repo/.reins/review'), { recursive: true });
+  writeFileSync(path.join(dir, 'repo/.reins/review/config.yml'), 'opencode: 1.19.6\n');
+  const tools = { gh: FAKE_GH, npx: FAKE_NPX, git: '#!/usr/bin/env bash\nexit 0\n', npm: '#!/usr/bin/env bash\nexit 0\n' };
+  for (const [name, body] of Object.entries(tools)) {
+    writeFileSync(path.join(bin, name), body);
+    chmodSync(path.join(bin, name), 0o755);
+  }
+  writeFileSync(path.join(temp, 'reins-opencode/1.19.6/bin/opencode'), '#!/usr/bin/env bash\n');
+  chmodSync(path.join(temp, 'reins-opencode/1.19.6/bin/opencode'), 0o755);
+  if (previous) writeFileSync(path.join(fake, 'previous.md'), '<!-- reins:review {"v":1} -->\n### reins review · old\nold body\n');
+  const run = () => {
+    const result = spawnSync('bash', ['-e', '-c', reviewScript()], {
+      cwd: path.join(dir, 'repo'),
+      encoding: 'utf8',
+      env: {
+        PATH: `${bin}:${process.env.PATH}`, HOME: dir, FAKE: fake, RUNNER_TEMP: temp, GITHUB_OUTPUT: path.join(dir, 'output'),
+        GITHUB_SERVER_URL: 'https://github.com', GITHUB_REPOSITORY: 'o/r', GITHUB_RUN_ID: '42',
+        REPO: 'o/r', PR_NUMBER: '7', HEAD_SHA: '0123456789abcdef', BASE_REF: 'main', FULL_REVIEW: 'false', ANTHROPIC_API_KEY: 'k',
+      },
+    });
+    const calls = existsSync(path.join(fake, 'calls')) ? readFileSync(path.join(fake, 'calls'), 'utf8').trim().split('\n') : [];
+    const output = existsSync(path.join(dir, 'output')) ? readFileSync(path.join(dir, 'output'), 'utf8') : '';
+    return { ...result, calls, output };
+  };
+  return { fake, run };
+}
+
+const thread = (id, { author = 'github-actions', tag, resolved = false, resolvedBy = null, replies = 1, latest = 'x' }) => ({
+  id, isResolved: resolved, resolvedBy: resolvedBy && { login: resolvedBy },
+  opening: { nodes: [{ body: `finding${tag ? ` <!-- reins:finding ${tag} -->` : ''}`, author: { login: author } }] },
+  latest: { totalCount: replies, nodes: [{ body: latest }] },
+});
+const page = (nodes, hasNextPage) => JSON.stringify({ data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage, endCursor: 'c' }, nodes } } } } });
+const review = (inline, resolve = []) => JSON.stringify({ summary: '<!-- reins:review {"v":1} -->\nnew summary', inline: { comments: inline, resolve } });
+const comment = (id) => ({ id, path: 'a.js', line: 1, body: `c ${id} <!-- reins:finding ${id} -->` });
+
+test('AI review step: inline comments before the summary, never twice; dismissals and resolves only from reins threads', { skip: !hasJq && 'jq is not installed' }, () => {
+  const { fake, run } = setup();
+  writeFileSync(path.join(fake, 'threads.json'), `${page([
+    thread('T1', { tag: 'aaaa1111' }), // posted by a run cancelled before its summary: not posted again
+    thread('T2', { tag: 'bbbb2222', resolved: true, resolvedBy: 'dev', replies: 60, latest: 'intended' }),
+  ], true)}\n${page([
+    thread('T3', { author: 'dev', tag: 'cccc3333' }), // a person's thread quoting a tag: never resolved by the bot
+    thread('T4', { tag: 'dddd4444' }),
+  ], false)}\n`);
+  writeFileSync(path.join(fake, 'review.json'), review([comment('aaaa1111'), comment('eeee5555')], ['cccc3333', 'dddd4444']));
+  const result = run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.calls.map((call) => call.split(' ')[0]), ['REVIEW', 'PATCH'], 'the inline post comes before the summary');
+  assert.match(result.calls[0], /eeee5555/);
+  assert.doesNotMatch(result.calls[0], /aaaa1111/, 'a finding with a thread is not posted again');
+  assert.match(result.calls[1], /new summary/);
+  assert.equal(result.output.trim(), 'resolve=T4', 'only the workflow\'s own thread');
+});
+
+test('AI review step: the dismissal reason is the latest reply, read across pages', { skip: !hasJq && 'jq is not installed' }, () => {
+  const { fake, run } = setup();
+  writeFileSync(path.join(fake, 'threads.json'), `${page([thread('T1', { tag: 'aaaa1111' })], true)}\n${page([
+    thread('T2', { tag: 'bbbb2222', resolved: true, resolvedBy: 'dev', replies: 60, latest: 'intended' }),
+    thread('T3', { tag: 'cccc3333', resolved: true, resolvedBy: 'github-actions' }), // fixed, not dismissed
+    thread('T4', { author: 'dev', tag: 'dddd4444', resolved: true, resolvedBy: 'dev' }),
+  ], false)}\n`);
+  writeFileSync(path.join(fake, 'review.json'), review([]));
+  const { status, stderr } = run();
+  assert.equal(status, 0, stderr);
+  const dismissed = JSON.parse(readFileSync(path.join(path.dirname(fake), 'runner/review-dismissed.json'), 'utf8'));
+  assert.deepEqual(dismissed, [{ id: 'bbbb2222', reason: 'intended' }]);
+});
+
+test('AI review step: a failed threads read or a review without summary notes the failure on the previous summary', { skip: !hasJq && 'jq is not installed' }, () => {
+  const threadsFail = setup();
+  writeFileSync(path.join(threadsFail.fake, 'threads-fail'), page([thread('T1', { tag: 'aaaa1111' })], true)); // one page, then an error
+  writeFileSync(path.join(threadsFail.fake, 'review.json'), review([]));
+  const first = threadsFail.run();
+  assert.equal(first.status, 1);
+  assert.match(first.stdout, /::error::reins: could not read the pull request's review threads/);
+  assert.equal(first.calls.length, 1);
+  assert.match(first.calls[0], /^PATCH <!-- reins:review \{"v":1\} -->\|<!-- reins:failed -->\|> \[!CAUTION\]\|> \*\*The review of 0123456 failed\*\* \(could not read the review threads\)/);
+
+  const noSummary = setup();
+  writeFileSync(path.join(noSummary.fake, 'previous.md'), '<!-- reins:review {"v":1} -->\n<!-- reins:failed -->\n> [!CAUTION]\n> old note\n\nold body\n');
+  writeFileSync(path.join(noSummary.fake, 'threads.json'), page([], false));
+  const second = noSummary.run();
+  assert.equal(second.status, 2, 'reins\' own exit code');
+  assert.match(second.calls[0], /\(it stopped before writing a summary\)/);
+  assert.match(second.calls[0], /\|old body\|$/);
+  assert.doesNotMatch(second.calls[0], /old note/, 'an older note is replaced');
+
+  const firstRun = setup({ previous: false });
+  const third = firstRun.run();
+  assert.equal(third.status, 2);
+  assert.deepEqual(third.calls, [], 'no previous summary: nothing to mark');
+});
