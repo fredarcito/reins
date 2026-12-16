@@ -382,7 +382,8 @@ function readyTriggerEdit(text) {
   if (value === null || (value.value === null && !value.items)) {
     return { text: insertAfterLine(pair.key.range[0], [`${indent}${READY_COMMENT}`, `${indent}types: [${READY_TYPES.join(', ')}]`]), note: null };
   }
-  if (!value.items || value.flow) return { text: null, note: manual };
+  // a flow map, or a list right under pull_request (no key on its items): not a shape reins edits
+  if (!value.items || value.flow || value.items.some((item) => !item.key)) return { text: null, note: manual };
   const types = value.items.find((item) => String(item.key?.value) === 'types');
   if (!types) {
     // branches or paths filters with the default types: the types line goes first, at their indent
@@ -397,7 +398,7 @@ function readyTriggerEdit(text) {
     // `types: [opened, synchronize]`: the new type before the closing bracket
     const close = text.lastIndexOf(']', list.range[1]);
     // `[opened, synchronize,]`: its trailing comma is the separator already
-    const separator = list.items.length && !text.slice(0, close).trimEnd().endsWith(',') ? ', ' : ' ';
+    const separator = !list.items.length ? '' : text.slice(0, close).trimEnd().endsWith(',') ? ' ' : ', ';
     return { text: `${text.slice(0, close)}${separator}ready_for_review${text.slice(close)}`, note: null };
   }
   // a block list: one more `- ready_for_review` line after its last item, at its indent

@@ -26,7 +26,7 @@ args="$*"
 case "$args" in
   "label create"*) exit 0 ;;
   "api repos/o/r/issues/7/comments --paginate"*) [ -f "$FAKE/comments-fail" ] && exit 1; [ -f "$FAKE/previous.md" ] && echo 123; exit 0 ;;
-  "api repos/o/r/issues/comments/123 --jq .body") [ -f "$FAKE/previous-fail" ] && exit 1; cat "$FAKE/previous.md"; exit 0 ;;
+  "api repos/o/r/issues/comments/123 --jq .body") [ -f "$FAKE/previous-fail" ] && exit 1; if [ -f "$FAKE/saved.md" ] && [ -f "$FAKE/calls" ]; then cat "$FAKE/saved.md"; else cat "$FAKE/previous.md"; fi; exit 0 ;;
   "api graphql"*) if [ -f "$FAKE/threads-fail" ]; then cat "$FAKE/threads-fail"; exit 1; fi; cat "$FAKE/threads.json"; exit 0 ;;
   "api -X PATCH repos/o/r/issues/comments/123 -F body=@"*) file="\${args##*body=@}"; log "PATCH $(head -c 400 "$file" | tr '\\n' '|')"; [ -f "$FAKE/patch-fail" ] && exit 1; exit 0 ;;
   "api repos/o/r/pulls/7/reviews --input "*) log "REVIEW $(jq -c '[.comments[].body]' "\${args##*--input }")"; [ -f "$FAKE/review-fail" ] && exit 1; exit 0 ;;
@@ -82,7 +82,7 @@ const thread = (id, { author = 'github-actions', tag, quoted, resolved = false, 
   latest: { totalCount: replies, nodes: [{ body: latest }] },
 });
 const page = (nodes, hasNextPage) => JSON.stringify({ data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage, endCursor: 'c' }, nodes } } } } });
-const review = (inline, resolve = []) => JSON.stringify({ summary: '<!-- reins:review {"v":1} -->\nnew summary', inline: { comments: inline, resolve } });
+const review = (inline, resolve = []) => JSON.stringify({ summary: '<!-- reins:review {"v":2} -->\nnew summary', inline: { comments: inline, resolve } });
 const comment = (id) => ({ id, path: 'a.js', line: 1, body: `c ${id} <!-- reins:finding ${id} -->` });
 
 test('AI review step: inline comments before the summary, never twice; dismissals and resolves only from reins threads', { skip: !hasJq && 'jq is not installed' }, () => {
@@ -219,6 +219,16 @@ test('AI review step: the failure note never replaces a summary it could not rea
   writeFileSync(path.join(patchFails.fake, 'patch-fail'), '');
   const third = patchFails.run();
   assert.notEqual(third.status, 0);
-  assert.equal(third.calls.length, 1, 'only the new summary\'s PATCH, no note over it');
+  assert.equal(third.calls.length, 2, 'the new summary\'s PATCH, then the note: the comment still holds the old one');
   assert.match(third.calls[0], /new summary/);
+  assert.match(third.calls[1], /\(its summary could not be saved\)/);
+
+  const savedAnyway = setup();
+  writeFileSync(path.join(savedAnyway.fake, 'threads.json'), page([], false));
+  writeFileSync(path.join(savedAnyway.fake, 'review.json'), review([]));
+  writeFileSync(path.join(savedAnyway.fake, 'patch-fail'), '');
+  writeFileSync(path.join(savedAnyway.fake, 'saved.md'), '<!-- reins:review {"v":2} -->\nnew summary\n'); // GitHub saved it
+  const fourth = savedAnyway.run();
+  assert.notEqual(fourth.status, 0);
+  assert.equal(fourth.calls.length, 1, 'the comment holds the new summary: no note over it');
 });

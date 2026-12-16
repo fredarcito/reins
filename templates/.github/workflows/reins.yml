@@ -248,10 +248,19 @@ jobs:
               fi
             fi
           fi
-          # no note from here: a summary PATCH that fails after GitHub saved it would have the note put the old one back
+          # the trap's note is off from here: a PATCH can fail after GitHub saved it, and the note would put the old summary
+          # back. A failed PATCH reads the comment again: the note goes on only when it does not hold the new summary (its
+          # first line, the marker, names the reviewed commit); when that read fails too, nothing is written
           note_on_exit=false
           if [ -n "$id" ]; then
-            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/review.md" > /dev/null
+            if ! gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/review.md" > /dev/null; then
+              if saved=$(gh api "repos/$REPO/issues/comments/$id" --jq .body); then
+                if [ "$(printf '%s\n' "$saved" | head -n 1)" != "$(head -n 1 "$RUNNER_TEMP/review.md")" ]; then
+                  note_failure "its summary could not be saved"
+                fi
+              fi
+              exit 1
+            fi
           else
             gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/review.md"
           fi
