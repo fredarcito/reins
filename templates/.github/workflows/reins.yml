@@ -147,6 +147,8 @@ jobs:
           note_failure() {
             noted=true
             if [ -z "$id" ]; then return 0; fi
+            # without the previous summary's marker line the note would replace it, marker and dismissals with it
+            if ! head -n 1 "$RUNNER_TEMP/review-previous.md" 2> /dev/null | grep -q '^<!-- reins:review '; then return 0; fi
             {
               sed -n 1p "$RUNNER_TEMP/review-previous.md"
               printf '%s\n' '<!-- reins:failed -->' '> [!CAUTION]' \
@@ -156,10 +158,10 @@ jobs:
             gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/review-failed.md" > /dev/null \
               || echo "::warning::reins: the previous summary could not get the failure note"
           }
-          # any other failure before the new summary is saved (the checkout, the opencode install): bash -e ends the step
-          # here, and this trap still writes the note
-          summary_saved=false
-          trap 'code=$?; if [ "$code" -ne 0 ] && [ "$summary_saved" != true ] && [ "$noted" != true ]; then note_failure "the step stopped with exit code $code"; fi' EXIT
+          # any other failure before the new summary is written (the checkout, the opencode install): bash -e ends the
+          # step here, and this trap still writes the note
+          note_on_exit=true
+          trap 'code=$?; if [ "$code" -ne 0 ] && [ "$note_on_exit" = true ] && [ "$noted" != true ]; then note_failure "the step stopped with exit code $code"; fi' EXIT
           # line numbers of inline comments are the PR head's, not the merge commit's that checkout made
           git checkout -q "$HEAD_SHA"
           version=$(sed -n "s/^[\"']\{0,1\}opencode[\"']\{0,1\}:[[:space:]]*[\"']\{0,1\}\([0-9][^\"'[:space:]#]*\).*/\1/p" .reins/review/config.yml | head -n 1) # quoted or not, CRLF or not; the first one
@@ -246,12 +248,13 @@ jobs:
               fi
             fi
           fi
+          # no note from here: a summary PATCH that fails after GitHub saved it would have the note put the old one back
+          note_on_exit=false
           if [ -n "$id" ]; then
             gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/review.md" > /dev/null
           else
             gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/review.md"
           fi
-          summary_saved=true
           if [ "$(jq '.inline.resolve | length' "$RUNNER_TEMP/review.json")" -gt 0 ] && [ -f "$RUNNER_TEMP/review-threads.json" ]; then
             # resolving a thread needs contents: write, which this job (it runs the PR's code) does not get: reins-resolve does it
             # only the workflow's own threads: a person's thread that quotes a finding tag is never resolved by the bot

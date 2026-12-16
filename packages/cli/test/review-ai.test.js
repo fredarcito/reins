@@ -1111,6 +1111,8 @@ test('install --review: ready_for_review joins the pull_request trigger in every
   assert.deepEqual(parseYaml(filtered.text).on.pull_request.branches, ['main']);
   const flow = withReadyTrigger(`on:\n  pull_request:\n    types: [opened, synchronize] # mine\n${tail}`);
   assert.match(flow.text, /types: \[opened, synchronize, ready_for_review\] # mine/);
+  const trailing = withReadyTrigger(`on:\n  pull_request:\n    types: [opened, synchronize,]\n${tail}`);
+  assert.deepEqual(typesOf(trailing.text), ['opened', 'synchronize', 'ready_for_review'], 'a trailing comma is not doubled');
   const block = withReadyTrigger(`on:\n  pull_request:\n    types:\n      - opened\n      - labeled\n${tail}`);
   assert.deepEqual(typesOf(block.text), ['opened', 'labeled', 'ready_for_review']);
   assert.deepEqual(withReadyTrigger(`on:\n  pull_request:\n    types: [${READY_TYPES.join(', ')}]\n${tail}`), { text: null, note: null });

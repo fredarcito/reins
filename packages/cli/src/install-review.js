@@ -343,9 +343,23 @@ const READY_COMMENT = '# ready_for_review: the AI review skips drafts, so a draf
  *   (or has no pull_request trigger); note: a trigger written in a shape reins does not edit
  */
 export function withReadyTrigger(text) {
+  const result = readyTriggerEdit(text);
+  if (result.text === null) return result;
+  // a shape the edit got wrong (it found a trailing comma once: reins PR #15) is never written: the note instead
+  const check = parseDocument(result.text);
+  const types = check.errors.length ? null : check.toJS()?.on?.pull_request?.types;
+  return Array.isArray(types) && types.includes('ready_for_review') ? result : { text: null, note: manualTriggerNote() };
+}
+
+function manualTriggerNote() {
+  return `${WORKFLOW_FILE}: its pull_request trigger is written in a shape reins does not edit; give it \`types: [${READY_TYPES.join(', ')}]\` so a draft marked ready for review gets its AI review.`;
+}
+
+/** withReadyTrigger's text edit, before its check. */
+function readyTriggerEdit(text) {
   const doc = parseDocument(text);
   const on = doc.get('on', true);
-  const manual = `${WORKFLOW_FILE}: its pull_request trigger is written in a shape reins does not edit; give it \`types: [${READY_TYPES.join(', ')}]\` so a draft marked ready for review gets its AI review.`;
+  const manual = manualTriggerNote();
   const lineStart = (offset) => text.lastIndexOf('\n', offset - 1) + 1;
   const lineEnd = (offset) => { const end = text.indexOf('\n', offset); return end === -1 ? text.length : end; };
   const columnOf = (offset) => offset - lineStart(offset);
@@ -382,7 +396,8 @@ export function withReadyTrigger(text) {
   if (list.flow) {
     // `types: [opened, synchronize]`: the new type before the closing bracket
     const close = text.lastIndexOf(']', list.range[1]);
-    const separator = list.items.length ? ', ' : '';
+    // `[opened, synchronize,]`: its trailing comma is the separator already
+    const separator = list.items.length && !text.slice(0, close).trimEnd().endsWith(',') ? ', ' : ' ';
     return { text: `${text.slice(0, close)}${separator}ready_for_review${text.slice(close)}`, note: null };
   }
   // a block list: one more `- ready_for_review` line after its last item, at its indent

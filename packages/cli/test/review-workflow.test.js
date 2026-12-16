@@ -26,9 +26,9 @@ args="$*"
 case "$args" in
   "label create"*) exit 0 ;;
   "api repos/o/r/issues/7/comments --paginate"*) [ -f "$FAKE/comments-fail" ] && exit 1; [ -f "$FAKE/previous.md" ] && echo 123; exit 0 ;;
-  "api repos/o/r/issues/comments/123 --jq .body") cat "$FAKE/previous.md"; exit 0 ;;
+  "api repos/o/r/issues/comments/123 --jq .body") [ -f "$FAKE/previous-fail" ] && exit 1; cat "$FAKE/previous.md"; exit 0 ;;
   "api graphql"*) if [ -f "$FAKE/threads-fail" ]; then cat "$FAKE/threads-fail"; exit 1; fi; cat "$FAKE/threads.json"; exit 0 ;;
-  "api -X PATCH repos/o/r/issues/comments/123 -F body=@"*) file="\${args##*body=@}"; log "PATCH $(head -c 400 "$file" | tr '\\n' '|')"; exit 0 ;;
+  "api -X PATCH repos/o/r/issues/comments/123 -F body=@"*) file="\${args##*body=@}"; log "PATCH $(head -c 400 "$file" | tr '\\n' '|')"; [ -f "$FAKE/patch-fail" ] && exit 1; exit 0 ;;
   "api repos/o/r/pulls/7/reviews --input "*) log "REVIEW $(jq -c '[.comments[].body]' "\${args##*--input }")"; [ -f "$FAKE/review-fail" ] && exit 1; exit 0 ;;
   "api repos/o/r/pulls/7/comments --paginate"*) [ -f "$FAKE/inline-list-fail" ] && exit 1; cat "$FAKE/inline-posted" 2>/dev/null; exit 0 ;;
   "api repos/o/r/pulls/7/comments --input -") log "INLINE $(jq -r .body)"; exit 0 ;;
@@ -196,4 +196,29 @@ test('AI review step: when the batch post fails, the one-by-one post skips what 
 test('workflow template: a draft marked ready for review triggers the run (the AI review skips drafts)', () => {
   const text = readFileSync(TEMPLATE, 'utf8').replace('{{setup}}\n', '').replaceAll(/\{\{\w+\}\}/g, 'x');
   assert.deepEqual(parse(text).on.pull_request.types, ['opened', 'synchronize', 'reopened', 'ready_for_review']);
+});
+
+test('AI review step: the failure note never replaces a summary it could not read, nor a summary just written', { skip: !hasJq && 'jq is not installed' }, () => {
+  const unread = setup();
+  writeFileSync(path.join(unread.fake, 'previous-fail'), '');
+  const first = unread.run();
+  assert.equal(first.status, 1);
+  assert.deepEqual(first.calls, [], 'the previous summary stays as it was');
+
+  const noMarker = setup();
+  writeFileSync(path.join(noMarker.fake, 'previous.md'), 'a body without the marker\n');
+  writeFileSync(path.join(noMarker.fake, 'npm-fail'), '');
+  writeFileSync(path.join(path.dirname(noMarker.fake), 'repo/.reins/review/config.yml'), 'opencode: 1.20.0\n');
+  const second = noMarker.run();
+  assert.equal(second.status, 7);
+  assert.deepEqual(second.calls, [], 'no marker to keep: no note');
+
+  const patchFails = setup();
+  writeFileSync(path.join(patchFails.fake, 'threads.json'), page([], false));
+  writeFileSync(path.join(patchFails.fake, 'review.json'), review([]));
+  writeFileSync(path.join(patchFails.fake, 'patch-fail'), '');
+  const third = patchFails.run();
+  assert.notEqual(third.status, 0);
+  assert.equal(third.calls.length, 1, 'only the new summary\'s PATCH, no note over it');
+  assert.match(third.calls[0], /new summary/);
 });
