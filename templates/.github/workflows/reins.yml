@@ -166,8 +166,12 @@ jobs:
             gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/review-failed.md" > /dev/null \
               || echo "::warning::reins: the previous summary could not get the failure note"
           }
-          # the opening comment of a thread is a reins finding when the workflow wrote it and it carries a finding tag
-          reins_thread='(.opening.nodes[0].author.login // "" | test("^github-actions")) and (.opening.nodes[0].body // "" | test("<!-- reins:finding [0-9a-f]+ -->"))'
+          # jq helpers for the threads: the workflow's logins exactly (it authors as github-actions, resolves as
+          # github-actions[bot]; a prefix would let a github-actions-x account pass); a reins thread is one the workflow
+          # opened with a finding tag
+          threads_jq='def workflow: . == "github-actions" or . == "github-actions[bot]";
+            def finding: .opening.nodes[0].body // "" | capture("<!-- reins:finding (?<id>[0-9a-f]+) -->").id;
+            def reins_thread: (.opening.nodes[0].author.login // "" | workflow) and (.opening.nodes[0].body // "" | test("<!-- reins:finding [0-9a-f]+ -->"));'
           if [ -n "$id" ]; then
             gh api "repos/$REPO/issues/comments/$id" --jq .body > "$RUNNER_TEMP/review-previous.md"
             set -- "$@" --previous "$RUNNER_TEMP/review-previous.md"
@@ -185,10 +189,8 @@ jobs:
             fi
             # threads of reins findings a person resolved: their latest reply is the reason; the review stops raising them.
             # Threads this workflow resolved (the finding was fixed) are not dismissals: a regression must show again.
-            jq "[.[] | select(.isResolved) | select($reins_thread)
-              | select((.resolvedBy.login // \"\") | test(\"^github-actions\") | not)
-              | { id: (.opening.nodes[0].body | capture(\"<!-- reins:finding (?<id>[0-9a-f]+) -->\").id),
-                  reason: (if .latest.totalCount > 1 then .latest.nodes[0].body else \"\" end) }]" \
+            jq "$threads_jq"' [.[] | select(.isResolved and reins_thread) | select(.resolvedBy.login // "" | workflow | not)
+              | { id: finding, reason: (if .latest.totalCount > 1 then .latest.nodes[0].body else "" end) }]' \
               "$RUNNER_TEMP/review-threads.json" > "$RUNNER_TEMP/review-dismissed.json"
             set -- "$@" --dismissed "$RUNNER_TEMP/review-dismissed.json"
           fi
@@ -201,10 +203,11 @@ jobs:
             exit $status
           fi
           # inline comments before the summary: the summary's marker records them as posted, so it is saved only after the
-          # post. A finding that already has a thread (a run cancelled between the post and the summary) is not posted again
+          # post. A finding with an open thread (a run cancelled between the post and the summary) is not posted again; a
+          # resolved thread does not count: a finding fixed and then back gets its inline comment again
           posted='[]'
           if [ -f "$RUNNER_TEMP/review-threads.json" ]; then
-            posted=$(jq -c "[.[] | select($reins_thread) | .opening.nodes[0].body | capture(\"<!-- reins:finding (?<id>[0-9a-f]+) -->\").id]" "$RUNNER_TEMP/review-threads.json")
+            posted=$(jq -c "$threads_jq"' [.[] | select((.isResolved | not) and reins_thread) | finding]' "$RUNNER_TEMP/review-threads.json")
           fi
           jq --argjson posted "$posted" '[.inline.comments[] | select(.id as $finding | $posted | index($finding) | not)]' \
             "$RUNNER_TEMP/review.json" > "$RUNNER_TEMP/review-new-inline.json"
@@ -227,13 +230,9 @@ jobs:
           if [ "$(jq '.inline.resolve | length' "$RUNNER_TEMP/review.json")" -gt 0 ] && [ -f "$RUNNER_TEMP/review-threads.json" ]; then
             # resolving a thread needs contents: write, which this job (it runs the PR's code) does not get: reins-resolve does it
             # only the workflow's own threads: a person's thread that quotes a finding tag is never resolved by the bot
-            threads=$(jq -r --slurpfile review "$RUNNER_TEMP/review.json" "
-              (\$review[0].inline.resolve | map(\"<!-- reins:finding \\(.) -->\")) as \$tags
-              | .[]
-              | select(.isResolved | not)
-              | select($reins_thread)
-              | select(.opening.nodes[0].body as \$body | any(\$tags[]; . as \$tag | \$body | contains(\$tag)))
-              | .id" "$RUNNER_TEMP/review-threads.json" | tr '\n' ' ')
+            threads=$(jq -r --slurpfile review "$RUNNER_TEMP/review.json" "$threads_jq"' $review[0].inline.resolve as $fixed
+              | .[] | select((.isResolved | not) and reins_thread) | select(finding as $id | $fixed | index($id)) | .id' \
+              "$RUNNER_TEMP/review-threads.json" | tr '\n' ' ')
             echo "resolve=$threads" >> "$GITHUB_OUTPUT"
           fi
           exit $status

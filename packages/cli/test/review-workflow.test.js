@@ -91,12 +91,15 @@ test('AI review step: inline comments before the summary, never twice; dismissal
   ], true)}\n${page([
     thread('T3', { author: 'dev', tag: 'cccc3333' }), // a person's thread quoting a tag: never resolved by the bot
     thread('T4', { tag: 'dddd4444' }),
+    thread('T5', { tag: 'ffff6666', resolved: true, resolvedBy: 'github-actions[bot]' }), // fixed, then back: posted again
+    thread('T6', { author: 'github-actions-x', tag: 'abab7777' }), // a login that only starts like the workflow's
   ], false)}\n`);
-  writeFileSync(path.join(fake, 'review.json'), review([comment('aaaa1111'), comment('eeee5555')], ['cccc3333', 'dddd4444']));
+  writeFileSync(path.join(fake, 'review.json'), review([comment('aaaa1111'), comment('eeee5555'), comment('ffff6666')], ['cccc3333', 'dddd4444', 'abab7777']));
   const result = run();
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(result.calls.map((call) => call.split(' ')[0]), ['REVIEW', 'PATCH'], 'the inline post comes before the summary');
   assert.match(result.calls[0], /eeee5555/);
+  assert.match(result.calls[0], /ffff6666/, 'a resolved thread does not stop a finding that came back');
   assert.doesNotMatch(result.calls[0], /aaaa1111/, 'a finding with a thread is not posted again');
   assert.match(result.calls[1], /new summary/);
   assert.equal(result.output.trim(), 'resolve=T4', 'only the workflow\'s own thread');
@@ -108,12 +111,13 @@ test('AI review step: the dismissal reason is the latest reply, read across page
     thread('T2', { tag: 'bbbb2222', resolved: true, resolvedBy: 'dev', replies: 60, latest: 'intended' }),
     thread('T3', { tag: 'cccc3333', resolved: true, resolvedBy: 'github-actions' }), // fixed, not dismissed
     thread('T4', { author: 'dev', tag: 'dddd4444', resolved: true, resolvedBy: 'dev' }),
+    thread('T5', { tag: 'eeee5555', resolved: true, resolvedBy: 'github-actions-x' }), // not the workflow: a dismissal
   ], false)}\n`);
   writeFileSync(path.join(fake, 'review.json'), review([]));
   const { status, stderr } = run();
   assert.equal(status, 0, stderr);
   const dismissed = JSON.parse(readFileSync(path.join(path.dirname(fake), 'runner/review-dismissed.json'), 'utf8'));
-  assert.deepEqual(dismissed, [{ id: 'bbbb2222', reason: 'intended' }]);
+  assert.deepEqual(dismissed, [{ id: 'bbbb2222', reason: 'intended' }, { id: 'eeee5555', reason: '' }]);
 });
 
 test('AI review step: a failed threads read or a review without summary notes the failure on the previous summary', { skip: !hasJq && 'jq is not installed' }, () => {

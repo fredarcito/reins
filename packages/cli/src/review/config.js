@@ -114,6 +114,9 @@ export function loadReviewConfig(root) {
   return text === null || text === undefined ? null : parseReviewConfig(text);
 }
 
+/** Errors of a path that exists but cannot be read as a file. */
+const UNREADABLE = new Set(['EISDIR', 'EACCES', 'EPERM', 'ENOTDIR', 'ENOENT']);
+
 /** Compares two exact versions by their numbers (a pre-release suffix is ignored): negative when `left` is older. */
 export function compareVersions(left, right) {
   const numbers = (version) => version.split(/[-+]/)[0].split('.').map(Number);
@@ -134,8 +137,10 @@ export function opencodeBehind(root) {
   try {
     pinned = loadReviewConfig(root)?.config?.opencode;
     template = readText(root, CONFIG_TEMPLATE);
-  } catch {
-    return null; // doctor is informational: an unreadable file (a folder, no permission) is not its finding
+  } catch (error) {
+    // doctor is informational: an unreadable file (a folder, no permission) is not its finding; anything else is a bug
+    if (UNREADABLE.has(error?.code)) return null;
+    throw error;
   }
   if (!pinned || typeof template !== 'string') return null;
   const verified = parseReviewConfig(template).config?.opencode;
