@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.27.0 · 2026-12-16
+
+The AI review works through OpenRouter: it installs opencode 1.19.6 instead of 1.1.31, which failed every review through OpenRouter with an Anthropic model, and a failed review now says why, with the provider's own message. `reins doctor` warns when a repo's opencode pin falls behind, and the workflow's review step gets five fixes found by the review itself on repvue-employer.
+
+```bash
+npx reins update
+# with the AI review on: set `opencode: 1.19.6` in .reins/review/config.yml, delete the AI review steps of
+# .github/workflows/reins.yml (from "# AI review (optional)" to the end of the "AI review" step), then
+npx reins install --review --model <your config's models.find>
+```
 
 - **The AI review installs opencode 1.19.6, not 1.1.31.** The config template pinned a version from months ago, so every repo that turned the review on started with it. The new version was checked with a full review and a permissions probe (read-only, `bash` only for `reins impact`, the repo's own opencode config and skills ignored, no hidden title calls). A repo that already has the review keeps its pinned version: change the `opencode:` line of `.reins/review/config.yml` to `1.19.6`; the CI step installs it on the next run. With 1.1.31, a review through OpenRouter with an Anthropic model always failed with "Provider returned error" (its bundled OpenRouter provider rebuilt the model's signed thinking blocks after a tool call); 1.19.6 completes it (found by repvue-employer).
 - **`reins doctor` warns when the review's opencode pin is older than the one reins was checked with.** After `npx reins update`, the doctor compares `.reins/review/config.yml` with reins' config template and names the version to set. No network: it never recommends a version reins has not checked.
