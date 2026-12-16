@@ -13,7 +13,7 @@
   - only threads the workflow opened count as findings: a person's thread that quotes a finding tag is never resolved by the bot;
   - when the tools step checks another secret than the one the review step maps, the job log says so (opencode was installed without the cache on every run, silently).
 
-  A repo that already has the review keeps its old step: `install --review` never rewrites a step that is there. To get the fixes, delete the AI review steps of `.github/workflows/reins.yml` (from the `# AI review (optional)` comment to the end of the "AI review" step, keeping any step after it) and run `npx reins install --review --model <your config's models.find>` (for example `--model openrouter/anthropic/claude-haiku-5.5`): with a model reins has no shortcut for, plain `install --review` stops, because it would not know which key to map.
+  A repo that already has the review keeps its old step: `install --review` never rewrites a step that is there. To get the fixes, delete the AI review steps of `.github/workflows/reins.yml` (from the `# AI review (optional)` comment to the end of the "AI review" step, keeping any step after it) and run `npx reins install --review --model <your config's models.find>` (for example `--model openrouter/anthropic/claude-haiku-5.5`): with a model reins has no shortcut for, plain `install --review` stops, because it would not know which key to map. `--model` sets both `find` and `verify` to that model: if your `verify` used another one, set its line again afterwards (same provider, or the step maps only the first one's key).
 
 ## 0.26.0 · 2026-12-14
 

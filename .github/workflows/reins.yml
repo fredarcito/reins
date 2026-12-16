@@ -176,8 +176,9 @@ jobs:
           # github-actions[bot]; a prefix would let a github-actions-x account pass); a reins thread is one the workflow
           # opened with a finding tag
           threads_jq='def workflow: . == "github-actions" or . == "github-actions[bot]";
-            def finding: [.opening.nodes[0].body // "" | scan("<!-- reins:finding ([0-9a-f]+) -->")] | last | .[0]?; # the last tag is the real one: the text before it may quote another
-            def reins_thread: (.opening.nodes[0].author.login // "" | workflow) and (.opening.nodes[0].body // "" | test("<!-- reins:finding [0-9a-f]+ -->"));'
+            def tag: "<!-- reins:finding ([0-9a-f]+) -->";
+            def finding: [.opening.nodes[0].body // "" | scan(tag)] | last | .[0]?; # the last tag is the real one: the text before it may quote another
+            def reins_thread: (.opening.nodes[0].author.login // "" | workflow) and (.opening.nodes[0].body // "" | test(tag));'
           if [ -n "$id" ]; then
             gh api "repos/$REPO/issues/comments/$id" --jq .body > "$RUNNER_TEMP/review-previous.md"
             set -- "$@" --previous "$RUNNER_TEMP/review-previous.md"
