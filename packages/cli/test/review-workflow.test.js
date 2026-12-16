@@ -25,11 +25,13 @@ log() { printf '%s\\n' "$*" >> "$FAKE/calls"; }
 args="$*"
 case "$args" in
   "label create"*) exit 0 ;;
-  "api repos/o/r/issues/7/comments --paginate"*) [ -f "$FAKE/previous.md" ] && echo 123; exit 0 ;;
+  "api repos/o/r/issues/7/comments --paginate"*) [ -f "$FAKE/comments-fail" ] && exit 1; [ -f "$FAKE/previous.md" ] && echo 123; exit 0 ;;
   "api repos/o/r/issues/comments/123 --jq .body") cat "$FAKE/previous.md"; exit 0 ;;
   "api graphql"*) if [ -f "$FAKE/threads-fail" ]; then cat "$FAKE/threads-fail"; exit 1; fi; cat "$FAKE/threads.json"; exit 0 ;;
   "api -X PATCH repos/o/r/issues/comments/123 -F body=@"*) file="\${args##*body=@}"; log "PATCH $(head -c 400 "$file" | tr '\\n' '|')"; exit 0 ;;
-  "api repos/o/r/pulls/7/reviews --input "*) log "REVIEW $(jq -c '[.comments[].body]' "\${args##*--input }")"; exit 0 ;;
+  "api repos/o/r/pulls/7/reviews --input "*) log "REVIEW $(jq -c '[.comments[].body]' "\${args##*--input }")"; [ -f "$FAKE/review-fail" ] && exit 1; exit 0 ;;
+  "api repos/o/r/pulls/7/comments --paginate"*) [ -f "$FAKE/inline-list-fail" ] && exit 1; cat "$FAKE/inline-posted" 2>/dev/null; exit 0 ;;
+  "api repos/o/r/pulls/7/comments --input -") log "INLINE $(jq -r .body)"; exit 0 ;;
   "pr comment"*) log "COMMENT"; exit 0 ;;
 esac
 echo "unexpected gh $args" >&2; exit 9
@@ -49,7 +51,7 @@ function setup({ previous = true } = {}) {
   mkdirSync(path.join(temp, 'reins-opencode/1.19.6/bin'), { recursive: true });
   mkdirSync(path.join(dir, 'repo/.reins/review'), { recursive: true });
   writeFileSync(path.join(dir, 'repo/.reins/review/config.yml'), 'opencode: 1.19.6\n');
-  const tools = { gh: FAKE_GH, npx: FAKE_NPX, git: '#!/usr/bin/env bash\nexit 0\n', npm: '#!/usr/bin/env bash\nexit 0\n' };
+  const tools = { gh: FAKE_GH, npx: FAKE_NPX, git: '#!/usr/bin/env bash\nexit 0\n', npm: '#!/usr/bin/env bash\n[ -f "$FAKE/npm-fail" ] && exit 7; exit 0\n' };
   for (const [name, body] of Object.entries(tools)) {
     writeFileSync(path.join(bin, name), body);
     chmodSync(path.join(bin, name), 0o755);
@@ -145,4 +147,53 @@ test('AI review step: a failed threads read or a review without summary notes th
   const third = firstRun.run();
   assert.equal(third.status, 2);
   assert.deepEqual(third.calls, [], 'no previous summary: nothing to mark');
+});
+
+test('AI review step: a failed listing of the PR comments stops the step instead of posting a second summary', { skip: !hasJq && 'jq is not installed' }, () => {
+  const { fake, run } = setup();
+  writeFileSync(path.join(fake, 'comments-fail'), '');
+  writeFileSync(path.join(fake, 'threads.json'), page([], false));
+  writeFileSync(path.join(fake, 'review.json'), review([comment('aaaa1111')]));
+  const result = run();
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /::error::reins: could not list the pull request's comments/);
+  assert.deepEqual(result.calls, [], 'no second summary, no inline comments');
+});
+
+test('AI review step: a failure before the review (the opencode install) still notes it on the previous summary', { skip: !hasJq && 'jq is not installed' }, () => {
+  const { fake, run } = setup();
+  writeFileSync(path.join(path.dirname(fake), 'repo/.reins/review/config.yml'), 'opencode: 1.20.0\n'); // not installed: npm runs
+  writeFileSync(path.join(fake, 'npm-fail'), '');
+  const result = run();
+  assert.equal(result.status, 7, 'npm\'s own exit code');
+  assert.equal(result.calls.length, 1);
+  assert.match(result.calls[0], /^PATCH <!-- reins:review \{"v":1\} -->\|<!-- reins:failed -->\|.*\(the step stopped with exit code 7\)/);
+});
+
+test('AI review step: when the batch post fails, the one-by-one post skips what GitHub created anyway', { skip: !hasJq && 'jq is not installed' }, () => {
+  const posted = setup();
+  writeFileSync(path.join(posted.fake, 'threads.json'), page([], false));
+  writeFileSync(path.join(posted.fake, 'review.json'), review([comment('aaaa1111'), comment('bbbb2222')]));
+  writeFileSync(path.join(posted.fake, 'review-fail'), '');
+  writeFileSync(path.join(posted.fake, 'inline-posted'), 'aaaa1111\n');
+  const first = posted.run();
+  assert.equal(first.status, 0, first.stderr);
+  assert.deepEqual(first.calls.map((call) => call.split(' ')[0]), ['REVIEW', 'INLINE', 'PATCH']);
+  assert.match(first.calls[1], /bbbb2222/, 'only the finding GitHub did not create');
+  assert.doesNotMatch(first.calls.at(-1), /reins:failed/, 'a saved summary gets no failure note');
+
+  const unknown = setup();
+  writeFileSync(path.join(unknown.fake, 'threads.json'), page([], false));
+  writeFileSync(path.join(unknown.fake, 'review.json'), review([comment('aaaa1111')]));
+  writeFileSync(path.join(unknown.fake, 'review-fail'), '');
+  writeFileSync(path.join(unknown.fake, 'inline-list-fail'), '');
+  const second = unknown.run();
+  assert.equal(second.status, 0, second.stderr);
+  assert.deepEqual(second.calls.map((call) => call.split(' ')[0]), ['REVIEW', 'PATCH'], 'without the list nothing is posted twice');
+  assert.match(second.stdout, /::warning::reins: the inline comments were not posted/);
+});
+
+test('workflow template: a draft marked ready for review triggers the run (the AI review skips drafts)', () => {
+  const text = readFileSync(TEMPLATE, 'utf8').replace('{{setup}}\n', '').replaceAll(/\{\{\w+\}\}/g, 'x');
+  assert.deepEqual(parse(text).on.pull_request.types, ['opened', 'synchronize', 'reopened', 'ready_for_review']);
 });

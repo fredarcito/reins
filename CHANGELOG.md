@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **A draft marked ready for review gets its AI review.** The workflow ran only on `opened`, `synchronize` and `reopened`, and the review skips drafts, so a PR opened as a draft waited for its next push. The template now also runs on `ready_for_review`. An installed workflow keeps its triggers: add `types: [opened, synchronize, reopened, ready_for_review]` under `pull_request:` in `.github/workflows/reins.yml`.
+- **The AI review step: three more failure paths.** A failed listing of the PR's comments read as "no previous summary", so the run posted a second summary and brought back dismissed findings; now the step stops with an error. A failure before the review itself (the checkout, the opencode install, say a pinned version npm cannot find) left the last push's summary looking current; now any failure before the new summary is saved puts the "review failed" note on it. When the one-review post of the inline comments failed after GitHub had created it (a timeout), the one-by-one fallback posted them all again; now it skips the findings the workflow already commented on that commit, and posts none when it cannot list them (they are in the summary). To get it: delete the AI review steps of `.github/workflows/reins.yml` and run `npx reins install --review --model <your config's models.find>`.
+
 ## 0.27.0 · 2026-12-16
 
 The AI review works through OpenRouter: it installs opencode 1.19.6 instead of 1.1.31, which failed every review through OpenRouter with an Anthropic model, and a failed review now says why, with the provider's own message. `reins doctor` warns when a repo's opencode pin falls behind, and the workflow's review step gets five fixes found by the review itself on repvue-employer.
