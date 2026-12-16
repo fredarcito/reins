@@ -76,7 +76,11 @@ jobs:
         run: |
           case "$(printf %s "$REINS_REVIEW" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')" in off|false|no|disabled|paused) echo "AI review paused (REINS_REVIEW=$REINS_REVIEW): tools skipped."; exit 0 ;; esac
           # without the provider's key the review skips, so nothing to install (forks get no secrets)
-          if [ "$REINS_HAS_KEY" != true ]; then echo "No provider key: AI review tools skipped."; exit 0; fi
+          if [ "$REINS_HAS_KEY" != true ]; then
+            echo "No provider key: AI review tools skipped."
+            echo "REINS_TOOLS_NO_KEY=true" >> "$GITHUB_ENV" # the review step warns when it does find a key: the two checks disagree
+            exit 0
+          fi
           version=$(sed -n "s/^[\"']\{0,1\}opencode[\"']\{0,1\}:[[:space:]]*[\"']\{0,1\}\([0-9][^\"'[:space:]#]*\).*/\1/p" .reins/review/config.yml | head -n 1) # quoted or not, CRLF or not; the first one
           case "$version" in *[!0-9A-Za-z.+-]*) version= ;; esac # only a version reaches paths and npm: the PR writes this file
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -126,6 +130,9 @@ jobs:
           if ! env | grep -q '_API_KEY=.'; then
             echo "No provider key (forks get no secrets): AI review skipped."; exit 0
           fi
+          if [ "${REINS_TOOLS_NO_KEY:-}" = true ]; then
+            echo "::warning::reins: the AI review tools step checks another secret than the one this step maps, so opencode is installed without the cache on every run. Make its REINS_HAS_KEY line name this step's secret (npx reins install --review does it)."
+          fi
           gh label create reins:skip-review --description "Skip the reins AI review" --color ededed 2>/dev/null || true
           gh label create reins:full-review --description "reins AI review of the whole PR, not only the last push" --color ededed 2>/dev/null || true
           # line numbers of inline comments are the PR head's, not the merge commit's that checkout made
@@ -155,27 +162,41 @@ jobs:
           if [ -n "$id" ]; then
             gh api "repos/$REPO/issues/comments/$id" --jq .body > "$RUNNER_TEMP/review-previous.md"
             set -- "$@" --previous "$RUNNER_TEMP/review-previous.md"
-            gh api graphql -F owner="${REPO%/*}" -F name="${REPO#*/}" -F pr="$PR_NUMBER" -f query='
-              query($owner: String!, $name: String!, $pr: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
-                reviewThreads(first: 100) { nodes { id isResolved resolvedBy { login } comments(first: 50) { nodes { body } } } } } } }' > "$RUNNER_TEMP/review-threads.json"
-            # threads of reins findings a person resolved: their last reply is the reason; the review stops raising them.
+            # every thread, 100 per page; per thread only its opening comment (the finding's tag) and its latest one (the reason)
+            gh api graphql --paginate -F owner="${REPO%/*}" -F name="${REPO#*/}" -F pr="$PR_NUMBER" -f query='
+              query($owner: String!, $name: String!, $pr: Int!, $endCursor: String) { repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
+                reviewThreads(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { id isResolved resolvedBy { login }
+                  opening: comments(first: 1) { nodes { body } } latest: comments(last: 1) { totalCount nodes { body } } } } } } }' \
+              | jq -s '[.[].data.repository.pullRequest.reviewThreads.nodes[]]' > "$RUNNER_TEMP/review-threads.json"
+            # threads of reins findings a person resolved: their latest reply is the reason; the review stops raising them.
             # Threads this workflow resolved (the finding was fixed) are not dismissals: a regression must show again.
-            jq '[.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved)
+            jq '[.[] | select(.isResolved)
               | select((.resolvedBy.login // "") | test("^github-actions") | not)
-              | select(.comments.nodes[0].body | test("<!-- reins:finding [0-9a-f]+ -->"))
-              | { id: (.comments.nodes[0].body | capture("<!-- reins:finding (?<id>[0-9a-f]+) -->").id),
-                  reason: (.comments.nodes | if length > 1 then .[-1].body else "" end) }]' \
+              | select((.opening.nodes[0].body // "") | test("<!-- reins:finding [0-9a-f]+ -->"))
+              | { id: (.opening.nodes[0].body | capture("<!-- reins:finding (?<id>[0-9a-f]+) -->").id),
+                  reason: (if .latest.totalCount > 1 then .latest.nodes[0].body else "" end) }]' \
               "$RUNNER_TEMP/review-threads.json" > "$RUNNER_TEMP/review-dismissed.json"
             set -- "$@" --dismissed "$RUNNER_TEMP/review-dismissed.json"
           fi
           status=0
           npx reins review "$@" > "$RUNNER_TEMP/review.json" || status=$?
-          jq -er .summary "$RUNNER_TEMP/review.json" > "$RUNNER_TEMP/review.md" || exit $status
-          if [ -n "$id" ]; then
-            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/review.md" > /dev/null
-          else
-            gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/review.md"
+          if ! jq -er .summary "$RUNNER_TEMP/review.json" > "$RUNNER_TEMP/review.md" 2> /dev/null; then
+            # reins stopped before writing a summary (a config error, a crash): the last push's summary would look current.
+            # Its marker line stays first, so the next run still reviews only what changed; an older failure note is replaced.
+            if [ -n "$id" ]; then
+              {
+                sed -n 1p "$RUNNER_TEMP/review-previous.md"
+                printf '%s\n' '<!-- reins:failed -->' '> [!CAUTION]' \
+                  "> **The review of ${HEAD_SHA:0:7} failed** before writing a summary: see [the job log]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). Below: the review of an earlier push." ''
+                sed 1d "$RUNNER_TEMP/review-previous.md" | sed '/^<!-- reins:failed -->$/,/^$/d'
+              } > "$RUNNER_TEMP/review-failed.md"
+              gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/review-failed.md" > /dev/null
+            fi
+            if [ "$status" -eq 0 ]; then status=1; fi
+            exit $status
           fi
+          # inline comments before the summary: the summary's marker records them as posted, so it is saved only after the
+          # post (a run cancelled in between posts them again next time rather than never)
           if [ "$(jq '.inline.comments | length' "$RUNNER_TEMP/review.json")" -gt 0 ]; then
             jq --arg sha "$HEAD_SHA" '{commit_id: $sha, event: "COMMENT", comments: [.inline.comments[] | del(.id)]}' \
               "$RUNNER_TEMP/review.json" > "$RUNNER_TEMP/review-inline.json"
@@ -187,13 +208,18 @@ jobs:
               done
             fi
           fi
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/review.md" > /dev/null
+          else
+            gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/review.md"
+          fi
           if [ "$(jq '.inline.resolve | length' "$RUNNER_TEMP/review.json")" -gt 0 ] && [ -f "$RUNNER_TEMP/review-threads.json" ]; then
             # resolving a thread needs contents: write, which this job (it runs the PR's code) does not get: reins-resolve does it
             threads=$(jq -r --slurpfile review "$RUNNER_TEMP/review.json" '
               ($review[0].inline.resolve | map("<!-- reins:finding \(.) -->")) as $tags
-              | .data.repository.pullRequest.reviewThreads.nodes[]
+              | .[]
               | select(.isResolved | not)
-              | select(.comments.nodes[0].body as $body | any($tags[]; . as $tag | $body | contains($tag)))
+              | select((.opening.nodes[0].body // "") as $body | any($tags[]; . as $tag | $body | contains($tag)))
               | .id' "$RUNNER_TEMP/review-threads.json" | tr '\n' ' ')
             echo "resolve=$threads" >> "$GITHUB_OUTPUT"
           fi
