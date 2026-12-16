@@ -13,7 +13,7 @@ import { extractJson, findInstructions, findingId, overviewOf, singleInstruction
 import { ASSETS_URL, blocks, renderFindingsList, renderSummary, neutralize, themedImage, usageLine } from '../src/review/render.js';
 import { hunksOf, inlinePlan, placeAnchor } from '../src/review/inline.js';
 import { budgetDiff } from '../src/review/run.js';
-import { MODELS_CATALOG_URL, setupFromCatalog, upgradeToolsSteps } from '../src/install-review.js';
+import { MODELS_CATALOG_URL, READY_TYPES, setupFromCatalog, upgradeToolsSteps, withReadyTrigger } from '../src/install-review.js';
 import { reviewChecklist } from '../src/commands/review.js';
 
 const CONFIG = 'models:\n  find: google/gemini-3.8-flash\n  verify: google/gemini-3.8-flash\nopencode: 1.1.31\n';
@@ -1096,4 +1096,32 @@ test('review --executor opencode: a finding a person closed leaves the open list
   assert.deepEqual(again.inline.comments, []);
   assert.equal(again.marker.dismissed.length, 1, 'kept in the marker without --dismissed');
   assert.match((await cli(dir, ['review', '--dismissed', 'x.json'])).stderr, /go with --executor opencode/);
+});
+
+test('install --review: ready_for_review joins the pull_request trigger in every shape reins edits, nothing else changes', async () => {
+  const { parse: parseYaml } = await import('yaml');
+  const typesOf = (text) => parseYaml(text).on.pull_request.types;
+  const tail = '  push:\n    branches: [main] # kept\n\njobs: {}\n';
+  const bare = withReadyTrigger(`on:\n  pull_request: # a comment\n${tail}`);
+  assert.deepEqual(typesOf(bare.text), READY_TYPES);
+  assert.ok(bare.text.startsWith('on:\n  pull_request: # a comment\n    # ready_for_review:'), bare.text);
+  assert.ok(bare.text.endsWith(tail), 'the rest of the file is untouched');
+  const filtered = withReadyTrigger(`on:\n  pull_request:\n    branches: [main]\n${tail}`);
+  assert.deepEqual(typesOf(filtered.text), READY_TYPES);
+  assert.deepEqual(parseYaml(filtered.text).on.pull_request.branches, ['main']);
+  const flow = withReadyTrigger(`on:\n  pull_request:\n    types: [opened, synchronize] # mine\n${tail}`);
+  assert.match(flow.text, /types: \[opened, synchronize, ready_for_review\] # mine/);
+  const trailing = withReadyTrigger(`on:\n  pull_request:\n    types: [opened, synchronize,]\n${tail}`);
+  assert.deepEqual(typesOf(trailing.text), ['opened', 'synchronize', 'ready_for_review'], 'a trailing comma is not doubled');
+  assert.match(withReadyTrigger(`on:\n  pull_request:\n    types: [] # none yet\n${tail}`).text, /types: \[ready_for_review\] # none yet/);
+  assert.match(trailing.text, /types: \[opened, synchronize, ready_for_review\]/);
+  assert.match(withReadyTrigger(`on:\n  pull_request:\n    - opened\n${tail}`).note, /shape reins does not edit/, 'a list right under pull_request: a note, not an error');
+  const block = withReadyTrigger(`on:\n  pull_request:\n    types:\n      - opened\n      - labeled\n${tail}`);
+  assert.deepEqual(typesOf(block.text), ['opened', 'labeled', 'ready_for_review']);
+  assert.deepEqual(withReadyTrigger(`on:\n  pull_request:\n    types: [${READY_TYPES.join(', ')}]\n${tail}`), { text: null, note: null });
+  assert.deepEqual(withReadyTrigger('on:\n  push:\n    branches: [main]\njobs: {}\n'), { text: null, note: null }, 'no pull_request trigger: no review');
+  const listed = withReadyTrigger('on: [pull_request, push]\njobs: {}\n');
+  assert.equal(listed.text, null);
+  assert.match(listed.note, /give it `types: \[opened, synchronize, reopened, ready_for_review\]`/);
+  assert.match(withReadyTrigger('on: pull_request\njobs: {}\n').note, /shape reins does not edit/);
 });

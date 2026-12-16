@@ -332,6 +332,81 @@ export function addReviewStep(text, provider, { explicit = false, keyAdvice = tr
   return { text: updated, notes, stepAdded: true, outputAdded: !hasOutput, resolveJobAdded: !hasResolveJob };
 }
 
+export const READY_TYPES = ['opened', 'synchronize', 'reopened', 'ready_for_review'];
+const READY_COMMENT = '# ready_for_review: the AI review skips drafts, so a draft marked ready is reviewed without waiting for a push';
+
+/**
+ * The workflow's `pull_request` trigger with `ready_for_review` (2026-12-16): the review skips drafts, and without that
+ * type a draft marked ready waited for its next push. Edited as text, so nothing else in the file changes.
+ * @param {string} text the workflow
+ * @returns {{ text: string | null, note: string | null }} text: the workflow with the type added, null when it has it
+ *   (or has no pull_request trigger); note: a trigger written in a shape reins does not edit
+ */
+export function withReadyTrigger(text) {
+  const result = readyTriggerEdit(text);
+  if (result.text === null) return result;
+  // a shape the edit got wrong (it found a trailing comma once: reins PR #15) is never written: the note instead
+  const check = parseDocument(result.text);
+  const types = check.errors.length ? null : check.toJS()?.on?.pull_request?.types;
+  return Array.isArray(types) && types.includes('ready_for_review') ? result : { text: null, note: manualTriggerNote() };
+}
+
+function manualTriggerNote() {
+  return `${WORKFLOW_FILE}: its pull_request trigger is written in a shape reins does not edit; give it \`types: [${READY_TYPES.join(', ')}]\` so a draft marked ready for review gets its AI review.`;
+}
+
+/** withReadyTrigger's text edit, before its check. */
+function readyTriggerEdit(text) {
+  const doc = parseDocument(text);
+  const on = doc.get('on', true);
+  const manual = manualTriggerNote();
+  const lineStart = (offset) => text.lastIndexOf('\n', offset - 1) + 1;
+  const lineEnd = (offset) => { const end = text.indexOf('\n', offset); return end === -1 ? text.length : end; };
+  const columnOf = (offset) => offset - lineStart(offset);
+  const insertAfterLine = (offset, lines) => {
+    const end = lineEnd(offset);
+    return `${text.slice(0, end)}\n${lines.join('\n')}${text.slice(end)}`;
+  };
+  if (!on || typeof on !== 'object') return { text: null, note: null };
+  if (!on.items || on.items.some((item) => item.key === undefined)) {
+    // `on: pull_request` or `on: [pull_request, push]`: rewriting it as a map is the person's call
+    const names = (on.items ?? [on]).map((item) => String(item.value ?? item));
+    return { text: null, note: names.includes('pull_request') ? manual : null };
+  }
+  const pair = on.items.find((item) => String(item.key?.value ?? item.key) === 'pull_request');
+  if (!pair) return { text: null, note: null };
+  const childColumn = columnOf(pair.key.range[0]) + 2;
+  const indent = ' '.repeat(childColumn);
+  const value = pair.value;
+  // `pull_request:` with nothing under it: GitHub's default types, without ready_for_review
+  if (value === null || (value.value === null && !value.items)) {
+    return { text: insertAfterLine(pair.key.range[0], [`${indent}${READY_COMMENT}`, `${indent}types: [${READY_TYPES.join(', ')}]`]), note: null };
+  }
+  // a flow map, or a list right under pull_request (no key on its items): not a shape reins edits
+  if (!value.items || value.flow || value.items.some((item) => !item.key)) return { text: null, note: manual };
+  const types = value.items.find((item) => String(item.key?.value) === 'types');
+  if (!types) {
+    // branches or paths filters with the default types: the types line goes first, at their indent
+    const first = value.items[0].key.range[0];
+    const lines = [`${READY_COMMENT}`, `types: [${READY_TYPES.join(', ')}]`].map((line) => ' '.repeat(columnOf(first)) + line);
+    return { text: `${text.slice(0, lineStart(first))}${lines.join('\n')}\n${text.slice(lineStart(first))}`, note: null };
+  }
+  const list = types.value;
+  if (!list?.items) return { text: null, note: manual };
+  if (list.items.some((item) => String(item.value) === 'ready_for_review')) return { text: null, note: null };
+  if (list.flow) {
+    // `types: [opened, synchronize]`: the new type before the closing bracket
+    const close = text.lastIndexOf(']', list.range[1]);
+    // `[opened, synchronize,]`: its trailing comma is the separator already
+    const separator = !list.items.length ? '' : text.slice(0, close).trimEnd().endsWith(',') ? ' ' : ', ';
+    return { text: `${text.slice(0, close)}${separator}ready_for_review${text.slice(close)}`, note: null };
+  }
+  // a block list: one more `- ready_for_review` line after its last item, at its indent
+  const last = list.items.at(-1);
+  const dash = text.lastIndexOf('-', last.range[0]);
+  return { text: insertAfterLine(last.range[0], [`${' '.repeat(columnOf(dash))}- ready_for_review`]), note: null };
+}
+
 /** The provider of an opencode model id (`google/gemini-…` → google), when reins knows its key. */
 export const providerOfModel = (model) => Object.keys(PROVIDERS).find((name) => String(model ?? '').startsWith(`${name}/`)) ?? null;
 
@@ -412,14 +487,21 @@ export function installReview(root, { provider: requested, model: fromCatalog, d
   if (configText === null && !asked && added.handKeys) {
     throw new CliError(`The "${REVIEW_STEP_NAME}" step in ${WORKFLOW_FILE} maps ${added.handKeys.join(', ')}, not ${setup.key}: name its provider's model, for example \`reins install --review --model deepseek/deepseek-v4-flash\` (as models.dev names it), so the config matches that key. Nothing was written.`);
   }
+  // the trigger the review needs, on the workflow as this run leaves it
+  const trigger = withReadyTrigger(added.text ?? workflow);
+  if (trigger.note) notes.push(trigger.note);
+  if (trigger.text !== null) {
+    write(WORKFLOW_FILE, trigger.text);
+    actions.push(`CI workflow: ${dryRun ? 'would add' : 'added'} ready_for_review to the pull_request trigger of ${WORKFLOW_FILE}, so a draft marked ready gets its AI review`);
+  }
   if (added.text === null) actions.push(`CI workflow: ${WORKFLOW_FILE} already has the "${REVIEW_STEP_NAME}" step (kept)`);
   else if (added.keySwitched || added.toolsAdded || added.checkSynced) {
-    write(WORKFLOW_FILE, added.text);
+    if (trigger.text === null) write(WORKFLOW_FILE, added.text);
     if (added.keySwitched) actions.push(`CI workflow: ${dryRun ? 'would map' : 'mapped'} ${setup.key} in the "${REVIEW_STEP_NAME}" step of ${WORKFLOW_FILE}${added.toolsAdded || added.checkSynced ? '' : ' (nothing else changed)'}`);
     if (added.checkSynced) actions.push(`CI workflow: ${dryRun ? 'would point' : 'pointed'} the "${TOOLS_STEP_NAME}" key check at ${added.mapped}, the key the "${REVIEW_STEP_NAME}" step maps`);
     if (added.toolsAdded) actions.push(`CI workflow: ${dryRun ? 'would keep' : 'keeps'} opencode in the Actions cache: ${dryRun ? 'would add' : 'added'} the "${TOOLS_STEP_NAME}" steps before the "${REVIEW_STEP_NAME}" step of ${WORKFLOW_FILE}`);
   } else {
-    write(WORKFLOW_FILE, added.text);
+    if (trigger.text === null) write(WORKFLOW_FILE, added.text);
     const parts = [`the "${REVIEW_STEP_NAME}" step`, added.outputAdded && "its job's `outputs`", added.resolveJobAdded && `the ${RESOLVE_JOB} job`].filter(Boolean);
     actions.push(`CI workflow: ${dryRun ? 'would add' : 'added'} ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0]} to ${WORKFLOW_FILE} (nothing else changed)`);
   }

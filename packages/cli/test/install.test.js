@@ -34,7 +34,7 @@ test('husky repo: sources, .gitignore, script, hook, CI workflow and sync, in on
   assert.ok(statSync(path.join(dir, '.husky/pre-commit')).mode & 0o100);
 
   const wf = parse(read(dir, '.github/workflows/reins.yml'));
-  assert.deepEqual(wf.on, { pull_request: null, push: { branches: ['main'] } });
+  assert.deepEqual(wf.on, { pull_request: { types: ['opened', 'synchronize', 'reopened', 'ready_for_review'] }, push: { branches: ['main'] } });
   const runs = wf.jobs.reins.steps.map((s) => s.run ?? s.uses);
   assert.deepEqual(runs.slice(0, 4), ['actions/checkout@v4', 'actions/setup-node@v4', 'npm ci', 'npx reins check']);
   assert.deepEqual(wf.permissions, { contents: 'read', 'pull-requests': 'write', issues: 'write' });
