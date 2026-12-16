@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- **The AI review installs opencode 1.19.6, not 1.1.31.** The config template pinned a version from months ago, so every repo that turned the review on started with it. The new version was checked with a full review and a permissions probe (read-only, `bash` only for `reins impact`, the repo's own opencode config and skills ignored, no hidden title calls). A repo that already has the review keeps its pinned version: change the `opencode:` line of `.reins/review/config.yml` to `1.19.6`; the CI step installs it on the next run. With 1.1.31, a review through OpenRouter with an Anthropic model always failed with "Provider returned error" (its bundled OpenRouter provider rebuilt the model's signed thinking blocks after a tool call); 1.19.6 completes it (found by repvue-employer).
+- **`reins doctor` warns when the review's opencode pin is older than the one reins was checked with.** After `npx reins update`, the doctor compares `.reins/review/config.yml` with reins' config template and names the version to set. No network: it never recommends a version reins has not checked.
+- **A failed review says why.** The comment and the job log now carry the provider's HTTP status and its message; behind OpenRouter, also the upstream provider's own message, which OpenRouter keeps out of its "Provider returned error" (in repvue-employer the cause was only in opencode's local log). When the fallback model takes over, the job log keeps the first model's error.
+- **Five fixes to the workflow's AI review step**, all found by reins' own review on repvue-employer:
+  - every review thread is read, not only the first 100, so a dismissal or a fixed finding past 100 threads is no longer missed;
+  - a dismissal's reason is the thread's latest reply, not the 50th comment;
+  - the inline comments are posted before the summary is saved, because the summary records them as posted: a run cancelled in between used to lose them for good; a finding that already has an open thread is not posted again, while one fixed and then back gets a new thread (each time it comes back), so a regression is never silent;
+  - when reins stops before writing a summary (a config error, a crash) or the review threads cannot be read, the previous summary gets a "review failed, see the job log" note on top instead of looking current; a failed threads read used to drop every dismissal without a word;
+  - only threads the workflow opened count as findings: a person's thread that quotes a finding tag is never resolved by the bot;
+  - when the tools step checks another secret than the one the review step maps, the job log says so (opencode was installed without the cache on every run, silently).
+
+  A repo that already has the review keeps its old step: `install --review` never rewrites a step that is there. To get the fixes, delete the AI review steps of `.github/workflows/reins.yml` (from the `# AI review (optional)` comment to the end of the "AI review" step, keeping any step after it) and run `npx reins install --review --model <your config's models.find>` (for example `--model openrouter/anthropic/claude-haiku-5.5`): with a model reins has no shortcut for, plain `install --review` stops, because it would not know which key to map. `--model` sets both `find` and `verify` to that model: if your `verify` used another one, set its line again afterwards (same provider, or the step maps only the first one's key).
+
 ## 0.26.0 · 2026-12-14
 
 Finished tasks close by themselves: once a branch is merged, merge commit or squash, the next `reins resume` closes its task and says so, so new sessions stop seeing tasks nobody closed. `install --review` no longer writes a workflow GitHub cannot read.

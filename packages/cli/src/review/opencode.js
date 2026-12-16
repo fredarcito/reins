@@ -10,6 +10,7 @@ import path from 'node:path';
  * its `new --force` subcommand overwrites a note, and the notes of the reviewed files are already in the instructions.
  * The `title` agent is off: opencode otherwise sends the whole instructions twice per pass to its small model (a session
  * title and a message summary nobody reads), and those calls emit no `step_finish`, so their cost never reached the summary.
+ * The `skill` tool (opencode 1.19) is off: it loads skills from the machine's ~/.agents/skills, outside the review's control.
  */
 export const OPENCODE_CONFIG = {
   $schema: 'https://opencode.ai/config.json',
@@ -17,10 +18,11 @@ export const OPENCODE_CONFIG = {
   share: 'disabled',
   mcp: {},
   agent: { title: { disable: true } },
-  tools: { write: false, edit: false, patch: false, webfetch: false, todowrite: false, todoread: false, task: false },
+  tools: { write: false, edit: false, patch: false, webfetch: false, todowrite: false, todoread: false, task: false, skill: false },
   permission: {
     edit: 'deny',
     webfetch: 'deny',
+    skill: 'deny',
     external_directory: 'deny',
     bash: { '*': 'deny', 'npx reins impact *': 'allow' },
   },
@@ -54,6 +56,50 @@ export function opencodeEnv(env, configHome) {
  * @typedef {{ text: string, tokens: Tokens, cost: number, steps: number, error: string | null }} PassEvents
  */
 
+/** The longest provider error kept for the summary and the job log: enough for the cause, never a whole response. */
+const PROVIDER_ERROR_MAX = 400;
+
+/** A JSON text as an object, or null when it is not one. */
+function parseJsonObject(text) {
+  if (typeof text !== 'string') return text && typeof text === 'object' ? text : null;
+  try {
+    const parsed = JSON.parse(text);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The upstream provider's own message, which a router like OpenRouter keeps in `error.metadata.raw` of its response
+ * body while its top-level message only says "Provider returned error". Null when the body carries none.
+ * @param {unknown} responseBody
+ */
+function upstreamMessage(responseBody) {
+  const metadata = parseJsonObject(responseBody)?.error?.metadata;
+  if (!metadata || metadata.raw == null) return null;
+  const raw = parseJsonObject(metadata.raw);
+  const found = raw ? (raw.error?.message ?? raw.message ?? raw) : metadata.raw;
+  const message = typeof found === 'string' ? found : JSON.stringify(found); // an object message is shown, not `[object Object]`
+  return metadata.provider_name ? `${metadata.provider_name}: ${message}` : message;
+}
+
+/**
+ * One line that says why a pass failed: the HTTP status, opencode's message and, when a router wrapped it, the
+ * upstream provider's message. Cut to PROVIDER_ERROR_MAX characters.
+ * @param {any} error the `error` of an opencode error event
+ */
+export function describeError(error) {
+  const data = error?.data ?? {};
+  // an empty message still names a failure: runPass tells a failed run by a non-empty error
+  const message = String(data.message || error?.message || error?.name || 'unknown error');
+  const upstream = upstreamMessage(data.responseBody);
+  const status = Number.isInteger(data.statusCode) ? `HTTP ${data.statusCode}: ` : '';
+  const line = `${status}${message}${upstream && !message.includes(upstream) ? ` (${upstream})` : ''}`.replace(/\s+/g, ' ').trim();
+  const characters = Array.from(line); // by code point: a cut never splits an emoji into a lone surrogate
+  return characters.length > PROVIDER_ERROR_MAX ? `${characters.slice(0, PROVIDER_ERROR_MAX - 1).join('')}…` : line;
+}
+
 /**
  * Reads opencode's JSON event stream (one JSON object per line). The answer is the text after the last tool call.
  * @param {string} stdout
@@ -86,7 +132,7 @@ export function parseEvents(stdout) {
       tokens.cacheWrite += Number(used.cache?.write) || 0;
       cost += Number(part.cost) || 0;
     } else if (event.type === 'error') {
-      error = String(event.error?.data?.message ?? event.error?.message ?? event.error?.name ?? 'unknown error');
+      error = describeError(event.error);
     }
   }
   return { text: texts.join('\n').trim(), tokens, cost, steps, error };

@@ -57,7 +57,11 @@ function runStage(stage, instructions, { root, config, env, warn }, usage) {
   };
   let run = attempt(config.models[stage === 'verify' ? 'verify' : 'find']);
   if (run.missing) return { run, json: null };
-  if (!run.ok && run.providerError && config.models.fallback) run = attempt(config.models.fallback);
+  if (!run.ok && run.providerError && config.models.fallback) {
+    // the first failure would be lost once the fallback answers: the job log keeps it
+    warn?.(`! warning  the ${stage} pass failed with ${run.model} (${run.error}); retrying with ${config.models.fallback}`);
+    run = attempt(config.models.fallback);
+  }
   if (!run.ok) return { run, json: null };
   // what an answer without JSON looked like, for the CI log: its size and how it ended (cut by a limit, or prose only)
   const noJson = (text) => warn?.(`! warning  the ${stage} pass answered without a valid JSON block (${text.length} characters); it ended with: ${JSON.stringify(text.slice(-300))}`);
@@ -191,6 +195,7 @@ export async function reviewWithOpencode(ctx, collected) {
   const fail = (what, run, partial = []) => {
     result.status = 'incomplete';
     result.message = `The ${what} did not complete (${run.model}): ${run.error}. ${partial.length ? 'Below: what it found, not verified.' : 'This is not a clean review.'}`;
+    ctx.err?.(`! warning  the ${what} did not complete (${run.model}): ${run.error}`); // the job log, beside the comment
     result.findings = [...carried, ...recheck.map((f) => ({ ...f, previous: true })), ...partial];
     // Keep the previous marker: the next run reviews these files again.
     result.marker = previous ? { ...previous, dismissed: [...dismissed.values()] } : { v: 1, sha: '', files: {}, open: [], dismissed: [...dismissed.values()] };
