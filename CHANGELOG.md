@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.27.1 · 2026-12-16
+
+The AI review step handles more of the ways GitHub's API can fail: it never posts a second summary, a review that stops early marks the last one as out of date, and inline comments are not posted twice. A draft marked ready for review now gets its review without waiting for a push; `install --review` adds that trigger to an installed workflow.
+
+```bash
+npx reins update
+# with the AI review on: delete the AI review steps of .github/workflows/reins.yml (from "# AI review (optional)"
+# to the end of the "AI review" step), then
+npx reins install --review --model <your config's models.find>
+```
 
 - **A draft marked ready for review gets its AI review.** The workflow ran only on `opened`, `synchronize` and `reopened`, and the review skips drafts, so a PR opened as a draft waited for its next push. The template now also runs on `ready_for_review`, and `npx reins install --review` adds that type to an installed workflow's `pull_request` trigger (as text: the rest of the file stays; a trigger written as `on: pull_request` or a list gets a note instead).
 - **The AI review step: three more failure paths.** A failed listing of the PR's comments read as "no previous summary", so the run posted a second summary and brought back dismissed findings; now the step stops with an error. A failure before the review itself (the checkout, the opencode install, say a pinned version npm cannot find) left the last push's summary looking current; now any failure before the new summary is saved puts the "review failed" note on it. When the one-review post of the inline comments failed after GitHub had created it (a timeout), the one-by-one fallback posted them all again; now it skips the findings the workflow already commented on that commit, and posts none when it cannot list them (they are in the summary). To get it: delete the AI review steps of `.github/workflows/reins.yml` and run `npx reins install --review --model <your config's models.find>`. If the step mapped its key from a secret with another name (`OPENAI_API_KEY: ${{ secrets.MY_KEY }}`), put that line back after the install: the new step maps the secret of the same name.
