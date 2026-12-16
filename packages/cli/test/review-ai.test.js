@@ -8,7 +8,7 @@ import path from 'node:path';
 import { cli, git, tempDir } from './helpers.js';
 import { parseReviewConfig } from '../src/review/config.js';
 import { hashFileDiff, parseMarker, planRange, renderMarker, splitDiff, unquoteGitPath } from '../src/review/marker.js';
-import { OPENCODE_CONFIG, parseEvents } from '../src/review/opencode.js';
+import { OPENCODE_CONFIG, describeError, parseEvents } from '../src/review/opencode.js';
 import { extractJson, findInstructions, findingId, overviewOf, singleInstructions, validateFindings, verifyInstructions } from '../src/review/passes.js';
 import { ASSETS_URL, blocks, renderFindingsList, renderSummary, neutralize, themedImage, usageLine } from '../src/review/render.js';
 import { hunksOf, inlinePlan, placeAnchor } from '../src/review/inline.js';
@@ -119,6 +119,24 @@ test('opencode events: final text after the last tool call, tokens and cost summ
   assert.ok(Math.abs(parsed.cost - 0.012) < 1e-9);
   assert.equal(parsed.error, null);
   assert.equal(parseEvents(JSON.stringify({ type: 'error', error: { name: 'APIError', data: { message: 'prepayment credits are depleted' } } })).error, 'prepayment credits are depleted');
+});
+
+test('passes: a provider error names its status and the upstream message a router wraps', () => {
+  // OpenRouter (repvue-employer, 2026-12-16): the top-level message hid the cause, kept only in error.metadata.raw
+  const upstream = { type: 'error', error: { type: 'invalid_request_error', message: 'messages.3.content.1: thinking or redacted_thinking blocks in the latest assistant message cannot be modified' } };
+  const openRouter = { name: 'APIError', data: { message: 'Provider returned error', statusCode: 400, responseBody: JSON.stringify({ error: { message: 'Provider returned error', code: 400, metadata: { raw: JSON.stringify(upstream), provider_name: 'Anthropic' } } }) } };
+  assert.equal(describeError(openRouter), 'HTTP 400: Provider returned error (Anthropic: messages.3.content.1: thinking or redacted_thinking blocks in the latest assistant message cannot be modified)');
+  // a raw that is not JSON is kept as text; no status, no wrapper: the message alone
+  const plainRaw = { data: { message: 'Provider returned error', responseBody: '{"error":{"metadata":{"raw":"upstream timed out\\nretry later"}}}' } };
+  assert.equal(describeError(plainRaw), 'Provider returned error (upstream timed out retry later)');
+  // the direct provider already names the cause: the body adds nothing
+  const direct = { name: 'APIError', data: { message: 'invalid x-api-key', statusCode: 401, responseBody: '{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}' } };
+  assert.equal(describeError(direct), 'HTTP 401: invalid x-api-key');
+  assert.equal(describeError({ name: 'UnknownError' }), 'UnknownError');
+  // a long upstream body is cut, so the summary never carries a whole response
+  const long = describeError({ data: { message: 'Provider returned error', responseBody: JSON.stringify({ error: { metadata: { raw: 'x'.repeat(2000) } } }) } });
+  assert.equal(long.length, 400);
+  assert.ok(long.endsWith('…'));
 });
 
 test('passes: last JSON block wins; findings validated, unknown files dropped, duplicates merged', () => {
@@ -508,6 +526,7 @@ test('review --executor opencode: fallback model on a provider error; no JSON tw
   assert.match(fallback.stdout, /\*\*\$0\.01\*\* this push · 2 models<\/sub>/, 'the failed attempt and the fallback');
   assert.match(fallback.stdout, /<sub>find \(gemini-3\.8-flash\) 1 step, find \(openai\/gpt-oss-120b\) 1 step · /, 'each pass names its model');
   assert.match(fallback.stdout, /y changed meaning/);
+  assert.match(fallback.stderr, /! warning {2}the find pass failed with google\/gemini-3\.8-flash \(credits depleted\); retrying with groq\/openai\/gpt-oss-120b/, 'the first failure stays in the job log');
 
   const nojson = await cli(dir, ['review', '--executor', 'opencode', '--base', 'main', '--json'], { env: { ...env, FAKE_MODE: 'nojson' } });
   assert.equal(nojson.code, 2);
@@ -516,6 +535,7 @@ test('review --executor opencode: fallback model on a provider error; no JSON tw
   assert.match(report.message, /The review did not complete \(google\/gemini-3\.8-flash\): the answer had no valid JSON block, twice\. This is not a clean review\./);
   assert.match(report.summary, /\*\*Not completed\.\*\* The review did not complete/);
   assert.deepEqual(report.marker.files, {}, 'the next run reviews everything again');
+  assert.match(nojson.stderr, /! warning {2}the review did not complete \(google\/gemini-3\.8-flash\): the answer had no valid JSON block, twice/, 'the job log says why, not only the comment');
 });
 
 test('review --executor opencode: opencode missing gives the pinned install line', async () => {

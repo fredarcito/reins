@@ -54,6 +54,47 @@ export function opencodeEnv(env, configHome) {
  * @typedef {{ text: string, tokens: Tokens, cost: number, steps: number, error: string | null }} PassEvents
  */
 
+/** The longest provider error kept for the summary and the job log: enough for the cause, never a whole response. */
+const PROVIDER_ERROR_MAX = 400;
+
+/** A JSON text as an object, or null when it is not one. */
+function parseJsonObject(text) {
+  if (typeof text !== 'string') return text && typeof text === 'object' ? text : null;
+  try {
+    const parsed = JSON.parse(text);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The upstream provider's own message, which a router like OpenRouter keeps in `error.metadata.raw` of its response
+ * body while its top-level message only says "Provider returned error". Null when the body carries none.
+ * @param {unknown} responseBody
+ */
+function upstreamMessage(responseBody) {
+  const metadata = parseJsonObject(responseBody)?.error?.metadata;
+  if (!metadata || metadata.raw == null) return null;
+  const raw = parseJsonObject(metadata.raw);
+  const message = raw ? (raw.error?.message ?? raw.message ?? JSON.stringify(raw)) : String(metadata.raw);
+  return metadata.provider_name ? `${metadata.provider_name}: ${message}` : String(message);
+}
+
+/**
+ * One line that says why a pass failed: the HTTP status, opencode's message and, when a router wrapped it, the
+ * upstream provider's message. Cut to PROVIDER_ERROR_MAX characters.
+ * @param {any} error the `error` of an opencode error event
+ */
+export function describeError(error) {
+  const data = error?.data ?? {};
+  const message = String(data.message ?? error?.message ?? error?.name ?? 'unknown error');
+  const upstream = upstreamMessage(data.responseBody);
+  const status = Number.isInteger(data.statusCode) ? `HTTP ${data.statusCode}: ` : '';
+  const line = `${status}${message}${upstream && !message.includes(upstream) ? ` (${upstream})` : ''}`.replace(/\s+/g, ' ').trim();
+  return line.length > PROVIDER_ERROR_MAX ? `${line.slice(0, PROVIDER_ERROR_MAX - 1)}…` : line;
+}
+
 /**
  * Reads opencode's JSON event stream (one JSON object per line). The answer is the text after the last tool call.
  * @param {string} stdout
@@ -86,7 +127,7 @@ export function parseEvents(stdout) {
       tokens.cacheWrite += Number(used.cache?.write) || 0;
       cost += Number(part.cost) || 0;
     } else if (event.type === 'error') {
-      error = String(event.error?.data?.message ?? event.error?.message ?? event.error?.name ?? 'unknown error');
+      error = describeError(event.error);
     }
   }
   return { text: texts.join('\n').trim(), tokens, cost, steps, error };

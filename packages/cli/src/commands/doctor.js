@@ -9,6 +9,7 @@ import { baseBranch } from '../base.js';
 import { sessionId } from '../notebooks.js';
 import { seenBy } from '../notes-seen.js';
 import { readImporters } from '../impact-map.js';
+import { CONFIG_FILE as REVIEW_CONFIG_FILE, opencodeBehind } from '../review/config.js';
 
 export const options = {
   strict: { type: 'boolean' },
@@ -21,7 +22,8 @@ export const help = `Usage: reins doctor [options]
 Local, informational checks of the workflow: the current task's level vs. its diff (since the commit on its
 triage line, or the branch diff when the line has none), AGENTS.md size, the format of every progress notebook
 of the branch, the module notes of what the branch touched (missing, not updated, still a draft, too long) and, for every
-note, paths that match no file and files it names that no longer exist. Never blocks (exit 0) unless --strict. Not meant for CI or git hooks: it is skipped when CI is set.
+note, paths that match no file and files it names that no longer exist; with the AI review on, an opencode pin older than
+the one reins was checked with. Never blocks (exit 0) unless --strict. Not meant for CI or git hooks: it is skipped when CI is set.
 Thresholds: ${DOCTOR_FILE}.
 
 Options:
@@ -132,6 +134,9 @@ export function doctorResult(root, values, env) {
     // the notes this agent session received; a person's terminal or CI has no session and skips note-unseen
     seenNotes: seenBy(root, sessionId(env)),
   });
+
+  const behind = opencodeBehind(root);
+  if (behind) notes.push(`${REVIEW_CONFIG_FILE} pins opencode ${behind.pinned}, older than ${behind.verified}, the version this reins was checked with: change its opencode: line to ${behind.verified} (the AI review installs it on its next run).`);
 
   // a task is only "current" while it has changes: once its work landed, its lines are stale and an older line
   // (written before lines had a commit) would otherwise read as an open task with nothing to close

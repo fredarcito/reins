@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **The AI review installs opencode 1.19.6, not 1.1.31.** The config template pinned a version from months ago, so every repo that turned the review on started with it. The new version was checked with a full review and a permissions probe (read-only, `bash` only for `reins impact`, the repo's own opencode config and skills ignored, no hidden title calls). A repo that already has the review keeps its pinned version: change the `opencode:` line of `.reins/review/config.yml` to `1.19.6`; the CI step installs it on the next run. With 1.1.31, a review through OpenRouter with an Anthropic model always failed with "Provider returned error" (its bundled OpenRouter provider rebuilt the model's signed thinking blocks after a tool call); 1.19.6 completes it (found by repvue-employer).
+- **`reins doctor` warns when the review's opencode pin is older than the one reins was checked with.** After `npx reins update`, the doctor compares `.reins/review/config.yml` with reins' config template and names the version to set. No network: it never recommends a version reins has not checked.
+- **A failed review says why.** The comment and the job log now carry the provider's HTTP status and its message; behind OpenRouter, also the upstream provider's own message, which OpenRouter keeps out of its "Provider returned error" (in repvue-employer the cause was only in opencode's local log). When the fallback model takes over, the job log keeps the first model's error.
+
 ## 0.26.0 · 2026-12-14
 
 Finished tasks close by themselves: once a branch is merged, merge commit or squash, the next `reins resume` closes its task and says so, so new sessions stop seeing tasks nobody closed. `install --review` no longer writes a workflow GitHub cannot read.

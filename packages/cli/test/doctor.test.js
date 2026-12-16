@@ -70,6 +70,24 @@ test('checks the current branch notebook and AGENTS.md', async () => {
   assert.match(r.stdout, /agents-size {2}AGENTS\.md/);
 });
 
+test('warns when the AI review pins an opencode older than the one reins was checked with', async () => {
+  const dir = workingRepo();
+  mkdirSync(path.join(dir, '.reins/core/review'), { recursive: true });
+  mkdirSync(path.join(dir, '.reins/review'), { recursive: true });
+  write(dir, '.reins/core/review/config.example.yml', 'models:\n  find: anthropic/claude-haiku-5-5\nopencode: 1.19.6\n');
+  const pinned = (version) => write(dir, '.reins/review/config.yml', `models:\n  find: openrouter/anthropic/claude-haiku-5.5\nopencode: ${version}\n`);
+  const warning = /\.reins\/review\/config\.yml pins opencode 1\.1\.31, older than 1\.19\.6, the version this reins was checked with: change its opencode: line to 1\.19\.6/;
+
+  pinned('1.1.31');
+  assert.match((await cli(dir, ['doctor'])).stdout, warning);
+  for (const current of ['1.19.6', '1.20.0', '"1.19.6"']) {
+    pinned(current);
+    assert.doesNotMatch((await cli(dir, ['doctor'])).stdout, /pins opencode/, `${current} is not behind`);
+  }
+  pinned('latest');
+  assert.doesNotMatch((await cli(dir, ['doctor'])).stdout, /pins opencode/, 'an invalid config is reins review\'s to report');
+});
+
 test('never runs in CI, even with --strict', async () => {
   const dir = workingRepo();
   const r = await cli(dir, ['doctor', '--strict'], { env: { CI: 'true' } });

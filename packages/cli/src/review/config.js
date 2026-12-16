@@ -53,8 +53,8 @@ export function parseReviewConfig(text) {
   const fallback = modelOf('fallback', false);
 
   const opencode = raw.opencode === undefined ? null : String(raw.opencode);
-  if (opencode === null) errors.push('opencode: required, the opencode version the CI step installs (for example 1.1.31)');
-  else if (!VERSION_RE.test(opencode)) errors.push(`opencode: must be an exact version like 1.1.31 (got ${JSON.stringify(raw.opencode)})`);
+  if (opencode === null) errors.push('opencode: required, the opencode version the CI step installs (for example 1.19.6)');
+  else if (!VERSION_RE.test(opencode)) errors.push(`opencode: must be an exact version like 1.19.6 (got ${JSON.stringify(raw.opencode)})`);
 
   const positiveNumber = (key, fallbackValue, { integer = false } = {}) => {
     const value = raw[key];
@@ -112,4 +112,27 @@ export function parseReviewConfig(text) {
 export function loadReviewConfig(root) {
   const text = readText(root, CONFIG_FILE);
   return text === null || text === undefined ? null : parseReviewConfig(text);
+}
+
+/** Compares two exact versions by their numbers (a pre-release suffix is ignored): negative when `left` is older. */
+export function compareVersions(left, right) {
+  const numbers = (version) => version.split(/[-+]/)[0].split('.').map(Number);
+  const [a, b] = [numbers(left), numbers(right)];
+  for (let index = 0; index < 3; index++) if (a[index] !== b[index]) return a[index] - b[index];
+  return 0;
+}
+
+/**
+ * The repo's opencode pin when it is older than the one reins was checked with: the pin of the config template in
+ * .reins/core/ (refreshed by `reins update`). A repo keeps its own pin, so an old one stays after every update.
+ * @param {string} root
+ * @returns {{ pinned: string, verified: string } | null} null when the review is off, its config is invalid, or the pin is current
+ */
+export function opencodeBehind(root) {
+  const pinned = loadReviewConfig(root)?.config?.opencode;
+  const template = readText(root, CONFIG_TEMPLATE);
+  if (!pinned || typeof template !== 'string') return null;
+  const verified = parseReviewConfig(template).config?.opencode;
+  if (!verified || compareVersions(pinned, verified) >= 0) return null;
+  return { pinned, verified };
 }
