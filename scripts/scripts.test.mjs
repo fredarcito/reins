@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { lint, importSpecifiers } from './lint.mjs';
 import { renameScope } from './rename-scope.mjs';
+import { releaseNotes } from './release-notes.mjs';
 
 /** Builds a minimal fake repo. files: { relativePath: content } */
 function fakeRepo(files) {
@@ -103,4 +104,45 @@ test('renameScope rewrites names and imports, skips history and longer scopes', 
 
 test('renameScope rejects invalid scopes', () => {
   assert.throws(() => renameScope(fakeRepo(base()), 'acme'), /Invalid scope/);
+});
+
+test('releaseNotes copies the version section as written, up to the next "## "', () => {
+  const changelog = '# Changelog\n\n## Unreleased\n\n- next\n\n## 0.2.0 · 2026-12-14\n\nSummary.\n\n### Fixed\n- a\n\n## 0.1.0 · 2026-12-01\n\n- first\n';
+  assert.equal(releaseNotes(changelog, 'v0.2.0'), '# Changelog\n\n## 0.2.0 · 2026-12-14\n\nSummary.\n\n### Fixed\n- a\n');
+  assert.equal(releaseNotes(changelog, '0.1.0'), '# Changelog\n\n## 0.1.0 · 2026-12-01\n\n- first\n');
+  assert.equal(releaseNotes(changelog, '0.1'), null);
+  assert.equal(releaseNotes(changelog, '0.3.0'), null);
+});
+
+test('releaseNotes keeps a "## " line inside a fenced code block', () => {
+  const changelog = '## 0.2.0 · 2026-12-14\n\n```bash\n## install\nnpx reins update\n```\n\n- a\n\n## 0.1.0 · 2026-12-01\n';
+  assert.equal(releaseNotes(changelog, '0.2.0'), '# Changelog\n\n## 0.2.0 · 2026-12-14\n\n```bash\n## install\nnpx reins update\n```\n\n- a\n');
+});
+
+test('releaseNotes closes a fence only with the same character and at least its length', () => {
+  const longer = '## 0.2.0 · 2026-12-14\n\n````markdown\n```\n## not a heading\n````\n\n## 0.1.0 · 2026-12-01\n\n- old\n';
+  assert.equal(releaseNotes(longer, '0.2.0'), '# Changelog\n\n## 0.2.0 · 2026-12-14\n\n````markdown\n```\n## not a heading\n````\n');
+  const mixed = '## 0.2.0 · 2026-12-14\n\n```bash\n~~~\n## install\n```\n\n## 0.1.0 · 2026-12-01\n';
+  assert.equal(releaseNotes(mixed, '0.2.0'), '# Changelog\n\n## 0.2.0 · 2026-12-14\n\n```bash\n~~~\n## install\n```\n');
+});
+
+test('releaseNotes refuses a fence left open over the next version', () => {
+  const unclosed = '## 0.2.0 · 2026-12-14\n\n```bash\nnpx reins update\n\n## 0.1.0 · 2026-12-01\n\n- old\n';
+  assert.throws(() => releaseNotes(unclosed, '0.2.0'), /line 6: the version heading "## 0\.1\.0 · 2026-12-01" is inside a code block/);
+  const atEnd = '## 0.2.0 · 2026-12-14\n\n```bash\nnpx reins update\n';
+  assert.throws(() => releaseNotes(atEnd, '0.2.0'), /never closed/);
+  const closedTooLate = '## 0.2.0 · 2026-12-14\n\n```\nx\n\n## 0.1.0 · 2026-12-01\n\n```bash\nnpx reins update\n```\n\n## 0.0.1 · 2026-11-01\n';
+  assert.throws(() => releaseNotes(closedTooLate, '0.2.0'), /"## 0\.1\.0 · 2026-12-01" is inside a code block/);
+  assert.throws(() => releaseNotes(closedTooLate, '0.1.0'), /"## 0\.1\.0 · 2026-12-01" is inside a code block/);
+});
+
+test('releaseNotes refuses a version heading shown as an example in a code block, and says how to write it', () => {
+  // the same shape as a fence closed too late: refused whatever the example's version or date
+  const example = '## 0.2.0 · 2026-12-14\n\n```markdown\n## 0.1.0 · 2026-01-01\n```\n\n- Current change.\n\n## 0.1.0 · 2026-12-01\n\n- Previous change.\n';
+  assert.throws(() => releaseNotes(example, '0.2.0'), /line 4: the version heading "## 0\.1\.0 · 2026-01-01" is inside a code block\. Close the code block before it; if it is an example, write it another way/);
+  assert.equal(releaseNotes(example, '0.1.0'), '# Changelog\n\n## 0.1.0 · 2026-12-01\n\n- Previous change.\n', 'other sections still work');
+  const onlyExample = '## 0.2.0 · 2026-12-14\n\n```markdown\n## 0.9.0 · 2026-01-01\n```\n';
+  assert.throws(() => releaseNotes(onlyExample, '0.9.0'), /line 4: the version heading "## 0\.9\.0 · 2026-01-01" is inside a code block/);
+  const written = '## 0.2.0 · 2026-12-14\n\n```markdown\n    ## 0.1.0 · 2026-01-01\n```\n\n- Current change.\n';
+  assert.equal(releaseNotes(written, '0.2.0'), '# Changelog\n\n## 0.2.0 · 2026-12-14\n\n```markdown\n    ## 0.1.0 · 2026-01-01\n```\n\n- Current change.\n', 'an indented example is fine');
 });
