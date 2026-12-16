@@ -74,9 +74,9 @@ function setup({ previous = true } = {}) {
   return { fake, run };
 }
 
-const thread = (id, { author = 'github-actions', tag, resolved = false, resolvedBy = null, replies = 1, latest = 'x' }) => ({
+const thread = (id, { author = 'github-actions', tag, quoted, resolved = false, resolvedBy = null, replies = 1, latest = 'x' }) => ({
   id, isResolved: resolved, resolvedBy: resolvedBy && { login: resolvedBy },
-  opening: { nodes: [{ body: `finding${tag ? ` <!-- reins:finding ${tag} -->` : ''}`, author: { login: author } }] },
+  opening: { nodes: [{ body: `finding${quoted ? ` quoting \`<!-- reins:finding ${quoted} -->\`` : ''}${tag ? ` <!-- reins:finding ${tag} -->` : ''}`, author: { login: author } }] },
   latest: { totalCount: replies, nodes: [{ body: latest }] },
 });
 const page = (nodes, hasNextPage) => JSON.stringify({ data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage, endCursor: 'c' }, nodes } } } } });
@@ -93,13 +93,15 @@ test('AI review step: inline comments before the summary, never twice; dismissal
     thread('T4', { tag: 'dddd4444' }),
     thread('T5', { tag: 'ffff6666', resolved: true, resolvedBy: 'github-actions[bot]' }), // fixed, then back: posted again
     thread('T6', { author: 'github-actions-x', tag: 'abab7777' }), // a login that only starts like the workflow's
+    thread('T7', { tag: 'acac8888', quoted: '99999999' }), // its text quotes another tag before its own
   ], false)}\n`);
-  writeFileSync(path.join(fake, 'review.json'), review([comment('aaaa1111'), comment('eeee5555'), comment('ffff6666')], ['cccc3333', 'dddd4444', 'abab7777']));
+  writeFileSync(path.join(fake, 'review.json'), review([comment('aaaa1111'), comment('eeee5555'), comment('ffff6666'), comment('acac8888')], ['cccc3333', 'dddd4444', 'abab7777', '99999999']));
   const result = run();
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(result.calls.map((call) => call.split(' ')[0]), ['REVIEW', 'PATCH'], 'the inline post comes before the summary');
   assert.match(result.calls[0], /eeee5555/);
   assert.match(result.calls[0], /ffff6666/, 'a resolved thread does not stop a finding that came back');
+  assert.doesNotMatch(result.calls[0], /acac8888/, 'the last tag names the thread\'s finding, not a quoted one');
   assert.doesNotMatch(result.calls[0], /aaaa1111/, 'a finding with a thread is not posted again');
   assert.match(result.calls[1], /new summary/);
   assert.equal(result.output.trim(), 'resolve=T4', 'only the workflow\'s own thread');

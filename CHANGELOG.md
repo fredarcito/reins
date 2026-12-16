@@ -8,12 +8,12 @@
 - **Five fixes to the workflow's AI review step**, all found by reins' own review on repvue-employer:
   - every review thread is read, not only the first 100, so a dismissal or a fixed finding past 100 threads is no longer missed;
   - a dismissal's reason is the thread's latest reply, not the 50th comment;
-  - the inline comments are posted before the summary is saved, because the summary records them as posted: a run cancelled in between used to lose them for good; a finding that already has a thread is not posted again;
+  - the inline comments are posted before the summary is saved, because the summary records them as posted: a run cancelled in between used to lose them for good; a finding that already has an open thread is not posted again, while one fixed and then back gets a new thread (each time it comes back), so a regression is never silent;
   - when reins stops before writing a summary (a config error, a crash) or the review threads cannot be read, the previous summary gets a "review failed, see the job log" note on top instead of looking current; a failed threads read used to drop every dismissal without a word;
   - only threads the workflow opened count as findings: a person's thread that quotes a finding tag is never resolved by the bot;
   - when the tools step checks another secret than the one the review step maps, the job log says so (opencode was installed without the cache on every run, silently).
 
-  A repo that already has the review keeps its old step: `install --review` never rewrites a step that is there. To get the fixes, delete the AI review steps of `.github/workflows/reins.yml` (from the `# AI review (optional)` comment to the end of the "AI review" step, keeping any step after it) and run `npx reins install --review`.
+  A repo that already has the review keeps its old step: `install --review` never rewrites a step that is there. To get the fixes, delete the AI review steps of `.github/workflows/reins.yml` (from the `# AI review (optional)` comment to the end of the "AI review" step, keeping any step after it) and run `npx reins install --review --model <your config's models.find>` (for example `--model openrouter/anthropic/claude-haiku-5.5`): with a model reins has no shortcut for, plain `install --review` stops, because it would not know which key to map.
 
 ## 0.26.0 · 2026-12-14
 
