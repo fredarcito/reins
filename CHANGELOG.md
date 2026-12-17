@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.27.2 · 2026-12-17
+
+A finding a person closed in the AI review stays closed when the review words it differently, reopening its thread brings it back, and the summary says who closed it and why. The `pr-feedback` skill checks GitHub CLI first, reads what teammates wrote in the conversation and in their reviews, and trusts only the workflow's own comments.
+
+```bash
+npx reins update
+# with the AI review on: delete the AI review steps of .github/workflows/reins.yml (from "# AI review (optional)"
+# to the end of the "AI review" step), then
+npx reins install --review --model <your config's models.find>
+```
 
 - **`pr-feedback` checks GitHub CLI first.** Before reading the pull request, the skill checks that `gh` is installed and logged in. When it is not, the agent asks the person to install it or to run `gh auth login` once in a terminal, instead of showing the error of the first command that fails. `npx reins update` brings it.
 - **`pr-feedback` reads what teammates wrote outside the lines, and trusts only the workflow.** Comments in the pull request's conversation and the text of a review ("Request changes" with a message) are listed as "general"; before, only line threads were read, so "fix what Ana asked" found nothing. The reins summary and reins threads are recognized by the workflow's exact login: a login that only started with `github-actions` could pass a made-up summary whose fixes the agent would apply. Threads are read past the first 100. The skill also says what to do with a teammate's thread (reply, never resolve it) and with a reins finding that has no thread (it cannot be closed; it does not block).
