@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **A finding a person closed stays closed when the AI review words it differently.** A closed finding was recognized only by its id (file and title), so the same problem under a new title on the next push came back. The verify pass (or the single pass) now sees the closed findings (file, kind, title, what goes wrong; never the person's reason) and names one it finds again by its id. reins keeps that id only with the same file and kind, and never for a security finding, which shows again when reworded.
+- **Reopening a thread reopens its finding.** A dismissal used to last for the rest of the pull request. The workflow now sends every thread a person resolved, and a finding whose thread was reopened goes back to the open findings. Dismissals saved before this version have no finding to restore: they come back when a review finds them again.
+- **The summary says who closed a finding, and the reason is theirs.** "Closed by a person" shows the login of whoever resolved the thread, and the reason is their latest reply in it; another person's question in the thread is no longer taken as the reason. To get it: delete the AI review steps of `.github/workflows/reins.yml` and run `npx reins install --review --model <your config's models.find>`.
+
 ## 0.27.1 · 2026-12-16
 
 The AI review step handles more of the ways GitHub's API can fail: it never posts a second summary, a review that stops early marks the last one as out of date, and inline comments are not posted twice. A draft marked ready for review now gets its review without waiting for a push; `install --review` adds that trigger to an installed workflow.

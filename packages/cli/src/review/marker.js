@@ -84,7 +84,7 @@ export function hashFileDiff(chunk) {
  * pushes lives only here): `cost` in US dollars at opencode's list price, `reviews` the runs that called a priced model,
  * `unpriced` the runs whose model has no price in models.dev (their cost is unknown, not 0).
  * @typedef {{ cost: number, reviews: number, unpriced?: number }} Spent
- * @typedef {{ v: 1, sha: string, files: Record<string, string>, open: object[], dismissed?: { id: string, title?: string, file?: string, reason: string }[], spent?: Spent }} MarkerState
+ * @typedef {{ v: 1, sha: string, files: Record<string, string>, open: object[], dismissed?: { id: string, title?: string, file?: string, kind?: string, reason: string, by?: string }[], spent?: Spent }} MarkerState
  */
 
 /** @param {MarkerState} state */

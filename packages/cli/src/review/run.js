@@ -100,8 +100,9 @@ export async function reviewWithOpencode(ctx, collected) {
     if (!existsSync(file)) throw new CliError(`--previous: file not found: ${values.previous}`);
     previous = parseMarker(readFileSync(file, 'utf8'));
   }
-  // Findings a person closed (their thread resolved, usually with a reason): out of the open list for good.
-  const dismissed = new Map((previous?.dismissed ?? []).map((d) => [d.id, d]));
+  // Findings a person closed (their thread resolved, usually with a reason): out of the open list while their thread
+  // stays resolved. Each keeps the whole finding, so reopening the thread brings it back as it was.
+  let dismissed = new Map((previous?.dismissed ?? []).map((d) => [d.id, d]));
   if (values.dismissed) {
     const file = path.resolve(ctx.cwd ?? root, values.dismissed);
     let list;
@@ -111,11 +112,21 @@ export async function reviewWithOpencode(ctx, collected) {
       throw new CliError(`--dismissed: not a JSON list of {"id", "reason"} (${error.message.split('\n')[0]})`);
     }
     if (!Array.isArray(list)) throw new CliError('--dismissed: not a JSON list of {"id", "reason"}');
+    // The list is every thread a person resolved now: a past dismissal missing from it had its thread reopened.
     const open = new Map((previous?.open ?? []).map((f) => [f.id, f]));
+    const closedNow = new Map();
     for (const item of list) {
-      const finding = open.get(item?.id);
-      if (finding && !dismissed.has(finding.id)) dismissed.set(finding.id, { id: finding.id, title: finding.title, file: finding.file, reason: String(item.reason ?? '').trim().slice(0, 300) });
+      const finding = dismissed.get(item?.id) ?? open.get(item?.id);
+      if (!finding || closedNow.has(finding.id)) continue;
+      const by = typeof item.by === 'string' && /^[A-Za-z0-9-]{1,39}(\[bot\])?$/.test(item.by) ? { by: item.by } : {}; // a GitHub login
+      const { reason: _reason, by: _by, ...kept } = finding;
+      closedNow.set(finding.id, { ...(dismissed.has(finding.id) ? kept : keep(finding)), reason: String(item.reason ?? '').trim().slice(0, 300), ...by });
     }
+    // A dismissal saved by an older reins has no finding to restore (only id, title, file): it leaves the list and comes back
+    // when a review finds it again.
+    const reopened = [...dismissed.values()].filter((d) => !closedNow.has(d.id) && d.kind && d.status);
+    dismissed = closedNow;
+    if (previous) previous = { ...previous, open: [...previous.open, ...reopened.map(({ reason: _reason, by: _by, ...finding }) => finding)] };
   }
   if (previous) previous = { ...previous, open: previous.open.filter((f) => !dismissed.has(f.id)) };
   const head = git(root, ['rev-parse', 'HEAD']).trim();
@@ -191,6 +202,7 @@ export async function reviewWithOpencode(ctx, collected) {
   const change = { files: toRead, diff, omitted, deleted, since: shownSince, base: collected.label };
   const files = new Set(plan.review);
   const openIds = new Map(previousOpen.map((f) => [f.id, f]));
+  const closedList = [...dismissed.values()];
   const stage = { root, config, env, warn: ctx.err };
   const fail = (what, run, partial = []) => {
     result.status = 'incomplete';
@@ -204,10 +216,10 @@ export async function reviewWithOpencode(ctx, collected) {
 
   let final;
   if (!config.models.verify) {
-    const { run, json } = runStage('find', singleInstructions(prefix, change, recheck), stage, usage);
+    const { run, json } = runStage('find', singleInstructions(prefix, change, recheck, closedList), stage, usage);
     if (!json) return fail('review', run);
     result.overview = overviewOf(json);
-    final = validateFindings(json.findings, { files, openIds, stage: 'final', sha: head });
+    final = validateFindings(json.findings, { files, openIds, dismissed, stage: 'final', sha: head });
   } else {
     let candidates = [];
     if (toRead.length || deleted.length) {
@@ -240,10 +252,10 @@ export async function reviewWithOpencode(ctx, collected) {
       if (config.maxCostPerRun !== null && usedTokens && spent() === 0) {
         result.message = `max-cost-per-run was not applied: ${[...new Set(usage.map((p) => p.model))].join(', ')} has no price in opencode's model catalog (models.dev), so the cost of this review is unknown.`;
       }
-      const { run, json } = runStage('verify', verifyInstructions(prefix, change, candidates, recheck), stage, usage);
+      const { run, json } = runStage('verify', verifyInstructions(prefix, change, candidates, recheck, closedList), stage, usage);
       if (!json) return fail('verify pass', run, unchecked('not verified'));
       result.overview = overviewOf(json) ?? result.overview; // the verify pass read the code around it: its words first
-      final = validateFindings(json.findings, { files, openIds, stage: 'final', sha: head });
+      final = validateFindings(json.findings, { files, openIds, dismissed, stage: 'final', sha: head });
     }
   }
   // Open findings the model did not mention stay open.

@@ -192,22 +192,24 @@ jobs:
             def reins_thread: (.opening.nodes[0].author.login // "" | workflow) and (.opening.nodes[0].body // "" | test(tag));'
           if [ -n "$id" ]; then
             set -- "$@" --previous "$RUNNER_TEMP/review-previous.md"
-            # every thread, 100 per page; per thread only its opening comment (the finding's tag) and its latest one (the
-            # reason). gh's output goes to a file first: through a pipe (no pipefail here) a failed request read as no threads
+            # every thread, 100 per page; per thread only its opening comment (the finding's tag) and its last five (the
+            # resolver's reason). gh's output goes to a file first: through a pipe (no pipefail here) a failed request read as no threads
             if ! gh api graphql --paginate -F owner="${REPO%/*}" -F name="${REPO#*/}" -F pr="$PR_NUMBER" -f query='
               query($owner: String!, $name: String!, $pr: Int!, $endCursor: String) { repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
                 reviewThreads(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { id isResolved resolvedBy { login }
-                  opening: comments(first: 1) { nodes { body author { login } } } latest: comments(last: 1) { totalCount nodes { body } } } } } } }' \
+                  opening: comments(first: 1) { nodes { body author { login } } } latest: comments(last: 5) { nodes { body author { login } } } } } } } }' \
                 > "$RUNNER_TEMP/review-threads-pages.json" \
               || ! jq -s '[.[].data.repository.pullRequest.reviewThreads.nodes[]]' "$RUNNER_TEMP/review-threads-pages.json" > "$RUNNER_TEMP/review-threads.json"; then
               echo "::error::reins: could not read the pull request's review threads; without them dismissed findings would come back"
               note_failure "could not read the review threads"
               exit 1
             fi
-            # threads of reins findings a person resolved: their latest reply is the reason; the review stops raising them.
-            # Threads this workflow resolved (the finding was fixed) are not dismissals: a regression must show again.
+            # threads of reins findings a person resolved: the resolver's latest reply is the reason (another person's question
+            # is not), empty when they wrote none; the review stops raising them. The list is complete: a dismissal missing
+            # from it (its thread reopened) opens again. Threads this workflow resolved (the finding was fixed) are not
+            # dismissals: a regression must show again.
             jq "$threads_jq"' [.[] | select(.isResolved and reins_thread) | select(.resolvedBy.login // "" | workflow | not)
-              | { id: finding, reason: (if .latest.totalCount > 1 then .latest.nodes[0].body else "" end) }]' \
+              | (.resolvedBy.login // "") as $by | { id: finding, by: $by, reason: ([.latest.nodes[] | select($by != "" and .author.login == $by) | .body] | last // "") }]' \
               "$RUNNER_TEMP/review-threads.json" > "$RUNNER_TEMP/review-dismissed.json"
             set -- "$@" --dismissed "$RUNNER_TEMP/review-dismissed.json"
           fi

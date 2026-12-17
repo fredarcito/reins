@@ -22,7 +22,7 @@ const where = (finding) => `\`${finding.file}${finding.line ? `:${finding.line}`
  *   tokens: { input: number, output: number, reasoning: number, cacheRead: number, cacheWrite: number } }} PassUsage
  * @typedef {{ status: 'done' | 'nothing' | 'incomplete', incremental: boolean, since: string | null, findings: object[],
  *   severities: string[], maxFindings: number, files: { reviewed: number, total: number, unchanged: number, ignored: number },
- *   notes: string[], passes: PassUsage[], message: string | null, overview?: string | null, linkBase?: string | null, dismissed?: { id: string, title?: string, file?: string, reason: string }[], inline?: { comments: object[], resolve: string[] }, marker: import('./marker.js').MarkerState }} ReviewResult
+ *   notes: string[], passes: PassUsage[], message: string | null, overview?: string | null, linkBase?: string | null, dismissed?: { id: string, title?: string, file?: string, kind?: string, reason: string, by?: string }[], inline?: { comments: object[], resolve: string[] }, marker: import('./marker.js').MarkerState }} ReviewResult
  */
 
 /** Splits the findings for display. */
@@ -305,7 +305,7 @@ export function renderSummary(result) {
   }
   lines.push(...details(sectionTitle('fixed', 'by this push', groups.fixed.length), groups.fixed.map((f) => oneLine(f, linkBase))));
   const dismissed = result.dismissed ?? [];
-  lines.push(...details(sectionTitle('closed', 'by a person', dismissed.length), dismissed.map((d) => `- \`${d.file ?? '?'}\` ${prose(d.title ?? d.id)}${d.reason ? `: ${prose(d.reason)}` : ''}`)));
+  lines.push(...details(sectionTitle('closed', 'by a person', dismissed.length), dismissed.map((d) => `- \`${d.file ?? '?'}\` ${prose(d.title ?? d.id)}${d.by ? ` (closed by ${neutralize(`@${d.by}`)})` : ''}${d.reason ? `: ${prose(d.reason)}` : ''}`)));
   lines.push(...details(sectionTitle('rejected', 'after checking', groups.rejected.length), groups.rejected.map((f) => oneLine(f, linkBase, f.reason ? `: ${prose(f.reason)}` : ''))));
   const { reviewed, total, unchanged, ignored } = result.files;
   const skipped = [unchanged && `${unchanged} unchanged since the last review`, ignored && `${ignored} ignored`].filter(Boolean).join(', ');
