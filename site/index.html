@@ -211,9 +211,10 @@ section + section { border-top: 1px solid var(--line); }
 .ww-col ul { list-style: none; }
 .ww-col li { display: flex; gap: 12px; padding: 14px 22px; font-size: var(--scale-2); line-height: 1.55; align-items: baseline; }
 .ww-col li + li { border-top: 1px solid var(--line); }
-.ww-col .mark { font-family: var(--font-mono); font-weight: 700; flex-shrink: 0; }
-.ww-col.without .mark { color: var(--red); }
-.ww-col.with .mark { color: var(--green); }
+/* Soft disc in the column's own color (overrides the dark .mark of the review notes). */
+.ww-col .mark { align-self: flex-start; margin-top: 2px; }
+.ww-col.without .mark { color: var(--red); background: var(--red-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 30%, transparent); }
+.ww-col.with .mark { color: var(--green); background: var(--green-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green) 30%, transparent); }
 .ww-col.without li { color: var(--muted); background: var(--paper); }
 @media (max-width: 820px) { .ww { grid-template-columns: minmax(0, 1fr); } .ww-col + .ww-col { border-left: 0; border-top: 1px solid var(--line); } }
 
@@ -335,9 +336,9 @@ section + section { border-top: 1px solid var(--line); }
 .ei-col.instructed > header { color: var(--amber); }
 .ei-col ul { list-style: none; padding: 8px 0; }
 .ei-col li { padding: 9px 20px; font-size: var(--scale-2); color: var(--muted); display: flex; gap: 10px; align-items: baseline; }
-.ei-col .mark { font-family: var(--font-mono); flex-shrink: 0; font-weight: 700; }
-.ei-col.enforced .mark { color: var(--green); }
-.ei-col.instructed .mark { color: var(--amber); }
+.ei-col .mark { align-self: flex-start; margin-top: 2px; }
+.ei-col.enforced .mark { color: var(--green); background: var(--green-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green) 30%, transparent); }
+.ei-col.instructed .mark { color: var(--amber); background: color-mix(in srgb, var(--amber) 10%, white); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 30%, transparent); }
 @media (max-width: 820px) { .ei { grid-template-columns: minmax(0, 1fr); } }
 
 /* skills */
