@@ -1064,6 +1064,8 @@ test('review --executor opencode: a model with no price is said, not taken as un
 
 test('cost line: no $0.00 for unpriced reviews, priced passes still shown, model names distinct and escaped', () => {
   const pass = (stage, model, cost) => ({ stage, model, steps: 1, cost, tokens: { input: 100, output: 10, reasoning: 0, cacheRead: 0, cacheWrite: 0 } });
+  assert.equal(usageLine([], { cost: 0.034494, reviews: 1 }).line, '$0.03 for this pull request over 1 review', 'nothing new to review after one review: the total, not an empty line');
+  assert.equal(usageLine([], undefined).line, null, 'no review yet: nothing to say');
   assert.equal(usageLine([], { cost: 0, reviews: 0, unpriced: 2 }).line, 'no cost reported for this pull request over 2 reviews', 'never $0.00 when no review had a price');
   const mixed = usageLine([pass('find', 'anthropic/claude-haiku-5-5', 0.01), pass('verify', 'ollama/llama', 0)]);
   assert.match(mixed.line, /^\*\*\$0\.01\*\* \+ no cost reported for 1 pass this push · 2 models$/, 'the known cost stays');
