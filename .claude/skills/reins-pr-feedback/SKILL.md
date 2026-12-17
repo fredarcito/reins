@@ -40,8 +40,9 @@ Before anything else, check it once per session:
        comments(last: 50) { nodes { author { __typename login } body url createdAt } }
        reviews(last: 50) { nodes { author { __typename login } body state url submittedAt } } } } }'
    ```
-   Keep the ones whose author's `__typename` is `User`, other than `viewer`, with a body. They have no resolved state: list them as "general", newest first (GitHub returns each list oldest first: reverse it), and let the person say which still apply. Only the last 50 of each come back: when the person names a comment that is not there, ask for its link.
-5. Show one short numbered list, most severe first: who (reins or the teammate's login), file:line (or "general"), one line of what it asks. Do not paste whole comments.
+   Keep the ones whose author's `__typename` is `User`, other than `viewer`, with a body. They have no resolved state: list them as "general", newest first (GitHub returns each list oldest first: reverse it), and let the person say which still apply. Only the last 50 of each come back: when a list has 50, say older ones may be missing; when the person names a comment that is not there, ask for its link.
+5. A `gh` command above that exits with an error (a page that failed, a rate limit) leaves its part incomplete, even when it printed some results: say which part, and never present the list as everything pending.
+6. Show one short numbered list, most severe first: who (reins or the teammate's login), file:line (or "general"), one line of what it asks. Do not paste whole comments.
 
 "This comment" with several pending → show the list and ask which; the person can also name the file, the severity or paste the link.
 
