@@ -1098,6 +1098,7 @@ test('review --executor opencode: a finding a person closed leaves the open list
   writeFileSync(path.join(dir, 'src/a.js'), 'const x = 1;\nconst y = 3;\nconst w = 5;\n');
   const again = JSON.parse((await cli(dir, args.slice(0, -2), { env })).stdout);
   assert.equal(again.findings.length, 0, 'found again by the model, still closed');
+  assert.deepEqual(again.rejected.map((r) => [r.id, r.reason]), [[id, 'the same problem as one a person closed']], 'listed under the rejected ones, not dropped in silence');
   assert.deepEqual(again.inline.comments, []);
   assert.equal(again.marker.dismissed.length, 1, 'kept in the marker without --dismissed');
   assert.match((await cli(dir, ['review', '--dismissed', 'x.json'])).stderr, /go with --executor opencode/);
@@ -1152,6 +1153,12 @@ test('review --executor opencode: a reworded finding stays closed, a reopened th
   // the fake model answers the closed id under another title (FAKE_REWORD)
   const closed = await review(first.summary, [{ id: open.id, by: 'dev', reason: 'intended' }, { id: 'eeee5555', by: '@everyone <b>', reason: 'x' }], { FAKE_REWORD: '1' });
   assert.deepEqual(closed.findings, [], 'reworded by the model, still closed');
+  assert.deepEqual(closed.rejected.map((r) => [r.id, r.title, r.reason]), [[open.id, 'y now means another value', 'the same problem as one @dev closed']], 'what the model matched is visible');
+  assert.match(asText(closed.summary), /after checking \(1\)[\s\S]*y now means another value: the same problem as one @\u200bdev closed/, 'never a ping');
+  assert.deepEqual(closed.inline, { comments: [], resolve: [] }, 'no thread posted or resolved for it');
+  const stored = closed.marker.dismissed[0];
+  assert.ok(open.suggestion && !('suggestion' in stored) && !('anchor' in stored), 'a dismissal keeps no inline suggestion or anchor');
+  assert.equal(stored.why, open.why, 'but what restores the finding');
   assert.deepEqual(closed.marker.dismissed.map((d) => [d.id, d.by, d.reason, d.kind]), [[open.id, 'dev', 'intended', open.kind]], 'the whole finding kept, an unknown id dropped');
   assert.match(asText(closed.summary), /closed by a person \(1\)[\s\S]*\(closed by @\u200bdev\): intended/, 'who closed it, never a ping');
 

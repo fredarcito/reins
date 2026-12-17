@@ -82,6 +82,13 @@ function runStage(stage, instructions, { root, config, env, warn }, usage) {
 const keep = ({ id, file, line, kind, title, severity, origin, status, likelihood, needs, why, fix, reason, found, anchor, anchor_start, suggestion, posted, unverified }) =>
   ({ id, file, line, kind, title, severity, ...(origin === 'touched' ? { origin } : {}), status, ...(likelihood ? { likelihood, needs } : {}), why, fix, reason, found, anchor, anchor_start, suggestion, ...(posted ? { posted } : {}), ...(unverified ? { unverified } : {}) });
 
+// What a dismissal keeps to restore its finding when the thread reopens: not the inline suggestion and its anchors, only
+// used to post the thread, which already exists. The marker rides in the summary comment (GitHub's limit: 65,536 characters).
+const closedFields = (finding) => {
+  const { suggestion: _suggestion, anchor: _anchor, anchor_start: _anchorStart, ...kept } = keep(finding);
+  return kept;
+};
+
 /**
  * @param {{ root: string, values: Record<string, any>, out: (s: string) => void, err?: (s: string) => void, env: NodeJS.ProcessEnv }} ctx
  * @param {{ base: string, label: string, files: string[], diff: string, checklist: string, notes: { file: string, body: string }[] }} collected
@@ -120,7 +127,7 @@ export async function reviewWithOpencode(ctx, collected) {
       if (!finding || closedNow.has(finding.id)) continue;
       const by = typeof item.by === 'string' && /^[A-Za-z0-9-]{1,39}(\[bot\])?$/.test(item.by) ? { by: item.by } : {}; // a GitHub login
       const { reason: _reason, by: _by, ...kept } = finding;
-      closedNow.set(finding.id, { ...(dismissed.has(finding.id) ? kept : keep(finding)), reason: String(item.reason ?? '').trim().slice(0, 300), ...by });
+      closedNow.set(finding.id, { ...(dismissed.has(finding.id) ? kept : closedFields(finding)), reason: String(item.reason ?? '').trim().slice(0, 300), ...by });
     }
     // A dismissal saved by an older reins has no finding to restore (only id, title, file): it leaves the list and comes back
     // when a review finds it again.
@@ -261,7 +268,13 @@ export async function reviewWithOpencode(ctx, collected) {
   // Open findings the model did not mention stay open.
   const answered = new Set(final.map((f) => f.id));
   final.push(...recheck.filter((f) => !answered.has(f.id)).map((f) => ({ ...f, previous: true })));
-  result.findings = [...carried, ...final.filter((f) => !dismissed.has(f.id))]; // found again: still closed
+  // Found again, in the same words or reworded: still closed. Listed under the rejected ones, so a different problem the
+  // model matched with a dismissal is visible, never dropped in silence.
+  const closedAgain = (f) => {
+    const { by } = dismissed.get(f.id);
+    return { ...f, status: 'rejected', reason: `the same problem as one ${by ? `@${by}` : 'a person'} closed` };
+  };
+  result.findings = [...carried, ...final.map((f) => (dismissed.has(f.id) ? closedAgain(f) : f))];
   const hunks = new Map([...chunks].map(([file, chunk]) => [file, hunksOf(chunk)]));
   result.inline = inlinePlan(result.findings, { inline: config.inline, severities: config.severities, hunks, previousOpen });
   result.marker.open = result.findings.filter((f) => f.status === 'confirmed' || f.status === 'plausible').map(keep);
