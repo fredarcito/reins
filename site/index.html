@@ -86,12 +86,54 @@ nav.top a.gh:hover { background: var(--ink); color: #fff; }
 @media (max-width: 760px) { nav.top a:not(.gh) { display: none; } .brand-tag { display: none; } }
 
 /* ---------- hero ---------- */
-.hero { display: grid; grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.98fr); gap: 44px; align-items: center; padding-block: 64px 72px; }
+/* Copy on the left (eyebrow, headline, pitch, install); the demo on the right, top-aligned and as tall as the copy. */
+.hero { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: 48px; align-items: stretch; padding-block: 56px 64px; }
 .hero > div { min-width: 0; }
-.hero h1 { font-size: var(--scale-7); font-weight: 700; letter-spacing: -0.025em; line-height: 1.05; margin-block: 18px 20px; }
-.hero .lede { font-size: var(--scale-4); color: var(--muted); max-width: 34em; }
-.hero-props { margin-top: 26px; display: grid; gap: 10px; }
-.hero-props li { list-style: none; display: flex; gap: 10px; font-size: var(--scale-3); align-items: baseline; }
+.hero-eyebrow { display: flex; align-items: center; gap: 14px; }
+.hero-eyebrow b { font-weight: 700; letter-spacing: 0.3em; }
+.hero-eyebrow .sep { width: 1px; height: 16px; background: var(--line-strong); }
+.hero-eyebrow span:last-child { letter-spacing: 0.14em; }
+/* Headline: the old habit, struck through with a thin line, then what reins does instead. */
+.hero h1 { font-size: clamp(40px, 4.9vw, 66px); font-weight: 700; letter-spacing: -0.04em; line-height: 1; margin-block: 30px 24px; }
+.h1-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.h1-old {
+  display: block; text-decoration: none; color: #a4a9a2;
+  font-size: clamp(17px, 1.6vw, 21px); font-weight: 500; letter-spacing: -0.01em; line-height: 1.35;
+}
+.h1-old > span {
+  background: linear-gradient(currentColor, currentColor) no-repeat 0 60% / 100% 1.5px;
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+  animation: strike 0.6s cubic-bezier(0.6, 0, 0.3, 1) 0.45s both;
+}
+/* One line: its own size, so it fits the hero's column instead of wrapping. */
+.h1-new { display: block; text-decoration: none; margin-top: 8px; white-space: nowrap; font-size: clamp(30px, 5.4vw, 4rem); }
+@keyframes strike { from { background-size: 0% 1.5px; } to { background-size: 100% 1.5px; } }
+@media (prefers-reduced-motion: reduce) { .h1-old > span { animation: none; } }
+/* The demo is as tall as its longer scenario: both terminals share one grid cell, the hidden one only invisible. */
+.hero .plate { align-self: start; margin-top: 44px; display: grid; grid-template-rows: auto auto auto 1fr auto; }
+.hero .plate > .plate-dots { grid-row: 1; }
+.hero .plate > .plate-head { grid-row: 2; }
+.hero .plate > .scenarios { grid-row: 3; }
+.hero .plate .terminal { grid-row: 4; grid-column: 1; }
+.hero .plate .terminal[hidden] { display: block; visibility: hidden; }
+.hero .plate > .plate-foot { grid-row: 5; }
+/* Window bar: close, minimize and maximize, as quiet grey dots. */
+.plate-dots { display: flex; gap: 7px; padding: 14px 22px; border-bottom: 1px solid var(--line); }
+.plate-dots span { width: 10px; height: 10px; border-radius: 50%; background: #cdd0c9; }
+/* The hero demo card: a quiet window, more air inside, the agent's lines in grey. */
+.hero .plate { border-radius: 6px; overflow: hidden; border-color: #cfd2cb; box-shadow: 0 1px 2px rgba(23, 26, 24, 0.04), 0 18px 40px -24px rgba(23, 26, 24, 0.22); }
+.hero .plate-head { padding: 14px 24px; font-size: 11px; letter-spacing: 0.1em; }
+.hero .plate .scenarios { padding: 16px 24px 0; gap: 10px; }
+.hero .scenarios button { font-size: 12.5px; letter-spacing: 0; padding: 8px 20px; background: transparent; }
+.hero .scenarios button[aria-pressed="true"] { background: var(--green); }
+.hero .plate .terminal { padding: 18px 24px 32px; font-size: 13px; line-height: 1.7; }
+.hero .terminal .note + .reins { margin-top: 10px; }
+.hero .terminal .why { color: var(--faint); }
+.hero .plate-foot { padding: 14px 24px; font-size: 10.5px; letter-spacing: 0.05em; line-height: 1.6; }
+.hero .lede { font-size: 17px; line-height: 1.6; color: var(--muted); max-width: 34em; }
+.hero-props { margin-top: 22px; display: grid; gap: 10px; }
+.hero-props li { list-style: none; display: flex; gap: 10px; font-size: 15px; line-height: 1.6; align-items: baseline; color: var(--muted); }
+.hero-props b { color: var(--ink); }
 .hero-props .tick { color: var(--green); font-weight: 700; }
 .install {
   margin-top: 10px; display: flex; align-items: stretch;
@@ -111,6 +153,12 @@ nav.top a.gh:hover { background: var(--ink); color: #fff; }
   letter-spacing: 0.08em; text-transform: uppercase; padding: 0 18px; cursor: pointer;
 }
 .copy-btn:hover { background: var(--green-deep); }
+.hero-links { margin-top: 24px; display: flex; align-items: center; gap: 24px; font-size: var(--scale-2); font-weight: 600; }
+.hero-links a { color: var(--green); text-decoration: none; }
+.hero-links a:hover { text-decoration: underline; }
+/* Outlined, so the filled green stays on the install command, the main action. */
+.hero-links .btn-outline { border: 1px solid var(--green); padding: 7px 14px; font-size: 13px; line-height: 1.4; }
+.hero-links .btn-outline:hover { background: var(--green); color: #fff; text-decoration: none; }
 .hero-meta { margin-top: 16px; font-family: var(--font-mono); font-size: 12px; color: var(--faint); }
 
 /* blocked-commit plate */
@@ -136,7 +184,7 @@ nav.top a.gh:hover { background: var(--ink); color: #fff; }
 .terminal .reins { color: var(--green); font-weight: 600; }
 .terminal .note { color: var(--ink); padding-left: 2ch; }
 .plate-foot { border-top: 1px solid var(--line); padding: 10px 18px; font-family: var(--font-mono); font-size: 11px; color: var(--faint); }
-@media (max-width: 900px) { .hero { grid-template-columns: minmax(0, 1fr); padding-block: 44px 56px; gap: 36px; } .hero h1 { font-size: 34px; } }
+@media (max-width: 900px) { .hero { grid-template-columns: minmax(0, 1fr); padding-block: 44px 56px; gap: 36px; } .hero h1 { font-size: 44px; } .hero .plate { margin-top: 0; } }
 
 .plate .scenarios { padding: 12px 18px 0; }
 .plate .terminal[hidden] { display: none; }
@@ -341,12 +389,12 @@ footer.site { border-top: 1px solid var(--line); padding-block: 32px; }
 }
 
 /* hero entrance (plays on load, staggered) */
-.hero > div:first-child > * { animation: fadeUp 0.6s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
-.hero > div:first-child > *:nth-child(2) { animation-delay: 0.06s; }
-.hero > div:first-child > *:nth-child(3) { animation-delay: 0.12s; }
-.hero > div:first-child > *:nth-child(4) { animation-delay: 0.18s; }
-.hero > div:first-child > *:nth-child(5) { animation-delay: 0.24s; }
-.hero > div:first-child > *:nth-child(6) { animation-delay: 0.3s; }
+.hero > div:first-of-type > * { animation: fadeUp 0.6s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+.hero > div:first-of-type > *:nth-child(2) { animation-delay: 0.06s; }
+.hero > div:first-of-type > *:nth-child(3) { animation-delay: 0.12s; }
+.hero > div:first-of-type > *:nth-child(4) { animation-delay: 0.18s; }
+.hero > div:first-of-type > *:nth-child(5) { animation-delay: 0.24s; }
+.hero > div:first-of-type > *:nth-child(6) { animation-delay: 0.3s; }
 .hero .plate { animation: fadeUp 0.6s cubic-bezier(0.2, 0.7, 0.3, 1) 0.22s both; }
 .brand-mark { transition: transform 0.25s ease; }
 .brand:hover .brand-mark { transform: rotate(-6deg); }
@@ -444,7 +492,7 @@ html.js [data-reveal].revealed {
 @media (max-width: 700px) {
   section, .cta { padding-block: 52px; }
   .hero { padding-block: 40px 48px; gap: 30px; }
-  .hero h1 { font-size: 30px; }
+  .hero h1 { font-size: 42px; }
   .hero .lede { font-size: 16.5px; }
   .sec-head h2 { font-size: 24px; }
   .sec-head p { font-size: 16px; }
@@ -511,13 +559,13 @@ html.js [data-reveal].revealed {
   <!-- HERO -->
   <section class="hero" aria-labelledby="hero-title">
     <div>
-      <p class="eyebrow">reins · hold the reins of your coding agents</p>
-      <h1 id="hero-title">Stop explaining your project to your agent every session.</h1>
-      <p class="lede"><b>Your agent doesn't know your project.</b> It guesses, you correct it, and next session it guesses again. reins writes your project's knowledge into short notes your agents read before they touch the code, reviews every pull request against them for cents, and checks what must never slip.</p>
+      <p class="eyebrow hero-eyebrow"><b>reins</b><span class="sep" aria-hidden="true"></span><span>hold the reins of your coding agents</span></p>
+      <h1 id="hero-title"><span class="h1-sr">Stop </span><del class="h1-old"><span>Explaining your project to your agent every session.</span></del> <ins class="h1-new">Write it down once.</ins></h1>
+      <p class="lede">Without it, your agent guesses, you correct it, and next session it guesses again. reins keeps what your project knows in files that every agent reads before touching the code.</p>
       <ul class="hero-props">
-        <li><span class="tick">✓</span><span><b>Your project's knowledge, in files</b> — each area gets a short note: what it does, its decisions and its traps. The agent receives it when it opens a file of that area, in every session, whatever agent you use. Plain markdown in git: anyone can read and fix it.</span></li>
-        <li><span class="tick">✓</span><span><b>A review that knows your project, for cents</b> (optional) — one comment per push, checked against your notes and your team's own checklist. It runs on your own AI provider: a few cents per push, a fraction of a per-seat review subscription.</span></li>
-        <li><span class="tick">✓</span><span><b>A check for what must never slip</b> — which code may use which, on every commit and pull request. A broken rule is blocked with the reason and the fix, so the agent corrects it before you review.</span></li>
+        <li><span class="tick">✓</span><span><b>Your project's knowledge, in files:</b> each area gets a short note: what it does, its decisions and its traps. The agent receives it when it opens a file of that area, in every session, whatever agent you use. Plain markdown in git: anyone can read and fix it.</span></li>
+        <li><span class="tick">✓</span><span><b>A review that knows your project, for cents:</b> one comment per pull request, on your own AI provider (optional).</span></li>
+        <li><span class="tick">✓</span><span><b>A check for what must never slip:</b> the imports your architecture forbids are blocked, with the fix.</span></li>
       </ul>
       <div class="stacks" role="group" aria-label="Your stack">
         <span>Your stack:</span>
@@ -530,15 +578,17 @@ html.js [data-reveal].revealed {
         <button class="copy-btn" data-install-copy data-copy="pnpm add -D @agentreins/cli @agentreins/adapter-js" aria-label="Copy install command">Copy</button>
       </div>
       <p class="hero-meta">Works with Claude Code, Codex, Cursor, or any agent · plain markdown · no telemetry <img src="https://img.shields.io/npm/d18m/@agentreins/cli?style=flat-square&amp;labelColor=30363d&amp;label=downloads&amp;color=215e49" alt="npm downloads" height="18"></p>
+      <p class="hero-links"><a class="btn-outline" href="#difference">See how it works ↓</a><a href="https://github.com/fredarcito/reins" target="_blank" rel="noreferrer">GitHub ↗</a></p>
     </div>
 
     <div class="plate" aria-label="Example of the agent receiving the notes of the code it touches">
+      <div class="plate-dots" aria-hidden="true"><span></span><span></span><span></span></div>
       <div class="plate-head"><span>a new session · any agent</span><span class="live">reins notes</span></div>
       <div class="scenarios" role="group" aria-label="Compare the agent without and with reins">
-        <button type="button" data-hero="guess" aria-pressed="false">the agent guesses</button>
-        <button type="button" data-hero="know" aria-pressed="true">the agent knows</button>
+        <button type="button" data-hero="guess" aria-pressed="true">the agent guesses</button>
+        <button type="button" data-hero="know" aria-pressed="false">the agent knows</button>
       </div>
-      <div class="terminal" id="hero-guess" hidden role="img" aria-label="Without notes, the agent reads 14 files, writes a new button and its own save call; the app ends up with two button styles and no toast">
+      <div class="terminal" id="hero-guess" role="img" aria-label="Without notes, the agent reads 14 files, writes a new button and its own save call; the app ends up with two button styles and no toast, and the person has to correct it">
         <div class="ask">add a save button to the profile page</div>
         <div class="dim">&nbsp;</div>
         <div class="why">agent · no notes: reads 14 files to guess</div>
@@ -548,9 +598,12 @@ html.js [data-reveal].revealed {
         <div class="err">✖ the app already had &lt;Button&gt; and useSaveProfile</div>
         <div class="err">✖ now: two button styles, and no toast on save</div>
         <div class="dim">&nbsp;</div>
+        <div class="ask">use our &lt;Button&gt; and useSaveProfile</div>
+        <div class="why">agent · rewrites both</div>
+        <div class="dim">&nbsp;</div>
         <div class="dim">next session: you explain it again</div>
       </div>
-      <div class="terminal" id="hero-know" data-typein="cursor" role="img" aria-label="The person asks for a save button on the profile page; reins gives the agent the notes of the ui and profile areas; the agent reuses the app's Button and save hook">
+      <div class="terminal" id="hero-know" hidden role="img" aria-label="The person asks for a save button on the profile page; reins gives the agent the notes of the ui and profile areas; the agent reuses the app's Button and save hook">
         <div class="ask">add a save button to the profile page</div>
         <div class="dim">&nbsp;</div>
         <div class="reins">reins · note for ui</div>
@@ -570,7 +623,7 @@ html.js [data-reveal].revealed {
   </section>
 
   <!-- WITHOUT / WITH -->
-  <section aria-labelledby="ww-title">
+  <section id="difference" aria-labelledby="ww-title">
     <div class="sec-head">
       <p class="eyebrow">01 · The difference</p>
       <h2 id="ww-title">Without reins, your agent guesses. With reins, it knows.</h2>
@@ -1078,14 +1131,42 @@ html.js [data-reveal].revealed {
   }
 
   /* ---------- hero: the agent guesses / knows ---------- */
+  // Opens on the failure (the agent guesses), then moves by itself to the agent that
+  // knows, unless the person already picked one. With reduced motion it opens on "knows".
+  var heroGuess = document.getElementById("hero-guess");
+  var heroKnow = document.getElementById("hero-know");
+  var heroPlayed = { guess: false, know: false };
+  var heroPicked = false;
+  function showHero(which, animate) {
+    document.querySelectorAll("[data-hero]").forEach(function (other) {
+      other.setAttribute("aria-pressed", String(other.getAttribute("data-hero") === which));
+    });
+    heroGuess.hidden = which !== "guess";
+    heroKnow.hidden = which !== "know";
+    if (animate && !heroPlayed[which]) {
+      heroPlayed[which] = true;
+      playTerminal(which === "know" ? heroKnow : heroGuess, 120, which === "know");
+    }
+  }
   document.querySelectorAll("[data-hero]").forEach(function (button) {
     button.addEventListener("click", function () {
-      var which = button.getAttribute("data-hero");
-      document.querySelectorAll("[data-hero]").forEach(function (other) { other.setAttribute("aria-pressed", String(other === button)); });
-      document.getElementById("hero-guess").hidden = which !== "guess";
-      document.getElementById("hero-know").hidden = which !== "know";
+      heroPicked = true;
+      showHero(button.getAttribute("data-hero"), false);
     });
   });
+  if (REDUCED || !("IntersectionObserver" in window)) {
+    showHero("know", false);
+  } else {
+    var heroObserver = new IntersectionObserver(function (entries) {
+      if (!entries[0].isIntersecting) return;
+      heroObserver.disconnect();
+      heroPlayed.guess = true;
+      playTerminal(heroGuess, 350, false);
+      var guessDuration = 350 + heroGuess.children.length * 70;
+      setTimeout(function () { if (!heroPicked) showHero("know", true); }, guessDuration + 2600);
+    }, { threshold: 0.1 });
+    heroObserver.observe(heroGuess);
+  }
 
   /* ---------- finding demo ---------- */
   var SVGNS = "http://www.w3.org/2000/svg";
