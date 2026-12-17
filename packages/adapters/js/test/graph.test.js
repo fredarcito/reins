@@ -76,3 +76,27 @@ test('ignore: files matching architecture.yml "ignore" leave the graph, warnings
   assert.ok(!result.files.includes('src/main.js'));
   assert.ok(!result.warnings.some((warning) => warning.includes('could not be resolved')));
 });
+
+test('React Native: platform files resolve and every variant is linked; ios/ and android/ are skipped', async () => {
+  const result = await graph(path.join(fixtures, 'react-native'));
+  assert.deepEqual(edgesOf(result), [
+    'static index.js -> src/App.jsx',
+    'static src/App.jsx -> src/screens/Home.jsx',
+    'static src/components/Button.android.jsx -> src/components/buttonShared.js',
+    'static src/components/Button.android.jsx -> src/components/ripple.js',
+    'static src/components/Button.ios.jsx -> src/components/buttonShared.js',
+    'static src/screens/Home.jsx -> src/components/Button.android.jsx',
+    'static src/screens/Home.jsx -> src/components/Button.ios.jsx',
+    'static src/screens/Home.jsx -> src/components/haptics.js',
+    'static src/screens/Home.jsx -> src/components/haptics.native.js',
+  ]);
+  assert.deepEqual(result.warnings, []);
+  assert.deepEqual(validateEdges(result.edges), []);
+  assert.deepEqual(result.entries, ['index.js', 'src/App.jsx']);
+  assert.ok(!result.files.some((file) => file.startsWith('android/')));
+});
+
+test('platform files are not special outside React Native presets', async () => {
+  const result = await graph(path.join(fixtures, 'react-native'), { preset: 'vite-react' });
+  assert.ok(result.warnings.some((warning) => warning.includes("'../components/Button' in src/screens/Home.jsx")));
+});

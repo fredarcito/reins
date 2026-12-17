@@ -88,6 +88,14 @@ test('detectFramework: vite, next app, next pages, both routers, nothing', () =>
   assert.equal(detectFramework(tempRepo({ 'package.json': '{}' })), null);
 });
 
+test('detect: React Native and Expo apps from package.json; expo-router suggests its preset', () => {
+  const bare = tempRepo({ 'package.json': JSON.stringify({ dependencies: { react: '19', 'react-native': '0.80' } }) });
+  assert.deepEqual(detectFramework(bare), { framework: 'react-native', configFile: 'package.json', suggestedPreset: 'react-native' });
+  const expo = tempRepo({ 'package.json': JSON.stringify({ dependencies: { expo: '54', 'expo-router': '6' } }) });
+  assert.deepEqual(detectFramework(expo), { framework: 'react-native', configFile: 'package.json', router: 'expo-router', suggestedPreset: 'expo-router' });
+  assert.equal(detectFramework(tempRepo({ 'package.json': '{ not json' })), null);
+});
+
 test('presets: every preset loads with layers and entries', () => {
   for (const name of PRESETS) {
     const preset = loadPreset(name);

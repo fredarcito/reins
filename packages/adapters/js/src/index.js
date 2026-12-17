@@ -1,4 +1,5 @@
-// @agentreins/adapter-js: JavaScript and TypeScript projects (Vite + React, Next app and pages router).
+// @agentreins/adapter-js: JavaScript and TypeScript projects (Vite + React, Next app and pages router,
+// React Native and Expo).
 // Plain JS/JSX projects need no TypeScript. Imports from the core: only the contract.
 import { CONTRACT_VERSION } from '@agentreins/core/contract';
 import { detect, detectFramework } from './detect.js';

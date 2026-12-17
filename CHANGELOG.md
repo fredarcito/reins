@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **React Native and Expo apps.** `adapter-js` now recognizes a React Native or Expo app from its `package.json` and suggests one of two new presets: `react-native` (React Native CLI, or Expo with React Navigation) or `expo-router` (every file under `app/` is a route). Platform files resolve the way Metro resolves them: `import Button from './Button'` reaches `Button.ios.tsx`, `Button.android.tsx` and any other variant, so no platform's file looks like an orphan and the imports of each one are checked. The native projects in `ios/` and `android/` are left out of the graph. Aliases declared only in `babel-plugin-module-resolver` are not read yet: declare them in `tsconfig.json`/`jsconfig.json` `paths`.
+
 ## 0.27.2 · 2026-12-17
 
 A finding a person closed in the AI review stays closed when the review words it differently, reopening its thread brings it back, and the summary says who closed it and why. The `pr-feedback` skill checks GitHub CLI first, reads what teammates wrote in the conversation and in their reviews, and trusts only the workflow's own comments.

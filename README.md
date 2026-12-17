@@ -68,7 +68,7 @@ From the root of your project, with **Node 22** or newer.
 
 | Your stack | Language adapter |
 | --- | --- |
-| Vite + React, Next (JS / TS) | `@agentreins/adapter-js` |
+| Vite + React, Next, React Native and Expo (JS / TS) | `@agentreins/adapter-js` |
 | Ruby on Rails | `@agentreins/adapter-rails` |
 | Rust (a Cargo crate or workspace) | `@agentreins/adapter-rust` |
 

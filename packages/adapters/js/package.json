@@ -8,7 +8,7 @@
     "rules",
     "LICENSE"
   ],
-  "description": "JavaScript/TypeScript language adapter for reins (Vite + React, Next).",
+  "description": "JavaScript/TypeScript language adapter for reins (Vite + React, Next, React Native, Expo).",
   "type": "module",
   "exports": {
     ".": "./src/index.js",

@@ -13,6 +13,22 @@ export const IGNORED_DIRS = ['node_modules', '.git', '.next', '.reins', 'dist', 
 const EXCLUDE = `(^|/)(${IGNORED_DIRS.map((dirName) => dirName.replace(/\./g, '\\.')).join('|')})(/|$)`;
 const TS_FILE = /\.(ts|tsx|mts|cts)$/;
 
+/** Presets of React Native apps: Metro resolves platform files, and the native projects are not JavaScript. */
+const REACT_NATIVE_PRESETS = ['react-native', 'expo-router'];
+const PLATFORMS = ['ios', 'android', 'native', 'web'];
+const SOURCE_EXTENSIONS = ['.tsx', '.ts', '.jsx', '.js'];
+// Metro's order: `./Button` is Button.ios.tsx before Button.native.tsx before Button.tsx. The other platforms' files
+// are linked afterwards (`linkPlatformVariants`), so the first platform chosen here only decides which one resolves.
+const REACT_NATIVE_EXTENSIONS = [
+  ...PLATFORMS.flatMap((platform) => SOURCE_EXTENSIONS.map((extension) => `.${platform}${extension}`)),
+  '.js', '.cjs', '.mjs', '.jsx', '.ts', '.tsx', '.d.ts', '.cts', '.mts', '.json',
+];
+// Xcode and Gradle projects, and Expo's local cache: generated bundles there would add files nobody imports.
+const REACT_NATIVE_EXCLUDE = '^(ios|android|\\.expo)/';
+/** `src/Button.ios.tsx` -> `src/Button` (the module a platform-less import names); null for other files. */
+const PLATFORM_FILE = new RegExp(`^(.+)\\.(?:${PLATFORMS.join('|')})\\.(?:tsx?|jsx?)$`);
+const PLAIN_FILE = /^(.+)\.(?:tsx?|jsx?)$/;
+
 /** @param {string} filePath */
 const toPosix = (filePath) => filePath.split(path.sep).join('/');
 
@@ -57,6 +73,35 @@ function looksLocal(specifier, aliasNames) {
   return aliasNames.some((alias) => specifier === alias || specifier.startsWith(`${alias}/`));
 }
 
+/**
+ * An import of `./Button` resolves to one platform's file (Button.ios.tsx), but the app also ships Button.android.tsx
+ * and maybe Button.tsx. Adds an edge, of the same kind, to every other variant of the same module, so no platform's
+ * file looks like an orphan and its imports are checked too.
+ * @param {import('@agentreins/core/contract').Edge[]} edges
+ * @param {string[]} files
+ */
+function linkPlatformVariants(edges, files) {
+  /** @type {Map<string, string[]>} module path without platform and extension -> its files */
+  const variants = new Map();
+  for (const file of files) {
+    const module = PLATFORM_FILE.exec(file)?.[1] ?? PLAIN_FILE.exec(file)?.[1];
+    if (!module) continue;
+    if (!variants.has(module)) variants.set(module, []);
+    /** @type {string[]} */ (variants.get(module)).push(file);
+  }
+  const seen = new Set(edges.map((edge) => `${edge.from}|${edge.to}`));
+  for (const edge of [...edges]) {
+    const module = PLATFORM_FILE.exec(edge.to)?.[1] ?? PLAIN_FILE.exec(edge.to)?.[1];
+    const siblings = module ? variants.get(module) ?? [] : [];
+    if (!siblings.some((file) => PLATFORM_FILE.test(file))) continue;
+    for (const sibling of siblings) {
+      if (sibling === edge.from || seen.has(`${edge.from}|${sibling}`)) continue;
+      seen.add(`${edge.from}|${sibling}`);
+      edges.push({ from: edge.from, to: sibling, kind: edge.kind });
+    }
+  }
+}
+
 /** @param {string[]} dependencyTypes */
 function kindOf(dependencyTypes) {
   if (dependencyTypes.includes('type-only') || dependencyTypes.includes('type-import')) return 'type';
@@ -76,19 +121,21 @@ export async function graph(repoPath, config = {}) {
   const aliases = readAliases(root);
   const warnings = [...aliases.warnings];
   const aliasNames = Object.keys(aliases.alias).map((alias) => alias.replace(/\$$/, ''));
+  const presetName = config.preset ?? detectFramework(root)?.suggestedPreset;
+  const reactNative = presetName !== undefined && REACT_NATIVE_PRESETS.includes(presetName);
 
   const result = await cruise(
     ['.'],
     {
       baseDir: root,
-      exclude: { path: EXCLUDE },
+      exclude: { path: reactNative ? [EXCLUDE, REACT_NATIVE_EXCLUDE] : EXCLUDE },
       doNotFollow: { path: 'node_modules' },
       tsPreCompilationDeps: true,
       // Packages that only declare "exports" (e.g. workspace packages in a monorepo) don't resolve without this,
       // and their edges would disappear. Symlinked workspaces resolve to their real path inside the repo.
       enhancedResolveOptions: { exportsFields: ['exports'], conditionNames: ['import', 'require', 'node', 'default', 'types'] },
     },
-    { alias: aliases.alias, modules: [...aliases.modules, 'node_modules'] },
+    { alias: aliases.alias, modules: [...aliases.modules, 'node_modules'], ...(reactNative ? { extensions: REACT_NATIVE_EXTENSIONS } : {}) },
   );
   const output = /** @type {import('dependency-cruiser').ICruiseResult} */ (result.output);
 
@@ -117,6 +164,7 @@ export async function graph(repoPath, config = {}) {
       /** @type {Map<string, string>} */ (specs.get(from)).set(dependency.module, to);
     }
   }
+  if (reactNative) linkPlatformVariants(edges, files);
   if (unresolved.length) {
     const shown = unresolved.slice(0, 5).join(', ') + (unresolved.length > 5 ? `, and ${unresolved.length - 5} more` : '');
     warnings.push(
@@ -125,7 +173,6 @@ export async function graph(repoPath, config = {}) {
     );
   }
 
-  const presetName = config.preset ?? detectFramework(root)?.suggestedPreset;
   const entryGlobs = presetName ? loadPreset(presetName).entries : [];
   const entries = files.filter((file) => matchesAny(file, entryGlobs));
   // what each importer really uses through re-export files, for reins init and impact (the rules keep the real edges)

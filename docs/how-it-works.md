@@ -175,7 +175,7 @@ flowchart TB
     files[".js .jsx .ts .tsx"] --> dc
     dc --> edges["edges<br/>static · dynamic · type"]
     dc --> unresolved["unresolved local imports<br/>→ warning"]
-    preset["preset<br/>vite-react · next-app · next-pages"] --> entries["entry points<br/>(Next page/layout/route, main.jsx…)"]
+    preset["preset<br/>vite-react · next-app · next-pages · react-native · expo-router"] --> entries["entry points<br/>(Next page/layout/route, main.jsx…)"]
 ```
 
 | Project | Works | Notes |
