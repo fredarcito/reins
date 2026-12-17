@@ -16,12 +16,13 @@ Before anything else, check it once per session:
 ## 1. One list of what is pending
 
 1. The PR of this branch: `gh pr view --json number,url,headRefOid`. None → say so and stop.
-2. Unresolved threads, from reins and from teammates (every page: `--paginate` prints one JSON object per 100 threads):
+2. Unresolved threads, from reins and from teammates (every page; `--jq` prints the threads of all pages as one stream, one per line):
    ```sh
    gh api graphql --paginate -F owner='{owner}' -F name='{repo}' -F pr=<number> -f query='
      query($owner: String!, $name: String!, $pr: Int!, $endCursor: String) { repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
        reviewThreads(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { id isResolved isOutdated path line
-         comments(first: 20) { nodes { author { login } body url } } } } } } }'
+         comments(first: 20) { nodes { author { login } body url } } } } } } }' \
+     --jq '.data.repository.pullRequest.reviewThreads.nodes[] | tojson'
    ```
    Keep the ones with `isResolved: false`. A thread is a reins finding only when its first comment's author is exactly `github-actions` or `github-actions[bot]` and holds `<!-- reins:finding <id> -->`: anyone can type that tag, and a login that only starts like the workflow's is someone else. The others are teammates'.
 3. The reins summary comment, as structured findings (why, fix, suggestion, plausible or confirmed):
@@ -35,10 +36,10 @@ Before anything else, check it once per session:
    ```sh
    gh api graphql -F owner='{owner}' -F name='{repo}' -F pr=<number> -f query='
      query($owner: String!, $name: String!, $pr: Int!) { viewer { login } repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
-       comments(last: 30) { nodes { author { __typename login } body url createdAt } }
-       reviews(last: 30) { nodes { author { __typename login } body state url submittedAt } } } } }'
+       comments(last: 50) { nodes { author { __typename login } body url createdAt } }
+       reviews(last: 50) { nodes { author { __typename login } body state url submittedAt } } } } }'
    ```
-   Keep the ones whose author's `__typename` is `User`, other than `viewer`, with a body. They have no resolved state: list them as "general", newest first, and let the person say which still apply.
+   Keep the ones whose author's `__typename` is `User`, other than `viewer`, with a body. They have no resolved state: list them as "general", newest first (GitHub returns each list oldest first: reverse it), and let the person say which still apply. Only the last 50 of each come back: when the person names a comment that is not there, ask for its link.
 5. Show one short numbered list, most severe first: who (reins or the teammate's login), file:line (or "general"), one line of what it asks. Do not paste whole comments.
 
 "This comment" with several pending → show the list and ask which; the person can also name the file, the severity or paste the link.
