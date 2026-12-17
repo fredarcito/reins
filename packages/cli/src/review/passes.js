@@ -224,8 +224,9 @@ export function edgeFilesOf(json, files) {
  * @param {object} change
  * @param {object[]} candidates
  * @param {object[]} open findings still open from the previous review, with their id
+ * @param {object[]} [dismissed] findings a person closed on this pull request
  */
-export function verifyInstructions(prefix, change, candidates, open) {
+export function verifyInstructions(prefix, change, candidates, open, dismissed = []) {
   return [
     prefix,
     changeSection(change),
@@ -239,6 +240,7 @@ export function verifyInstructions(prefix, change, candidates, open) {
     'Add nothing of your own, unless checking a candidate shows a real bug next to it. Two candidates that are the same',
     'problem: confirm one and reject the other as a duplicate.',
     ...openSection(open),
+    ...dismissedSection(dismissed),
     '',
     SEVERITY,
     ORIGIN,
@@ -260,7 +262,7 @@ export function verifyInstructions(prefix, change, candidates, open) {
 }
 
 /** One pass (no verify model): find with the bar applied directly. */
-export function singleInstructions(prefix, change, open) {
+export function singleInstructions(prefix, change, open, dismissed = []) {
   return [
     prefix,
     changeSection(change),
@@ -273,6 +275,7 @@ export function singleInstructions(prefix, change, open) {
     'Mark each finding "confirmed" (it happens with the code as it is) or "plausible" (it depends on something you cannot',
     'see, such as an API: say in "reason" what to check).',
     ...openSection(open),
+    ...dismissedSection(dismissed),
     '',
     SEVERITY,
     ORIGIN,
@@ -299,6 +302,29 @@ function openSection(open) {
     '```',
   ];
 }
+
+/**
+ * Findings a person closed, so a reworded one is recognized. Never their reason: it is a person's text, and it would only
+ * help to stretch a dismissal to a different problem. Security findings are left out: one reworded shows again.
+ * @param {object[]} dismissed
+ */
+function dismissedSection(dismissed) {
+  const closed = dismissed.filter((d) => matchable(d));
+  if (!closed.length) return [];
+  return [
+    '',
+    'A person closed the findings below on this pull request. When a finding of yours is the same problem as one of them',
+    '(same file, same kind, even in other words), give it that "id": it will not be shown again. A different problem in the',
+    'same file is reviewed like any other.',
+    '',
+    '```json',
+    JSON.stringify({ closed: closed.map(({ id, file, kind, title, why }) => ({ id, file, kind, title, why })) }, null, 2),
+    '```',
+  ];
+}
+
+/** A dismissal the model may match: it kept its kind (older ones did not) and is not a security finding. */
+const matchable = (dismissal) => KINDS.includes(dismissal.kind) && dismissal.kind !== 'security';
 
 /**
  * The last fenced JSON block of an answer (```json, or a plain ``` block holding an object).
@@ -393,9 +419,11 @@ const MAX_OCCURRENCES = 20; // same title in one file: the occurrences looked up
  * Keeps the fields reins knows, drops findings on files that were not reviewed, merges duplicates, and gives each
  * finding its own id (the open finding it continues, or a new occurrence).
  * @param {unknown[]} raw
- * @param {{ files: Set<string>, openIds?: Map<string, object>, stage: 'find' | 'final', sha: string }} options
+ * @param {{ files: Set<string>, openIds?: Map<string, object>, dismissed?: Map<string, object>, stage: 'find' | 'final', sha: string }} options
+ *   dismissed: findings a person closed; a finding the model gives one of their ids keeps it (and stays closed) only
+ *   with the same file and kind, never for security: the model alone never closes a different problem
  */
-export function validateFindings(raw, { files, openIds = new Map(), stage, sha }) {
+export function validateFindings(raw, { files, openIds = new Map(), dismissed = new Map(), stage, sha }) {
   const out = [];
   const used = new Set(); // ids already given in this answer: one id per finding
   // the open finding with this file and title (any occurrence) still free, the closest to `line`
@@ -425,7 +453,9 @@ export function validateFindings(raw, { files, openIds = new Map(), stage, sha }
     const duplicate = out.find((o) => o.file === file && o.title.toLowerCase() === title.toLowerCase() && Math.abs((o.line ?? 0) - (line ?? 0)) <= 3);
     if (duplicate) continue;
     const kind = KINDS.includes(item.kind) ? item.kind : previous?.kind ?? 'bug';
-    const finding = { id: previous?.id ?? freshId(file, title), file, line, kind, title };
+    const closed = !previous && typeof item.id === 'string' ? dismissed.get(item.id) : undefined;
+    const sameAsClosed = closed && matchable(closed) && closed.file === file && closed.kind === item.kind && !used.has(closed.id);
+    const finding = { id: previous?.id ?? (sameAsClosed ? closed.id : freshId(file, title)), file, line, kind, title };
     used.add(finding.id);
     if (stage === 'find') {
       Object.assign(finding, { trigger: clip(item.trigger), evidence: clip(item.evidence) });

@@ -76,10 +76,11 @@ function setup({ previous = true } = {}) {
   return { fake, run };
 }
 
-const thread = (id, { author = 'github-actions', tag, quoted, resolved = false, resolvedBy = null, replies = 1, latest = 'x' }) => ({
+// replies: the thread's last comments after the opening one, oldest first, as [login, body]
+const thread = (id, { author = 'github-actions', tag, quoted, resolved = false, resolvedBy = null, replies = [] }) => ({
   id, isResolved: resolved, resolvedBy: resolvedBy && { login: resolvedBy },
   opening: { nodes: [{ body: `finding${quoted ? ` quoting \`<!-- reins:finding ${quoted} -->\`` : ''}${tag ? ` <!-- reins:finding ${tag} -->` : ''}`, author: { login: author } }] },
-  latest: { totalCount: replies, nodes: [{ body: latest }] },
+  latest: { nodes: [{ body: 'finding', author: { login: author } }, ...replies.map(([login, body]) => ({ body, author: { login } }))].slice(-5) },
 });
 const page = (nodes, hasNextPage) => JSON.stringify({ data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage, endCursor: 'c' }, nodes } } } } });
 const review = (inline, resolve = []) => JSON.stringify({ summary: '<!-- reins:review {"v":2} -->\nnew summary', inline: { comments: inline, resolve } });
@@ -89,7 +90,7 @@ test('AI review step: inline comments before the summary, never twice; dismissal
   const { fake, run } = setup();
   writeFileSync(path.join(fake, 'threads.json'), `${page([
     thread('T1', { tag: 'aaaa1111' }), // posted by a run cancelled before its summary: not posted again
-    thread('T2', { tag: 'bbbb2222', resolved: true, resolvedBy: 'dev', replies: 60, latest: 'intended' }),
+    thread('T2', { tag: 'bbbb2222', resolved: true, resolvedBy: 'dev', replies: [['dev', 'intended']] }),
   ], true)}\n${page([
     thread('T3', { author: 'dev', tag: 'cccc3333' }), // a person's thread quoting a tag: never resolved by the bot
     thread('T4', { tag: 'dddd4444' }),
@@ -109,19 +110,24 @@ test('AI review step: inline comments before the summary, never twice; dismissal
   assert.equal(result.output.trim(), 'resolve=T4', 'only the workflow\'s own thread');
 });
 
-test('AI review step: the dismissal reason is the latest reply, read across pages', { skip: !hasJq && 'jq is not installed' }, () => {
+test('AI review step: the dismissal reason is the resolver\'s latest reply, read across pages', { skip: !hasJq && 'jq is not installed' }, () => {
   const { fake, run } = setup();
   writeFileSync(path.join(fake, 'threads.json'), `${page([thread('T1', { tag: 'aaaa1111' })], true)}\n${page([
-    thread('T2', { tag: 'bbbb2222', resolved: true, resolvedBy: 'dev', replies: 60, latest: 'intended' }),
+    thread('T2', { tag: 'bbbb2222', resolved: true, resolvedBy: 'dev', replies: [['dev', 'intended'], ['dev', 'callers want 3'], ['ana', 'why is this a bug?'], ['bot-x', 'x'], ['ana', 'ok']] }),
     thread('T3', { tag: 'cccc3333', resolved: true, resolvedBy: 'github-actions' }), // fixed, not dismissed
     thread('T4', { author: 'dev', tag: 'dddd4444', resolved: true, resolvedBy: 'dev' }),
-    thread('T5', { tag: 'eeee5555', resolved: true, resolvedBy: 'github-actions-x' }), // not the workflow: a dismissal
+    thread('T5', { tag: 'eeee5555', resolved: true, resolvedBy: 'github-actions-x', replies: [['ana', 'why?']] }), // not the workflow: a dismissal; another person's question is no reason
+    thread('T6', { tag: 'abab6666', resolved: true }), // resolved by an account GitHub no longer knows
   ], false)}\n`);
   writeFileSync(path.join(fake, 'review.json'), review([]));
   const { status, stderr } = run();
   assert.equal(status, 0, stderr);
   const dismissed = JSON.parse(readFileSync(path.join(path.dirname(fake), 'runner/review-dismissed.json'), 'utf8'));
-  assert.deepEqual(dismissed, [{ id: 'bbbb2222', reason: 'intended' }, { id: 'eeee5555', reason: '' }]);
+  assert.deepEqual(dismissed, [
+    { id: 'bbbb2222', by: 'dev', reason: 'callers want 3' }, // the resolver's latest, not the thread's latest
+    { id: 'eeee5555', by: 'github-actions-x', reason: '' },
+    { id: 'abab6666', by: '', reason: '' },
+  ]);
 });
 
 test('AI review step: a failed threads read or a review without summary notes the failure on the previous summary', { skip: !hasJq && 'jq is not installed' }, () => {
