@@ -83,7 +83,8 @@ const keep = ({ id, file, line, kind, title, severity, origin, status, likelihoo
   ({ id, file, line, kind, title, severity, ...(origin === 'touched' ? { origin } : {}), status, ...(likelihood ? { likelihood, needs } : {}), why, fix, reason, found, anchor, anchor_start, suggestion, ...(posted ? { posted } : {}), ...(unverified ? { unverified } : {}) });
 
 // What a dismissal keeps to restore its finding when the thread reopens: not the inline suggestion and its anchors, only
-// used to post the thread, which already exists. The marker rides in the summary comment (GitHub's limit: 65,536 characters).
+// used to post the thread, which already exists. So a dismissal never takes more room in the marker (inside the summary
+// comment, GitHub's limit: 65,536 characters) than its finding took while open; the marker itself has no size bound.
 const closedFields = (finding) => {
   const { suggestion: _suggestion, anchor: _anchor, anchor_start: _anchorStart, ...kept } = keep(finding);
   return kept;

@@ -239,7 +239,8 @@ function modelNames(ids) {
 /**
  * The cost of a review for the reader: the money first, the model once, the technical detail folded. Once the pull
  * request has had more than one review, its running total follows the push's cost. A run with no passes (nothing new
- * to review) still shows the total, even after a single review: it has no push cost to stand for it. A pass with no cost reported is said, never shown as $0.00.
+ * to review) still shows the total, even after a single review: it has no push cost to stand for it. A pass with no cost
+ * reported is said, never shown as $0.00.
  * @param {PassUsage[]} passes
  * @param {import('./marker.js').Spent} [spent]
  * @returns {{ line: string | null, details: string | null }}
