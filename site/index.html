@@ -189,6 +189,66 @@ nav.top a.gh:hover { background: var(--ink); color: #fff; }
 .plate .scenarios { padding: 12px 18px 0; }
 .plate .terminal[hidden] { display: none; }
 .cost .rules { margin-top: 0; }
+/* Cost: three numbers, then every tool's monthly bill on one scale. */
+/* Calculator: the team's numbers on the left, the monthly bill on the right; every number follows the sliders. */
+.cost-calc { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); border: 1px solid var(--line-strong); background: var(--panel); }
+.cc-inputs { padding: 26px 28px; display: grid; gap: 22px; align-content: center; border-right: 1px solid var(--line); }
+.cc-input { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 14px; align-items: center; font-size: 14px; color: var(--muted); }
+.cc-input span { grid-column: 1 / -1; }
+.cc-input input { width: 100%; accent-color: var(--green); cursor: pointer; }
+.cc-input output { font-family: var(--font-mono); font-size: 15px; font-weight: 600; color: var(--ink); min-width: 3ch; text-align: right; font-variant-numeric: tabular-nums; }
+.cc-total { font-size: 14px; color: var(--muted); border-top: 1px dashed var(--line-strong); padding-top: 16px; }
+.cc-total b { font-size: 22px; color: var(--ink); letter-spacing: -0.02em; margin-right: 6px; font-variant-numeric: tabular-nums; }
+.cc-bill { padding: 26px 28px; display: flex; flex-direction: column; }
+.bill-row { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.bill-name { font-size: 15px; font-weight: 600; color: var(--ink); display: flex; flex-direction: column; gap: 2px; }
+.bill-name small { font-size: 12.5px; font-weight: 400; color: var(--faint); }
+.bill-amount { font-family: var(--font-mono); font-size: 22px; font-weight: 600; color: var(--ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bill-row.ours .bill-name, .bill-row.ours .bill-amount { color: var(--green); }
+.bill-pick select { font: inherit; font-size: 15px; font-weight: 600; color: var(--ink); background: transparent; border: 0; border-bottom: 1px dashed var(--line-strong); padding: 0 18px 2px 0; cursor: pointer; appearance: none; -webkit-appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: right 6px top 55%, right 1px top 55%; background-size: 5px 5px; background-repeat: no-repeat; }
+.bill-pick select:focus, .bill-pick select:focus-visible { outline: none; }
+.bill-pick select:focus-visible { border-bottom: 1px solid var(--green); }
+.bill-keep { margin-top: 18px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 4px 16px; }
+.bill-keep-label { font-family: var(--font-mono); font-size: 11.5px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--green); }
+.bill-keep-amount { grid-row: span 2; font-size: clamp(36px, 4.4vw, 56px); font-weight: 700; letter-spacing: -0.035em; line-height: 1; color: var(--green); white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+.bill-keep-amount small { display: block; font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--muted); margin-top: 6px; }
+.bill-keep-year { font-size: 14px; color: var(--muted); }
+/* Why it is cheap: one claim, three short proofs. */
+.cost-why { margin-top: 28px; padding: 4px 0 4px 22px; border-left: 3px solid var(--green); display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 10px 40px; align-items: center; }
+.why-claim { font-size: clamp(19px, 1.9vw, 24px); font-weight: 650; letter-spacing: -0.015em; line-height: 1.3; color: var(--ink); }
+.why-proof { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; grid-row: span 2; }
+.why-proof li { display: flex; flex-direction: column; gap: 2px; }
+.why-proof b { font-size: 17px; color: var(--green); }
+.why-proof span { font-size: 13px; color: var(--muted); line-height: 1.4; }
+.why-src { grid-column: 1; font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint); }
+@media (max-width: 860px) { .cost-why { grid-template-columns: minmax(0, 1fr); } .why-proof { grid-row: auto; } }
+.cost-chart { margin-top: 28px; border: 1px solid var(--line-strong); background: var(--panel); padding: 20px 22px 16px; }
+.cost-chart ul { list-style: none; display: grid; gap: 4px; }
+.cost-chart li { display: grid; grid-template-columns: minmax(0, 230px) minmax(0, 1fr); align-items: center; gap: 16px; padding: 6px 10px; margin-inline: -10px; }
+.cost-chart li[data-tool] { cursor: pointer; }
+.cost-chart li.picked { background: var(--paper); box-shadow: inset 3px 0 0 var(--ink); }
+.cc-name { font-size: 14px; font-weight: 600; color: var(--ink); display: flex; flex-direction: column; }
+.cc-name small { font-size: 12px; font-weight: 400; color: var(--faint); }
+.cc-track { position: relative; height: 14px; margin-right: 150px; }
+/* The value sits right after the end of its bar. */
+.cc-track .cc-value { position: absolute; top: 50%; transform: translateY(-50%); left: calc(var(--hi) * 1% + 10px); white-space: nowrap; }
+.cc-range, .cc-bar { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 0 4px 4px 0; min-width: 3px; }
+.cc-range { background: #d9dcd5; }
+.cc-bar { background: #a4a9a2; }
+.cost-chart li.ours .cc-bar, .cost-chart li.ours .cc-range { background: var(--green); }
+.cost-chart li.ours .cc-name, .cost-chart li.ours .cc-value { color: var(--green); }
+.cost-chart li[data-tool]:hover { background: var(--paper); }
+.cc-value { font-family: var(--font-mono); font-size: 13.5px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.cost-chart figcaption { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 12px; color: var(--faint); line-height: 1.6; }
+.cost-chart figcaption a { color: inherit; }
+@media (max-width: 760px) {
+  .cost-calc { grid-template-columns: minmax(0, 1fr); }
+  .cc-inputs { border-right: 0; border-bottom: 1px solid var(--line); }
+  .cost-chart li { grid-template-columns: minmax(0, 1fr); }
+  .cc-track { margin-right: 110px; }
+}
 .rules-fold { margin-top: 40px; }
 .rules-fold summary { cursor: pointer; font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--green); }
 .rules-fold .rules { margin-top: 16px; }
@@ -823,20 +883,59 @@ html.js [data-reveal].revealed {
   <section id="cost" class="cost" aria-labelledby="cost-title">
     <div class="sec-head">
       <p class="eyebrow">04 · What it costs</p>
-      <h2 id="cost-title">Dollars a month, not a seat per developer.</h2>
-      <p>reins is free and open source. The AI review runs on your own provider's key, so you pay per use, straight to the provider: the default model costs $0.01–0.04 per push on reins' own pull requests. Pause it any day with one repository variable.</p>
+      <h2 id="cost-title">About <span data-cost="reins">$8</span> a month. Not <span data-cost="other">$3,900</span>.</h2>
+      <p>reins is free and open source (MIT). The AI review runs on your own provider's key, so you pay the model per use and nothing per seat: the default model costs $0.01–0.04 per push on reins' own pull requests. Pause it any day with one repository variable.</p>
     </div>
-    <div class="rules">
-      <table>
-        <thead><tr><th scope="col"></th><th scope="col">reins</th><th scope="col">A per-seat AI review</th></tr></thead>
-        <tbody>
-          <tr><td>The software</td><td><strong>Free</strong>, MIT license</td><td>A subscription per developer, every month</td></tr>
-          <tr><td>The AI review</td><td>Cents per push, on your own provider</td><td>Included in the seat</td></tr>
-          <tr><td>A team of 5, ~400 pushes a month</td><td><strong>About $8</strong> at $0.02 a push</td><td>5 seats</td></tr>
-          <tr><td>Also included</td><td>Notes for your agents, the architecture check, the PR map</td><td>—</td></tr>
-        </tbody>
-      </table>
+    <div class="cost-calc">
+      <div class="cc-inputs" role="group" aria-label="Your team">
+        <label class="cc-input"><span>Pull requests a week</span><input type="range" id="calc-prs" min="1" max="200" step="1" value="20"><output for="calc-prs" id="calc-prs-out">20</output></label>
+        <label class="cc-input"><span>Pushes per pull request</span><input type="range" id="calc-pushes" min="1" max="10" step="1" value="3"><output for="calc-pushes" id="calc-pushes-out">3</output></label>
+        <p class="cc-total"><b id="calc-reviews">260</b> reviews a month</p>
+      </div>
+      <div class="cc-bill" aria-live="polite">
+        <div class="bill-row ours"><span class="bill-name">With reins<small>$0.03 a review, measured on Claude Haiku</small></span><span class="bill-amount" data-cost="reins-bill">~$8</span></div>
+        <div class="bill-row other"><span class="bill-name"><label class="bill-pick">With <select id="calc-tool" aria-label="Compare with"><option value="1" data-lo="0.25" data-hi="1.5" data-note="$0.25–1.50 a review, GitHub's prices">GitHub Copilot code review</option><option value="2" data-lo="1" data-hi="1" data-note="$1 a review, CodeRabbit's price">CodeRabbit</option><option value="3" data-lo="1" data-hi="1" data-note="$1 a review, Greptile's price">Greptile</option><option value="4" data-lo="1" data-hi="1.5" data-note="$1.00–1.50 a review, Cursor's price">Cursor Bugbot</option><option value="5" data-lo="15" data-hi="25" data-note="$15–25 a review, Anthropic's estimate" selected>Claude Code Review</option></select></label><small><span data-cost="other-note">$15–25 a review, Anthropic's estimate</span><span data-cost="other-high"> · up to $6,500</span></small></span><span class="bill-amount" data-cost="other">$3,900</span></div>
+        <div class="bill-keep"><span class="bill-keep-label">You save</span><span class="bill-keep-amount"><span data-cost="keep">$3,892</span><small>a month</small></span><span class="bill-keep-year"><span data-cost="keep-year">over $46,000</span> a year</span></div>
+      </div>
     </div>
+    <div class="cost-why">
+      <p class="why-claim">Why so cheap? With your project's knowledge, a cheap model reviews like an expensive one.</p>
+      <ul class="why-proof" role="list">
+        <li><b>Same bugs</b><span>as the most expensive model</span></li>
+        <li><b>More found</b><span>than other AI reviewers</span></li>
+        <li><b>Cents</b><span>a push</span></li>
+      </ul>
+      <p class="why-src">Blind tests on real pull requests</p>
+    </div>
+    <figure class="cost-chart">
+      <ul role="list" aria-label="Monthly cost of your reviews, by tool">
+        <li class="ours" data-lo="0.03" data-hi="0.03">
+          <span class="cc-name">reins<small>Claude Haiku, $0.03 a review</small></span>
+          <span class="cc-track" style="--hi:0.40"><span class="cc-range" style="width:0.40%" aria-hidden="true"></span><span class="cc-bar" style="width:0.40%" aria-hidden="true"></span><span class="cc-value">~$8</span></span>
+        </li>
+        <li data-lo="0.25" data-hi="1.5" data-tool="1">
+          <span class="cc-name">GitHub Copilot code review<small>$0.25 to $1.50 a review</small></span>
+          <span class="cc-track" style="--hi:6.00"><span class="cc-range" style="width:6.00%" aria-hidden="true"></span><span class="cc-bar" style="width:1.00%" aria-hidden="true"></span><span class="cc-value">$65–390</span></span>
+        </li>
+        <li data-lo="1" data-hi="1" data-tool="2">
+          <span class="cc-name">CodeRabbit<small>$1 a review</small></span>
+          <span class="cc-track" style="--hi:4.00"><span class="cc-range" style="width:4.00%" aria-hidden="true"></span><span class="cc-bar" style="width:4.00%" aria-hidden="true"></span><span class="cc-value">$260</span></span>
+        </li>
+        <li data-lo="1" data-hi="1" data-tool="3">
+          <span class="cc-name">Greptile<small>$1 a review</small></span>
+          <span class="cc-track" style="--hi:4.00"><span class="cc-range" style="width:4.00%" aria-hidden="true"></span><span class="cc-bar" style="width:4.00%" aria-hidden="true"></span><span class="cc-value">$260</span></span>
+        </li>
+        <li data-lo="1" data-hi="1.5" data-tool="4">
+          <span class="cc-name">Cursor Bugbot<small>$1.00 to $1.50 a review</small></span>
+          <span class="cc-track" style="--hi:6.00"><span class="cc-range" style="width:6.00%" aria-hidden="true"></span><span class="cc-bar" style="width:4.00%" aria-hidden="true"></span><span class="cc-value">$260–390</span></span>
+        </li>
+        <li class="picked" data-lo="15" data-hi="25" data-tool="5">
+          <span class="cc-name">Claude Code Review<small>$15 to $25 a review</small></span>
+          <span class="cc-track" style="--hi:100.00"><span class="cc-range" style="width:100.00%" aria-hidden="true"></span><span class="cc-bar" style="width:60.00%" aria-hidden="true"></span><span class="cc-value">$3,900–6,500</span></span>
+        </li>
+      </ul>
+      <figcaption>Monthly cost for the reviews above; the lighter part of a bar is the price range. Click a tool to compare with it. Prices published by each tool: <a href="https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing" target="_blank" rel="noreferrer">Copilot</a>, <a href="https://www.coderabbit.ai/pricing" target="_blank" rel="noreferrer">CodeRabbit</a>, <a href="https://www.greptile.com/pricing" target="_blank" rel="noreferrer">Greptile</a>, <a href="https://cursor.com/blog/may-2026-bugbot-changes" target="_blank" rel="noreferrer">Cursor Bugbot</a>, <a href="https://claude.com/blog/code-review" target="_blank" rel="noreferrer">Claude Code Review</a> (an estimate that depends on the size of the pull request). reins: measured on reins' own and repvue-employer pull requests. Also in reins at no cost: the notes for your agents, the architecture check and the PR map.</figcaption>
+    </figure>
   </section>
 
   <!-- THE CHECK -->
@@ -1130,6 +1229,62 @@ html.js [data-reveal].revealed {
       }, startDelay + i * 70);
     });
   }
+
+  /* ---------- cost calculator ---------- */
+  // Reviews a month = pull requests a week x pushes each x 52 / 12; every tool's
+  // monthly cost is its price per review times that. Prices are the ones the chart cites.
+  (function () {
+    var prsInput = document.getElementById("calc-prs");
+    var pushesInput = document.getElementById("calc-pushes");
+    if (!prsInput || !pushesInput) return;
+    var toolSelect = document.getElementById("calc-tool");
+    var REINS_PER_REVIEW = 0.03;
+    function dollars(amount) {
+      var rounded = amount < 10 ? Math.max(1, Math.round(amount)) : Math.round(amount);
+      return "$" + rounded.toLocaleString("en-US");
+    }
+    function range(low, high) {
+      return low === high ? dollars(low) : dollars(low) + "–" + dollars(high).slice(1);
+    }
+    function setAll(key, text) {
+      document.querySelectorAll('[data-cost="' + key + '"]').forEach(function (el) { el.textContent = text; });
+    }
+    function update() {
+      var prs = Number(prsInput.value), pushes = Number(pushesInput.value);
+      var reviews = Math.round(prs * pushes * 52 / 12);
+      document.getElementById("calc-prs-out").textContent = prs;
+      document.getElementById("calc-pushes-out").textContent = pushes;
+      document.getElementById("calc-reviews").textContent = reviews.toLocaleString("en-US");
+      var reinsCost = reviews * REINS_PER_REVIEW;
+      // The tool to compare with: the bill, the headline and the savings follow it.
+      var picked = toolSelect.options[toolSelect.selectedIndex];
+      var otherLow = reviews * Number(picked.getAttribute("data-lo"));
+      var otherHigh = reviews * Number(picked.getAttribute("data-hi"));
+      var keep = otherLow - reinsCost;
+      document.querySelector('h2 [data-cost="reins"]').textContent = dollars(reinsCost);
+      setAll("reins-bill", "~" + dollars(reinsCost));
+      setAll("other", dollars(otherLow));
+      setAll("other-note", picked.getAttribute("data-note"));
+      setAll("other-high", otherHigh > otherLow ? " · up to " + dollars(otherHigh) : "");
+      setAll("keep", dollars(keep));
+      var keepYear = keep * 12;
+      setAll("keep-year", keepYear >= 1000 ? "over " + dollars(Math.floor(keepYear / 1000) * 1000) : dollars(keepYear));
+      document.querySelectorAll(".cost-chart li[data-lo]").forEach(function (row) {
+        var low = reviews * Number(row.getAttribute("data-lo"));
+        var high = reviews * Number(row.getAttribute("data-hi"));
+        row.querySelector(".cc-value").textContent = row.classList.contains("ours") ? "~" + dollars(low) : range(low, high);
+        row.classList.toggle("picked", row.getAttribute("data-tool") === toolSelect.value);
+      });
+    }
+    toolSelect.addEventListener("change", update);
+    // A click on a tool's row in the chart compares with that tool.
+    document.querySelectorAll(".cost-chart li[data-tool]").forEach(function (row) {
+      row.addEventListener("click", function () { toolSelect.value = row.getAttribute("data-tool"); update(); });
+    });
+    prsInput.addEventListener("input", update);
+    pushesInput.addEventListener("input", update);
+    update();
+  })();
 
   /* ---------- hero: the agent guesses / knows ---------- */
   // Opens on the failure (the agent guesses), then moves by itself to the agent that
