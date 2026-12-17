@@ -236,8 +236,32 @@ section + section { border-top: 1px solid var(--line); }
 @media (max-width: 820px) { .memory-grid { grid-template-columns: minmax(0, 1fr); } }
 
 /* AI review */
-.review-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); gap: 24px; align-items: start; }
+.review-annotated { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 560px) minmax(0, 1fr); gap: 28px; align-items: stretch; }
+.review-notes { list-style: none; display: flex; flex-direction: column; gap: 20px; }
+/* Each note sits level with its number in the comment (the comment's text is fixed, so the offsets are too). */
+.review-notes.left { padding-top: 84px; }
+.review-notes.right { padding-top: 150px; padding-bottom: 64px; }
+.review-notes.right li:last-child { margin-top: auto; }
+.review-notes li { border-top: 1px solid var(--line-strong); padding-top: 10px; }
+.review-notes b { display: flex; align-items: center; gap: 8px; font-size: 14.5px; margin-bottom: 4px; }
+.review-notes li > span { font-size: 13.5px; color: var(--muted); line-height: 1.55; display: block; }
+.mark { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--ink); color: #fff; font-family: var(--font-mono); font-size: 10.5px; font-weight: 700; vertical-align: 1px; }
 .pr-comment { border: 1px solid var(--line-strong); background: var(--panel); min-width: 0; }
+.pr-caption { font-size: 13px; color: var(--muted); line-height: 1.55; margin-top: 10px; text-align: center; }
+.review-points { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 36px; }
+.review-points li { border: 1px solid var(--line-strong); background: var(--panel); padding: 14px 16px; }
+.review-points b { display: block; font-size: 14.5px; margin-bottom: 4px; }
+.review-points li > span { font-size: 13.5px; color: var(--muted); line-height: 1.55; display: block; }
+/* Narrower: the comment takes the full width and the four notes go below it, two by two. */
+@media (max-width: 1080px) {
+  .review-annotated { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 24px; }
+  .review-annotated > figure { grid-column: 1 / -1; order: -1; }
+  .review-notes.left, .review-notes.right { padding: 0; }
+  .review-notes.right li:last-child { margin-top: 0; }
+}
+@media (max-width: 640px) {
+  .review-annotated, .review-points { grid-template-columns: minmax(0, 1fr); }
+}
 .pr-comment .pr-head { border-bottom: 1px solid var(--line); padding: 12px 18px; display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-family: var(--font-mono); font-size: 12px; color: var(--faint); }
 .pr-comment .pr-head b { color: var(--ink); }
 .pr-body { padding: 14px 18px 18px; }
@@ -254,11 +278,6 @@ section + section { border-top: 1px solid var(--line); }
 .finding .f-fix { font-size: 13px; color: var(--green); line-height: 1.55; margin-top: 4px; }
 .finding .f-prompt { font-family: var(--font-mono); font-size: 11.5px; color: var(--faint); margin-top: 8px; }
 .pr-folded { font-size: 13px; color: var(--muted); margin-top: 14px; font-family: var(--font-mono); }
-.review-points { list-style: none; display: grid; gap: 12px; }
-.review-points li { border: 1px solid var(--line-strong); background: var(--panel); padding: 14px 16px; }
-.review-points b { display: block; font-size: 14.5px; margin-bottom: 4px; }
-.review-points li > span { font-size: 13.5px; color: var(--muted); line-height: 1.55; display: block; }
-@media (max-width: 860px) { .review-grid { grid-template-columns: minmax(0, 1fr); } }
 
 /* enforced vs instructed */
 .ei { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
@@ -710,33 +729,40 @@ html.js [data-reveal].revealed {
       <h2 id="review-title">A reviewer that knows your project, for cents a push.</h2>
       <p>One comment per pull request, edited on every push. It reads the change together with your notes, your plan and your team's own checklist, so it reviews against your project, not a generic list. It runs on your own AI provider and pays per use: a few cents per push instead of a subscription per developer. It never changes your code.</p>
     </div>
-    <div class="review-grid">
-      <div class="pr-comment" role="img" aria-label="A real comment of the reins AI review on reins' own pull request 8: one major finding with where, why and the fix">
-        <div class="pr-head"><span><b>github-actions</b> commented</span><span>reins review · PR #8</span></div>
-        <div class="pr-body">
-          <div class="pr-title">reins review · <span class="state">1 to fix</span></div>
-          <p class="pr-overview"><b>What this push changes:</b> a repository variable, <span class="mono">REINS_REVIEW=off</span>, pauses the AI review on every pull request without a commit.</p>
-          <div class="finding">
-            <span class="pill major">major</span> <span class="pill kind">bug</span>
-            <div class="f-title">The pause does nothing in repos whose workflow predates this change</div>
-            <div class="f-where">docs/team-guide.md:353 · likely</div>
-            <div class="f-text">Why: <span class="mono">install --review</span> keeps an existing review step as it is, so an older workflow never gets the pause. A team sets the variable, believes the review is paused, and keeps paying for it.</div>
-            <div class="f-fix">Fix: say the pause needs the new workflow, and have <span class="mono">install --review</span> report the old one.</div>
-            <div class="f-prompt">▸ Prompt for your coding agent</div>
+    <div class="review-annotated">
+      <ul class="review-notes left" role="list">
+        <li><b><span class="mark" aria-hidden="true">1</span>Only what changed</b><span>Each push reviews only the files that changed since the last one. A fixed problem gets its thread resolved by itself; a push with nothing new costs nothing.</span></li>
+        <li><b><span class="mark" aria-hidden="true">3</span>Checked twice</b><span>One pass looks for problems, a second one checks each of them in the code, so fewer false alarms reach you.</span></li>
+      </ul>
+      <figure>
+        <div class="pr-comment" role="img" aria-label="A real comment of the reins AI review on reins' own pull request 8: one major finding with where, why and the fix">
+          <div class="pr-head"><span><b>github-actions</b> commented</span><span>reins review · PR #8</span></div>
+          <div class="pr-body">
+            <div class="pr-title">reins review · <span class="state">1 to fix</span></div>
+            <p class="pr-overview"><span class="mark">1</span> <b>What this push changes:</b> a repository variable, <span class="mono">REINS_REVIEW=off</span>, pauses the AI review on every pull request without a commit.</p>
+            <div class="finding">
+              <span class="pill major">major</span> <span class="pill kind">bug</span> <span class="mark">2</span>
+              <div class="f-title">The pause does nothing in repos whose workflow predates this change</div>
+              <div class="f-where">docs/team-guide.md:353 · likely <span class="mark">3</span></div>
+              <div class="f-text">Why: <span class="mono">install --review</span> keeps an existing review step as it is, so an older workflow never gets the pause. A team sets the variable, believes the review is paused, and keeps paying for it.</div>
+              <div class="f-fix">Fix: say the pause needs the new workflow, and have <span class="mono">install --review</span> report the old one.</div>
+              <div class="f-prompt">▸ Prompt for your coding agent</div>
+            </div>
+            <p class="pr-folded">▸ <span class="pill minor">minor</span> 2 minor findings (folded) · $0.04 for this push <span class="mark">4</span></p>
           </div>
-          <p class="pr-folded">▸ <span class="pill minor">minor</span> 2 minor findings (folded) · $0.04 for this push</p>
         </div>
-      </div>
-      <ul class="review-points">
-        <li><b>A real finding</b><span>The comment on the left is the review of reins' own <a href="https://github.com/fredarcito/reins/pull/8" target="_blank" rel="noreferrer">pull request #8 ↗</a>: it read how <span class="mono">install --review</span> works and found that the new feature failed in repos installed before it.</span></li>
-        <li><b>The serious ones on their line</b><span>Critical and major problems also get a comment on the line, often with a fix you apply in one click. Minor ones stay folded, so the pull request stays quiet.</span></li>
-        <li><b>Only what changed</b><span>Each push reviews only the files that changed since the last one. A fixed problem gets its thread resolved by itself; a push with nothing new costs nothing.</span></li>
-        <li><b>Checked twice</b><span>One pass looks for problems, a second one checks each of them in the code, so fewer false alarms reach you.</span></li>
-        <li><b>Your provider, your cost</b><span>Anthropic, OpenAI, Google, Groq, DeepSeek, Qwen or any other that <a href="https://opencode.ai" target="_blank" rel="noreferrer">opencode</a> supports. With the default model, $0.01–0.04 per push on reins' own pull requests: a team pays dollars a month, not a seat per developer. Pause it any day with one repository variable.</span></li>
-        <li><b>Your team's rules</b><span>Add the items your team cares about to <span class="mono">.reins/review/checklist.md</span>, one line each (<i>"user-facing text goes through t()"</i>). They are checked on every push, on top of reins' own.</span></li>
-        <li><b>One command to turn it on</b><span><span class="mono">pnpm reins install --review</span>, then the API key as a GitHub secret. <a href="https://github.com/fredarcito/reins/blob/main/docs/getting-started.md#part-2--turn-on-the-ai-review" target="_blank" rel="noreferrer">Step by step ↗</a></span></li>
+        <figcaption class="pr-caption">A real comment, on reins' own <a href="https://github.com/fredarcito/reins/pull/8" target="_blank" rel="noreferrer">pull request #8 ↗</a>: it read how <span class="mono">install --review</span> works and found that the new feature failed in repos installed before it.</figcaption>
+      </figure>
+      <ul class="review-notes right" role="list">
+        <li><b><span class="mark" aria-hidden="true">2</span>The serious ones on their line</b><span>Critical and major problems also get a comment on the line, often with a fix you apply in one click.</span></li>
+        <li><b><span class="mark" aria-hidden="true">4</span>Minor ones stay folded</b><span>So the pull request stays quiet. And each push shows what it cost: a few cents.</span></li>
       </ul>
     </div>
+    <ul class="review-points" role="list">
+      <li><b>Your provider, your cost</b><span>Anthropic, OpenAI, Google, Groq, DeepSeek, Qwen or any other that <a href="https://opencode.ai" target="_blank" rel="noreferrer">opencode</a> supports. With the default model, $0.01–0.04 per push on reins' own pull requests: a team pays dollars a month, not a seat per developer. Pause it any day with one repository variable.</span></li>
+      <li><b>Your team's rules</b><span>Add the items your team cares about to <span class="mono">.reins/review/checklist.md</span>, one line each (<i>"user-facing text goes through t()"</i>). They are checked on every push, on top of reins' own.</span></li>
+      <li><b>One command to turn it on</b><span><span class="mono">pnpm reins install --review</span>, then the API key as a GitHub secret. <a href="https://github.com/fredarcito/reins/blob/main/docs/getting-started.md#part-2--turn-on-the-ai-review" target="_blank" rel="noreferrer">Step by step ↗</a></span></li>
+    </ul>
   </section>
 
   <!-- COST -->
