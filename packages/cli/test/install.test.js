@@ -156,6 +156,9 @@ test('overcommit: adds a Reins PreCommit hook keeping the team\'s hooks, and say
   write(dir, '.overcommit.yml', config);
   assert.match((await cli(dir, ['install', '--skip-ci'])).stdout, /run `overcommit --sign && overcommit --sign pre-commit` once here/, 'overcommit already installed in this clone');
   assert.match((await cli(dir, ['install', '--skip-ci'])).stdout, /\.overcommit\.yml already runs reins/);
+  write(dir, 'Gemfile', "gem 'overcommit', require: false\n");
+  write(dir, '.overcommit.yml', config);
+  assert.match((await cli(dir, ['install', '--skip-ci'])).stdout, /run `bundle exec overcommit --sign && bundle exec overcommit --sign pre-commit` once here/, 'overcommit in the Gemfile');
 });
 
 test('no hook manager: explains what to do, installs nothing', async () => {

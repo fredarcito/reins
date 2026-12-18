@@ -55,8 +55,20 @@ there, and maps the provider's key variable from the catalog.`;
 
 export const HOOK_LINE = 'sh .reins/hooks/pre-commit.sh';
 export const OVERCOMMIT_FILE = '.overcommit.yml';
-/** overcommit signs the changed configuration and, separately, each new ad-hoc hook: both, or it blocks the commit. */
-export const OVERCOMMIT_SIGN = 'overcommit --sign && overcommit --sign pre-commit';
+/**
+ * The commands that sign overcommit's changed configuration and, separately, the new ad-hoc hook (both, or it blocks
+ * the commit), as [command, args]: through bundler when the Gemfile declares overcommit, since it may not be on PATH.
+ * @param {string} root
+ * @returns {Array<[string, string[]]>}
+ */
+export function overcommitSignCommands(root) {
+  const viaBundler = /^\s*gem\s+['"]overcommit['"]/m.test(readText(root, 'Gemfile') ?? '');
+  const [command, prefix] = viaBundler ? ['bundle', ['exec', 'overcommit']] : ['overcommit', []];
+  return [[], ['pre-commit']].map((extra) => [command, [...prefix, '--sign', ...extra]]);
+}
+
+/** The sign commands as one line for a person to run. */
+export const overcommitSignText = (root) => overcommitSignCommands(root).map(([command, args]) => `${command} ${args.join(' ')}`).join(' && ');
 
 /** True when this clone runs overcommit's git hooks (`overcommit --install` was run here). */
 export function overcommitActive(root) {
@@ -214,7 +226,7 @@ export function installInto(root, opts = {}) {
         actions.push(`pre-commit hook: added "Reins" to ${OVERCOMMIT_FILE} (overcommit)`);
         // overcommit stops running a changed configuration until someone trusts it again
         notes.push(
-          `overcommit blocks commits after a change to ${OVERCOMMIT_FILE} until it is signed: run \`${OVERCOMMIT_SIGN}\` once${overcommitActive(root) ? ' here' : ' after `overcommit --install`'}, and each teammate runs it once after pulling this change (say so in the pull request).`,
+          `overcommit blocks commits after a change to ${OVERCOMMIT_FILE} until it is signed: run \`${overcommitSignText(root)}\` once${overcommitActive(root) ? ' here' : ' after `overcommit --install`'}, and each teammate runs it once after pulling this change (say so in the pull request).`,
         );
       }
     } else {

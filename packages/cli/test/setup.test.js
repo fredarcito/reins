@@ -324,3 +324,40 @@ test('--review refuses a provider it does not know', async () => {
   assert.equal(result.code, 2);
   assert.match(result.stderr, /--review takes anthropic, openrouter, openai, google, groq/);
 });
+
+test('the commit step says who runs the check: the hook, CI only, or CI until overcommit is on here', async () => {
+  const strip = (text) => text.replace(/\x1b\[[0-9;]*m/g, '');
+  const commitStep = (stdout) => /3 {2}Commit on a branch\n {5}(.*)/.exec(strip(stdout))?.[1];
+
+  const declined = await runSetup(repo({ 'package.json': { name: 'app' } }), [], { answers: [undefined, undefined, 'none'] });
+  assert.equal(commitStep(declined.stdout), 'No git hook here, so CI runs reins check on the pull request.');
+  const skipped = await runSetup(repo({ 'package.json': { name: 'app' } }), ['--yes', '--skip-hook-tool']);
+  assert.equal(commitStep(skipped.stdout), 'No git hook here, so CI runs reins check on the pull request.');
+
+  const installed = await runSetup(repo({ 'package.json': { name: 'app' } }), []);
+  assert.equal(commitStep(installed.stdout), 'The pre-commit hook runs reins check; CI runs it again on the pull request.');
+  const existing = await runSetup(repo({ 'package.json': { name: 'app', devDependencies: { husky: '9' } } }), ['--yes']);
+  assert.equal(commitStep(existing.stdout), 'The pre-commit hook runs reins check; CI runs it again on the pull request.', 'a hook tool the repo already had');
+
+  const rails = { Gemfile: "gem 'rails'\n", 'config/application.rb': '', '.overcommit.yml': 'PreCommit: {}\n' };
+  const off = await runSetup(repo(rails), ['--yes']);
+  assert.equal(commitStep(off.stdout), 'CI runs reins check on the pull request. For the pre-commit hook too: overcommit --install, then overcommit --sign && overcommit --sign pre-commit.');
+  const on = await runSetup(repo({ ...rails, '.git/hooks/pre-commit': '# overcommit\n' }), ['--yes']);
+  assert.equal(commitStep(on.stdout), 'The pre-commit hook runs reins check; CI runs it again on the pull request.');
+});
+
+test('overcommit in the Gemfile: every sign command shown goes through bundle exec', async () => {
+  const dir = repo({ Gemfile: "group :development do\n  gem 'overcommit', require: false\nend\n", 'config/application.rb': '', '.overcommit.yml': 'PreCommit: {}\n' });
+  const plan = await runSetup(dir, ['--dry-run']);
+  assert.match(plan.stdout, /each teammate runs `bundle exec overcommit --sign && bundle exec overcommit --sign pre-commit` once/);
+  const commented = repo({ Gemfile: "# gem 'overcommit'\n", 'config/application.rb': '', '.overcommit.yml': 'PreCommit: {}\n' });
+  assert.match((await runSetup(commented, ['--dry-run'])).stdout, /runs `overcommit --sign && overcommit --sign pre-commit`/, 'a commented gem line is not bundler');
+});
+
+test('a package.json that declares adapter-js keeps js, even with only reins packages in it', async () => {
+  const { guessAdapterNames } = await import('../src/adapter.js');
+  const chosen = { name: 'app', devDependencies: { '@agentreins/cli': '^1', '@agentreins/core': '^1', '@agentreins/adapter-js': '^1', '@agentreins/adapter-rust': '^1', husky: '^9' } };
+  assert.deepEqual(guessAdapterNames(repo({ 'package.json': chosen, 'Cargo.toml': '' })), ['rust', 'js']);
+  const railsOnly = { name: 'app', devDependencies: { '@agentreins/cli': '^1', '@agentreins/core': '^1', '@agentreins/adapter-rails': '^1', lefthook: '^2' } };
+  assert.deepEqual(guessAdapterNames(repo({ Gemfile: '', 'config/application.rb': '', 'package.json': railsOnly })), ['rails'], 'what setup writes for Rails still drops js');
+});

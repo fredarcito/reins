@@ -95,15 +95,18 @@ export function guessAdapterNames(repoRoot) {
   return names.length > 1 && onlyReinsTooling(repoRoot) ? names.filter((name) => name !== 'js') : names;
 }
 
-/** Packages a package.json may hold only to run reins and its git hook. */
-const REINS_TOOLING = /^(@agentreins\/|husky$|lefthook$)/;
+/**
+ * A package a package.json may hold only to run reins and its git hook. The JavaScript adapter is not one: whoever
+ * declared it chose to check JavaScript.
+ */
+const isReinsTooling = (name) => (name.startsWith(`${SCOPE}/`) && name !== `${SCOPE}/adapter-js`) || ['husky', 'lefthook'].includes(name);
 
 /** True when package.json declares reins and nothing else but a hook manager (an empty one is a JavaScript project). */
 function onlyReinsTooling(repoRoot) {
   try {
     const manifest = JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
     const names = Object.keys({ ...manifest.dependencies, ...manifest.devDependencies });
-    return names.some((name) => name.startsWith('@agentreins/')) && names.every((name) => REINS_TOOLING.test(name));
+    return names.some((name) => name.startsWith(`${SCOPE}/`)) && names.every(isReinsTooling);
   } catch {
     return false;
   }

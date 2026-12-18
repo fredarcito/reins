@@ -9,7 +9,7 @@ import { readText } from '../project.js';
 import { setupBanner, style } from '../prompt.js';
 import { PROVIDERS } from '../install-review.js';
 import { pkg as cliPkg, SCOPE } from '../scope.js';
-import { OVERCOMMIT_FILE, OVERCOMMIT_SIGN, overcommitActive } from './install.js';
+import { OVERCOMMIT_FILE, overcommitActive, overcommitSignCommands, overcommitSignText } from './install.js';
 
 export const options = {
   yes: { type: 'boolean', short: 'y' },
@@ -165,7 +165,7 @@ function describeSteps(root, plan, { hookTool, offered = false, review = null })
     '  - draft the plan: .reins/architecture.yml, the baseline and one note per area (reins init)',
   ];
   if (plan.hookManager?.name === 'overcommit') {
-    lines.push('', `Git hooks: overcommit, already in the repo. reins install adds a "Reins" PreCommit hook to ${OVERCOMMIT_FILE}; overcommit runs a changed file only once it is signed, so each teammate runs \`${OVERCOMMIT_SIGN}\` once after pulling it${plan.overcommitActive ? ' (setup signs it here)' : ''}.`);
+    lines.push('', `Git hooks: overcommit, already in the repo. reins install adds a "Reins" PreCommit hook to ${OVERCOMMIT_FILE}; overcommit runs a changed file only once it is signed, so each teammate runs \`${overcommitSignText(root)}\` once after pulling it${plan.overcommitActive ? ' (setup signs it here)' : ''}.`);
   }
   else if (plan.hookManager) lines.push('', `Git hooks: ${plan.hookManager.name}, already in the repo.`);
   else if (offered) lines.push('', `Git hooks: the repo has no hook manager. Setup can also install ${plan.addHookManager}, so the check runs before each commit; without it only CI runs it.`);
@@ -240,12 +240,21 @@ async function offerReviewSecret(ctx, key) {
   return false;
 }
 
+/** Who runs reins check on a commit, by the state of the pre-commit hook in this clone. */
+const COMMIT_CHECKS = {
+  active: () => 'The pre-commit hook runs reins check; CI runs it again on the pull request.',
+  'overcommit-off': (sign) => `CI runs reins check on the pull request. For the pre-commit hook too: overcommit --install, then ${sign}.`,
+  none: () => 'No git hook here, so CI runs reins check on the pull request.',
+};
+
 /**
  * What to do after setup, as the person will do it: open their agent and ask, one step at a time. Each agent step
  * names the Claude Code skill and the sentence that does the same with any other agent.
- * @param {string | null} missingKey the AI review's key, when it still has to be added to GitHub
+ * @param {{ missingKey?: string | null, hook?: 'active' | 'overcommit-off' | 'none', overcommitSign?: string }} [state]
+ *   the AI review's key when it still has to be added to GitHub; whether a pre-commit hook runs the check in this clone
+ *   (`overcommit-off`: wired in .overcommit.yml, but overcommit is not installed here; `overcommitSign` says how to sign)
  */
-export function nextSteps(missingKey) {
+export function nextSteps({ missingKey = null, hook = 'active', overcommitSign = '' } = {}) {
   const { bold, brand, cyan, dim } = style;
   const step = (number, action, ...details) => [`  ${brand(number)}  ${action}`, ...details.map((line) => `     ${line}`), ''];
   const agentStep = (number, skill, what, sentence) =>
@@ -258,7 +267,7 @@ export function nextSteps(missingKey) {
     '',
     ...agentStep('1', '/reins-arch', 'Reviews the architecture plan reins drafted: which areas the code has and which may import which.', 'Review .reins/init-report.md and propose changes to .reins/architecture.yml'),
     ...agentStep('2', '/reins-notes', 'Fills in the knowledge of each area: what it is for, its decisions and its traps.', 'Fill in the TODO lines of the notes in .reins/notes/'),
-    ...step('3', bold('Commit on a branch'), dim('The pre-commit hook runs reins check; CI runs it again on the pull request.')),
+    ...step('3', bold('Commit on a branch'), dim(COMMIT_CHECKS[hook](overcommitSign))),
     ...(missingKey
       ? step('4', `${bold('Run')} ${cyan(`gh secret set ${missingKey}`)} ${bold('for the AI review')}`, dim('gh asks for the key, hidden. Or GitHub → Settings → Secrets and variables → Actions.'), dim('Until then the review step is skipped.'))
       : []),
@@ -308,15 +317,12 @@ function addPrepareScript(root, tool, out) {
  * they said go ahead. Not fatal: overcommit may live in the Gemfile or in a global gem.
  */
 function signOvercommit(ctx) {
-  const viaBundler = /^\s*gem\s+['"]overcommit['"]/m.test(readText(ctx.root, 'Gemfile') ?? '');
-  // Two signatures: the changed configuration, then the new Reins hook (overcommit signs each ad-hoc hook too)
-  for (const extra of [[], ['pre-commit']]) {
-    const [command, args] = viaBundler ? ['bundle', ['exec', 'overcommit', '--sign', ...extra]] : ['overcommit', ['--sign', ...extra]];
+  for (const [command, args] of overcommitSignCommands(ctx.root)) {
     ctx.out(`\n> ${command} ${args.join(' ')}`);
     try {
       ctx.exec(command, args, { cwd: ctx.root });
     } catch (error) {
-      ctx.out(`Could not sign for overcommit (${error.message}): run \`${OVERCOMMIT_SIGN}\` yourself, or overcommit blocks the next commit here.`);
+      ctx.out(`Could not sign for overcommit (${error.message}): run \`${overcommitSignText(ctx.root)}\` yourself, or overcommit blocks the next commit here.`);
       return;
     }
   }
@@ -403,6 +409,7 @@ export async function setup(ctx) {
   // Asked only in a terminal: with --yes an agent runs it, and the person types the key into gh, not the agent
   const secretAdded = reviewKey && !values.yes ? await offerReviewSecret(ctx, reviewKey) : false;
 
-  out(nextSteps(reviewKey && !secretAdded ? reviewKey : null));
+  const hook = hookTool || (plan.hookManager && plan.hookManager.name !== 'overcommit') || plan.overcommitActive ? 'active' : plan.hookManager ? 'overcommit-off' : 'none';
+  out(nextSteps({ missingKey: reviewKey && !secretAdded ? reviewKey : null, hook, overcommitSign: overcommitSignText(root) }));
   return 0;
 }
