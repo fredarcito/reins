@@ -62,13 +62,28 @@ export const OVERCOMMIT_FILE = '.overcommit.yml';
  * @returns {Array<[string, string[]]>}
  */
 export function overcommitSignCommands(root) {
-  const viaBundler = /^\s*gem\s+['"]overcommit['"]/m.test(readText(root, 'Gemfile') ?? '');
-  const [command, prefix] = viaBundler ? ['bundle', ['exec', 'overcommit']] : ['overcommit', []];
-  return [[], ['pre-commit']].map((extra) => [command, [...prefix, '--sign', ...extra]]);
+  return [[], ['pre-commit']].map((extra) => overcommitCommand(root, ['--sign', ...extra]));
 }
 
+/**
+ * Any overcommit command as [command, args]: through bundler when the Gemfile declares overcommit, since it may not be
+ * on PATH. Every overcommit command reins runs or prints goes through here, so they all agree.
+ * @param {string} root @param {string[]} args
+ * @returns {[string, string[]]}
+ */
+export function overcommitCommand(root, args) {
+  const viaBundler = /^\s*gem\s+['"]overcommit['"]/m.test(readText(root, 'Gemfile') ?? '');
+  return viaBundler ? ['bundle', ['exec', 'overcommit', ...args]] : ['overcommit', args];
+}
+
+/** A command as one line for a person to run. */
+const commandText = ([command, args]) => [command, ...args].join(' ');
+
 /** The sign commands as one line for a person to run. */
-export const overcommitSignText = (root) => overcommitSignCommands(root).map(([command, args]) => `${command} ${args.join(' ')}`).join(' && ');
+export const overcommitSignText = (root) => overcommitSignCommands(root).map(commandText).join(' && ');
+
+/** `overcommit --install` as the person runs it in this repo. */
+export const overcommitInstallText = (root) => commandText(overcommitCommand(root, ['--install']));
 
 /** True when this clone runs overcommit's git hooks (`overcommit --install` was run here). */
 export function overcommitActive(root) {
@@ -226,7 +241,7 @@ export function installInto(root, opts = {}) {
         actions.push(`pre-commit hook: added "Reins" to ${OVERCOMMIT_FILE} (overcommit)`);
         // overcommit stops running a changed configuration until someone trusts it again
         notes.push(
-          `overcommit blocks commits after a change to ${OVERCOMMIT_FILE} until it is signed: run \`${overcommitSignText(root)}\` once${overcommitActive(root) ? ' here' : ' after `overcommit --install`'}, and each teammate runs it once after pulling this change (say so in the pull request).`,
+          `overcommit blocks commits after a change to ${OVERCOMMIT_FILE} until it is signed: run \`${overcommitSignText(root)}\` once${overcommitActive(root) ? ' here' : ` after \`${overcommitInstallText(root)}\``}, and each teammate runs it once after pulling this change (say so in the pull request).`,
         );
       }
     } else {

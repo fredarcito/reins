@@ -9,7 +9,7 @@ import { readText } from '../project.js';
 import { setupBanner, style } from '../prompt.js';
 import { PROVIDERS } from '../install-review.js';
 import { pkg as cliPkg, SCOPE } from '../scope.js';
-import { OVERCOMMIT_FILE, overcommitActive, overcommitSignCommands, overcommitSignText } from './install.js';
+import { OVERCOMMIT_FILE, overcommitActive, overcommitInstallText, overcommitSignCommands, overcommitSignText } from './install.js';
 
 export const options = {
   yes: { type: 'boolean', short: 'y' },
@@ -103,7 +103,9 @@ function existingHookManager(root, dependencies) {
 /**
  * What setup would do in `root`. Pure apart from reading files, so tests and --dry-run share it.
  * @param {string} root
- * @param {{ adapters?: string[], packageManager?: string }} [choices] the person's corrections (--adapters, --package-manager)
+ * @param {{ adapters?: string[], packageManager?: string, packagesFrom?: string }} [choices] the person's corrections
+ *   (--adapters, --package-manager); `packagesFrom`, a folder of `pnpm pack` tarballs to install instead of npm's
+ *   (REINS_PACKAGES_FROM, to try a build before it is published: docs/publishing.md)
  * @returns {SetupPlan}
  */
 export function planSetup(root, choices = {}) {
@@ -127,7 +129,9 @@ export function planSetup(root, choices = {}) {
   const addHookManager = hookManager ? null : adapters.includes('js') ? 'husky' : 'lefthook';
   const version = `@^${cliPkg.version}`;
   // The adapters' peer dependency: strict package managers (Yarn PnP) don't let the CLI's own copy stand in for it
-  const packages = [`${cliPkg.name}${version}`, `${SCOPE}/core${version}`, ...adapters.map((name) => `${candidates(name)[0]}${version}`), ...(typescript ? ['typescript'] : [])];
+  // `pnpm pack` names a tarball after the package: @agentreins/cli 0.29.0 → agentreins-cli-0.29.0.tgz
+  const spec = (name) => (choices.packagesFrom ? `file:${path.resolve(choices.packagesFrom, `${name.replace(/^@/, '').replace('/', '-')}-${cliPkg.version}.tgz`)}` : `${name}${version}`);
+  const packages = [spec(cliPkg.name), spec(`${SCOPE}/core`), ...adapters.map((name) => spec(candidates(name)[0])), ...(typescript ? ['typescript'] : [])];
   return { overcommitActive: hookManager?.name === 'overcommit' && overcommitActive(root), packageManager: pm, packageManagerSource, lockfileConflicts, createPackageJson: manifest === null, adapters, adapterSources, packages, typescript, hookManager, addHookManager };
 }
 
@@ -243,18 +247,18 @@ async function offerReviewSecret(ctx, key) {
 /** Who runs reins check on a commit, by the state of the pre-commit hook in this clone. */
 const COMMIT_CHECKS = {
   active: () => 'The pre-commit hook runs reins check; CI runs it again on the pull request.',
-  'overcommit-off': (sign) => `CI runs reins check on the pull request. For the pre-commit hook too: overcommit --install, then ${sign}.`,
+  'overcommit-off': ({ install, sign }) => `CI runs reins check on the pull request. For the pre-commit hook too: ${install}, then ${sign}.`,
   none: () => 'No git hook here, so CI runs reins check on the pull request.',
 };
 
 /**
  * What to do after setup, as the person will do it: open their agent and ask, one step at a time. Each agent step
  * names the Claude Code skill and the sentence that does the same with any other agent.
- * @param {{ missingKey?: string | null, hook?: 'active' | 'overcommit-off' | 'none', overcommitSign?: string }} [state]
+ * @param {{ missingKey?: string | null, hook?: 'active' | 'overcommit-off' | 'none', overcommit?: { install: string, sign: string } }} [state]
  *   the AI review's key when it still has to be added to GitHub; whether a pre-commit hook runs the check in this clone
- *   (`overcommit-off`: wired in .overcommit.yml, but overcommit is not installed here; `overcommitSign` says how to sign)
+ *   (`overcommit-off`: wired in .overcommit.yml, but overcommit is not installed here; `overcommit` says how to turn it on)
  */
-export function nextSteps({ missingKey = null, hook = 'active', overcommitSign = '' } = {}) {
+export function nextSteps({ missingKey = null, hook = 'active', overcommit = { install: '', sign: '' } } = {}) {
   const { bold, brand, cyan, dim } = style;
   const step = (number, action, ...details) => [`  ${brand(number)}  ${action}`, ...details.map((line) => `     ${line}`), ''];
   const agentStep = (number, skill, what, sentence) =>
@@ -267,7 +271,7 @@ export function nextSteps({ missingKey = null, hook = 'active', overcommitSign =
     '',
     ...agentStep('1', '/reins-arch', 'Reviews the architecture plan reins drafted: which areas the code has and which may import which.', 'Review .reins/init-report.md and propose changes to .reins/architecture.yml'),
     ...agentStep('2', '/reins-notes', 'Fills in the knowledge of each area: what it is for, its decisions and its traps.', 'Fill in the TODO lines of the notes in .reins/notes/'),
-    ...step('3', bold('Commit on a branch'), dim(COMMIT_CHECKS[hook](overcommitSign))),
+    ...step('3', bold('Commit on a branch'), dim(COMMIT_CHECKS[hook](overcommit))),
     ...(missingKey
       ? step('4', `${bold('Run')} ${cyan(`gh secret set ${missingKey}`)} ${bold('for the AI review')}`, dim('gh asks for the key, hidden. Or GitHub → Settings → Secrets and variables → Actions.'), dim('Until then the review step is skipped.'))
       : []),
@@ -335,7 +339,7 @@ export async function setup(ctx) {
   if (existsSync(path.join(root, ARCHITECTURE_FILE))) {
     throw new CliError(`reins is already set up here (${ARCHITECTURE_FILE} exists). To update it: npx reins update`);
   }
-  const choices = parseChoices(values);
+  const choices = { ...parseChoices(values), ...(ctx.env?.REINS_PACKAGES_FROM ? { packagesFrom: ctx.env.REINS_PACKAGES_FROM } : {}) };
   let plan = planSetup(root, choices);
   const skipHookTool = Boolean(values['skip-hook-tool']);
   if (values.review !== undefined && !Object.hasOwn(PROVIDERS, values.review)) throw new CliError(`--review takes ${Object.keys(PROVIDERS).join(', ')}.`);
@@ -397,19 +401,19 @@ export async function setup(ctx) {
   runStep(ctx, addDevCommand(root, pm, [...plan.packages, ...(hookTool ? [hookTool] : [])]), 'installing the packages');
   if (hookTool) addPrepareScript(root, hookTool, out);
   if (hookTool === 'husky') {
-    runStep(ctx, execBinCommand(pm, ['husky']), 'turning on the husky hooks');
+    runStep(ctx, execBinCommand(pm, ['husky'], root), 'turning on the husky hooks');
   }
-  runStep(ctx, execBinCommand(pm, ['reins', 'install']), 'running reins install');
-  if (review) runStep(ctx, execBinCommand(pm, ['reins', 'install', '--review', '--provider', review]), 'turning on the AI review');
-  if (hookTool === 'lefthook') runStep(ctx, execBinCommand(pm, ['lefthook', 'install']), 'turning on the lefthook hooks');
+  runStep(ctx, execBinCommand(pm, ['reins', 'install'], root), 'running reins install');
+  if (review) runStep(ctx, execBinCommand(pm, ['reins', 'install', '--review', '--provider', review], root), 'turning on the AI review');
+  if (hookTool === 'lefthook') runStep(ctx, execBinCommand(pm, ['lefthook', 'install'], root), 'turning on the lefthook hooks');
   if (plan.overcommitActive) signOvercommit(ctx);
-  runStep(ctx, execBinCommand(pm, ['reins', 'init']), 'running reins init');
+  runStep(ctx, execBinCommand(pm, ['reins', 'init'], root), 'running reins init');
 
   const reviewKey = review ? PROVIDERS[review].key : null;
   // Asked only in a terminal: with --yes an agent runs it, and the person types the key into gh, not the agent
   const secretAdded = reviewKey && !values.yes ? await offerReviewSecret(ctx, reviewKey) : false;
 
   const hook = hookTool || (plan.hookManager && plan.hookManager.name !== 'overcommit') || plan.overcommitActive ? 'active' : plan.hookManager ? 'overcommit-off' : 'none';
-  out(nextSteps({ missingKey: reviewKey && !secretAdded ? reviewKey : null, hook, overcommitSign: overcommitSignText(root) }));
+  out(nextSteps({ missingKey: reviewKey && !secretAdded ? reviewKey : null, hook, overcommit: { install: overcommitInstallText(root), sign: overcommitSignText(root) } }));
   return 0;
 }

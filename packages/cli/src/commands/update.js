@@ -18,7 +18,7 @@ then syncs the provider-neutral core and AGENTS.md. Claude Code adapter preferen
 
 const updateCommand = (pm, packages, root) => addDevCommand(root, pm, packages.map((name) => `${name}@latest`));
 
-const syncCommand = (pm, options) => execBinCommand(pm, ['reins', 'sync', ...(options.claude ? ['--claude'] : options.skipClaude ? ['--skip-claude'] : [])]);
+const syncCommand = (pm, options, root) => execBinCommand(pm, ['reins', 'sync', ...(options.claude ? ['--claude'] : options.skipClaude ? ['--skip-claude'] : [])], root);
 
 /** Version of `name` installed at the repo root, or null. */
 function installedVersion(root, name) {
@@ -89,14 +89,14 @@ export async function update(ctx) {
 
   out('\nreins update: running reins sync...');
   if (!values['dry-run']) {
-    const [syncCmd, syncArgs] = syncCommand(pm, { claude: values.claude, skipClaude: values['skip-claude'] });
+    const [syncCmd, syncArgs] = syncCommand(pm, { claude: values.claude, skipClaude: values['skip-claude'] }, root);
     try {
       execFileSync(syncCmd, syncArgs, { cwd: root, stdio: 'inherit' });
     } catch (e) {
       throw new CliError(`Failed to run reins sync after updating dependencies: ${e.message}`);
     }
   } else {
-    const [syncCmd, syncArgs] = syncCommand(pm, { claude: values.claude, skipClaude: values['skip-claude'] });
+    const [syncCmd, syncArgs] = syncCommand(pm, { claude: values.claude, skipClaude: values['skip-claude'] }, root);
     out(`  (dry run: would run ${syncCmd} ${syncArgs.join(' ')})`);
   }
 

@@ -23,6 +23,9 @@
 Every step has the same shape: **what to run**, ✅ **what you should see**, and, folded below it, **what to do if you don't see it**.
 
 > [!TIP]
+> **Don't want to run the steps yourself?** Open your coding agent in the project and paste: *"Install reins in this project. Follow https://raw.githubusercontent.com/fredarcito/reins/main/docs/install-with-an-agent.md"*. It runs every command and stops four times for your OK: what to install, the architecture plan, the commit, and the GitHub settings. This guide is the same path done by hand.
+
+> [!TIP]
 > Only the person who sets reins up needs this guide. The rest of the team talks to their agent, and the agent runs reins: what changes for them is in the [team guide](team-guide.md).
 
 <br>

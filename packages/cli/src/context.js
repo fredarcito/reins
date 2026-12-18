@@ -59,6 +59,30 @@ export function detectPackageManager(root) {
 export const packageManager = (root) => detectPackageManager(root).name;
 
 /**
+ * True when the repo uses Yarn 1 (classic): a v1 yarn.lock, no .yarnrc.yml, and no `packageManager` asking for a later
+ * Yarn. The `yarn` on the machine may be Yarn 2 or later, which would migrate such a repo to its own lockfile format
+ * and Plug'n'Play on the first `yarn add` (found on node-express-boilerplate with Yarn 4.9.2, 2026-12-18): reins runs
+ * Yarn 1 itself there instead.
+ * @param {string} root
+ */
+export function isYarnClassic(root) {
+  if (existsSync(path.join(root, '.yarnrc.yml'))) return false;
+  let lockfile = '';
+  try {
+    lockfile = readFileSync(path.join(root, 'yarn.lock'), 'utf8').slice(0, 300);
+  } catch {
+    return false;
+  }
+  if (!/^# yarn lockfile v1$/m.test(lockfile)) return false;
+  try {
+    const declared = /^yarn@(\d+)/.exec(JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).packageManager ?? '');
+    return !declared || Number(declared[1]) < 2;
+  } catch {
+    return true;
+  }
+}
+
+/**
  * The command that adds dev dependencies with `pm`, as [command, args]. At a pnpm workspace root, `pnpm add` refuses
  * to run without -w.
  * @param {string} root @param {string} pm @param {string[]} packages
@@ -66,19 +90,20 @@ export const packageManager = (root) => detectPackageManager(root).name;
  */
 export function addDevCommand(root, pm, packages) {
   if (pm === 'pnpm') return ['pnpm', ['add', '-D', ...(existsSync(path.join(root, 'pnpm-workspace.yaml')) ? ['-w'] : []), ...packages]];
-  if (pm === 'yarn') return ['yarn', ['add', '-D', ...packages]];
+  if (pm === 'yarn') return isYarnClassic(root) ? ['npx', ['--yes', 'yarn@1', 'add', '-D', ...packages]] : ['yarn', ['add', '-D', ...packages]];
   if (pm === 'bun') return ['bun', ['add', '-d', ...packages]];
   return ['npm', ['install', '-D', ...packages]];
 }
 
 /**
- * The command that runs a binary installed in the repo (`reins`, `husky`, `lefthook`), as [command, args].
- * @param {string} pm @param {string[]} args the binary and its arguments
+ * The command that runs a binary installed in the repo (`reins`, `husky`, `lefthook`), as [command, args]. Yarn 1
+ * installs into node_modules, so npm runs its binaries without the machine's `yarn`, which may be a later one.
+ * @param {string} pm @param {string[]} args the binary and its arguments @param {string} [root]
  * @returns {[string, string[]]}
  */
-export function execBinCommand(pm, args) {
+export function execBinCommand(pm, args, root) {
   if (pm === 'pnpm') return ['pnpm', ['exec', ...args]];
-  if (pm === 'yarn') return ['yarn', ['run', ...args]];
+  if (pm === 'yarn') return root && isYarnClassic(root) ? ['npm', ['exec', '--', ...args]] : ['yarn', ['run', ...args]];
   if (pm === 'bun') return ['bun', ['run', ...args]];
   return ['npm', ['exec', '--', ...args]];
 }
@@ -86,7 +111,7 @@ export function execBinCommand(pm, args) {
 /** Install command for the package manager the repo uses. */
 export function installCommand(root, pkg) {
   if (existsSync(path.join(root, 'pnpm-lock.yaml'))) return `pnpm add -D ${pkg}`;
-  if (existsSync(path.join(root, 'yarn.lock'))) return `yarn add -D ${pkg}`;
+  if (existsSync(path.join(root, 'yarn.lock'))) return isYarnClassic(root) ? `npx yarn@1 add -D ${pkg}` : `yarn add -D ${pkg}`;
   if (existsSync(path.join(root, 'bun.lockb')) || existsSync(path.join(root, 'bun.lock'))) return `bun add -d ${pkg}`;
   return `npm install -D ${pkg}`;
 }

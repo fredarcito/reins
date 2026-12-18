@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parse } from 'yaml';
 import { cli, exampleRepo, git } from './helpers.js';
@@ -159,6 +159,9 @@ test('overcommit: adds a Reins PreCommit hook keeping the team\'s hooks, and say
   write(dir, 'Gemfile', "gem 'overcommit', require: false\n");
   write(dir, '.overcommit.yml', config);
   assert.match((await cli(dir, ['install', '--skip-ci'])).stdout, /run `bundle exec overcommit --sign && bundle exec overcommit --sign pre-commit` once here/, 'overcommit in the Gemfile');
+  rmSync(path.join(dir, '.git/hooks/pre-commit'));
+  write(dir, '.overcommit.yml', config);
+  assert.match((await cli(dir, ['install', '--skip-ci'])).stdout, /once after `bundle exec overcommit --install`/, 'install agrees with sign');
 });
 
 test('no hook manager: explains what to do, installs nothing', async () => {

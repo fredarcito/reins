@@ -83,6 +83,19 @@ npm install -D @agentreins/cli @agentreins/adapter-js
 npx reins --help
 ```
 
+## Try a build before publishing
+
+`setup` can install `pnpm pack` tarballs instead of npm's versions, so a person or an agent tries the release candidate end to end in a real repo:
+
+```bash
+mkdir -p /tmp/reins-packs
+for p in packages/core packages/cli packages/adapters/js packages/adapters/rails packages/adapters/rust; do (cd $p && pnpm pack --pack-destination /tmp/reins-packs); done
+cd <a repo to try it in>
+REINS_PACKAGES_FROM=/tmp/reins-packs node <this repo>/packages/cli/src/bin.js setup
+```
+
+The packages go in as `file:` dependencies at this CLI's version; `git checkout package.json <lockfile>` afterwards before anything is committed.
+
 ## Later
 
 - Publish from GitHub Actions with `--provenance`, so npm shows that each version was built from this repository.
