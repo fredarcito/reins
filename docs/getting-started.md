@@ -14,7 +14,7 @@
 
 | | Part | What you get | Time |
 | :---: | --- | --- | :---: |
-| 🔒 | **[Install reins](#part-1--install-reins)** | Every commit and pull request is checked against your architecture; your agent gets notes about your code | ~30 min |
+| 🔒 | **[Install reins](#part-1--install-reins)** | Every commit and pull request is checked against your architecture; your agent gets notes about your code | ~15 min |
 | 🤖 | **[Turn on the AI review](#part-2--turn-on-the-ai-review)** *(optional)* | An AI comments on every pull request: bugs, security, performance | ~10 min |
 | 🌏 | **[Another AI provider](#part-3--another-ai-provider-deepseek-qwen-kimi)** *(optional)* | The AI review with DeepSeek, Qwen, Kimi, GLM or any other | ~5 min |
 | ⚙️ | **[Configure the review](#part-4--configure-the-review)** | Your own review rules, cost limit, language, which findings show | When you need it |
@@ -23,7 +23,7 @@
 Every step has the same shape: **what to run**, ✅ **what you should see**, and, folded below it, **what to do if you don't see it**.
 
 > [!TIP]
-> **Don't want to run the steps yourself?** Open your coding agent in the project and paste: *"Install reins in this project. Follow https://raw.githubusercontent.com/fredarcito/reins/main/docs/install-with-an-agent.md"*. It runs every command and stops four times for your OK: what to install, the architecture plan, the notes and the commit, and the GitHub settings. This guide is the same path done by hand.
+> **Don't want to run the steps yourself?** Open your coding agent in the project and paste: *"Install reins in this project. Follow https://raw.githubusercontent.com/fredarcito/reins/main/docs/install-with-an-agent.md"*. It runs every command and stops four times for your OK: what to install, the architecture plan, the notes and the commit, and the GitHub settings. This guide is the same path, run by you.
 
 > [!TIP]
 > Only the person who sets reins up needs this guide. The rest of the team talks to their agent, and the agent runs reins: what changes for them is in the [team guide](team-guide.md).
@@ -35,7 +35,7 @@ Every step has the same shape: **what to run**, ✅ **what you should see**, and
 | | Check | Run | You should see |
 | :---: | --- | --- | --- |
 | 1 | **Node 22 or newer** | `node -v` | `v22` or higher |
-| 2 | **pnpm** | `pnpm -v` | Any version number |
+| 2 | **A package manager** | `pnpm -v`, `npm -v` or `yarn -v` | Any version number. The installer uses the one your project already has |
 | 3 | **Your project is on GitHub** | `git remote -v` | A line with `github.com` |
 | 4 | **A coding agent** | | Claude Code, Codex, Cursor or any other |
 
@@ -45,33 +45,26 @@ Every step has the same shape: **what to run**, ✅ **what you should see**, and
 <br>
 
 - **Node is older than 22, or `command not found`:** install the LTS version from [nodejs.org](https://nodejs.org) and open a new terminal.
-- **No pnpm:** run `npm install -g pnpm` (or `corepack enable pnpm`).
 - **No `github.com` line:** your project is not on GitHub yet. Create a repo there and push it first.
 
 </details>
 
 **reins understands these projects:**
 
-- **Vite + React**, or **Next** (JavaScript or TypeScript)
+- **JavaScript or TypeScript:** Vite + React, Next, React Native and Expo, Node servers and Nest
 - **Ruby on Rails** (with or without Inertia)
-- **Rust** (a Cargo project, or the Rust part of a Tauri app)
-
-> [!NOTE]
-> This guide uses **pnpm**, the package manager we recommend. Does your project already use npm or yarn (a `package-lock.json` or `yarn.lock` in its folder)? Keep it, and translate the commands:
->
-> | This guide says | With npm | With yarn |
-> | --- | --- | --- |
-> | `pnpm add -D …` | `npm install -D …` | `yarn add -D …` |
-> | `pnpm reins …` | `npx reins …` | `yarn reins …` |
-> | `pnpm exec husky init` | `npx husky init` | `yarn husky init` |
->
-> reins' own messages write `npx reins …`; in a pnpm project, `pnpm reins …` runs the same thing.
+- **Rust** (a Cargo project), and **Tauri** (React + Rust)
 
 <br>
 
 ---
 
 ## Part 1 · Install reins
+
+```mermaid
+flowchart LR
+    s1["1 · Branch"] --> s2["2 · Installer"] --> s3["3 · Plan"] --> s4["4 · Notes"] --> s5["5 · Commit"] --> s6["6 · Protect main"]
+```
 
 ### Step 1 · Make a new branch
 
@@ -83,175 +76,120 @@ git checkout -b add-reins
 
 ✅ **You should see:** `Switched to a new branch 'add-reins'`
 
-### Step 2 · Install the packages
+### Step 2 · Run the installer
 
-> [!TIP]
-> **Shortcut for steps 2 to 5:** `npx @agentreins/cli setup` finds your stack and package manager, asks a few questions with what it found already selected, like `create-next-app` (Enter accepts, the arrow keys change it): it installs the packages, offers a git hook tool when the repo has none, then runs `reins install` and `reins init`. Then go on with step 6. The steps below are the same thing by hand.
+```bash
+npx @agentreins/cli setup
+```
 
-Run the line for your project:
+It shows what it found in your project, then asks a few questions with its guess already selected, like `create-next-app`. **Enter** accepts; the arrow keys change it (**Space** ticks or unticks a language).
 
-| Your project | Command |
+| It asks | What it means |
 | --- | --- |
-| Vite + React, Next, React Native, Expo, Node servers or Nest | `pnpm add -D @agentreins/cli @agentreins/adapter-js` |
-| Ruby on Rails | `pnpm add -D @agentreins/cli @agentreins/adapter-rails` |
-| Rails with Inertia + React | `pnpm add -D @agentreins/cli @agentreins/adapter-rails @agentreins/adapter-js` |
-| Rust | `pnpm add -D @agentreins/cli @agentreins/adapter-rust` |
-| Tauri (React + Rust) | `pnpm add -D @agentreins/cli @agentreins/adapter-js @agentreins/adapter-rust` |
+| **Languages** | Which parts of reins to install: JS/TS, Rails, Rust |
+| **Package manager** | The one your project uses: pnpm, npm, yarn or bun |
+| **Git hook tool** | Only if your project has none: it checks each commit before it happens. Husky for projects with JavaScript, lefthook otherwise |
+| **AI review of pull requests** | **Not now** is selected: you can turn it on later in [part 2](#part-2--turn-on-the-ai-review) |
+| **Go ahead?** | Shows everything it will do. Nothing changes until you say yes |
 
-> [!NOTE]
-> A Rails or Rust project with no `package.json`: run `pnpm init` first.
-
-Then check that reins answers:
-
-```bash
-pnpm reins --help
-```
-
-✅ **You should see:** a list of reins commands.
-
-<details>
-<summary><b>It says <code>Command "reins" not found</code></b></summary>
-
-<br>
-
-The install did not work. Run the `pnpm add` line again and read the error it prints.
-
-</details>
-
-### Step 3 · Make sure there is a git hook tool
-
-reins checks each commit before it happens, through a *pre-commit hook*. For that it needs **Husky** or **lefthook**. Check if your project has one:
-
-```bash
-ls -a | grep -E "^\.husky$|^lefthook.yml$"
-```
-
-| You see | Do this |
-| --- | --- |
-| `.husky` or `lefthook.yml` | Nothing: go to step 4 |
-| Nothing | Install Husky: `pnpm exec husky init` |
-
-✅ **You should see,** after installing Husky: a new `.husky` folder.
-
-> [!WARNING]
-> Husky writes one line in `.husky/pre-commit`: `pnpm test`, which runs your tests before each commit. **If your project has no tests**, delete that line, or every commit will fail with `Missing script: test`.
-
-### Step 4 · Connect reins to the repo
-
-```bash
-pnpm reins install
-```
-
-This only **adds** files; it never changes or deletes yours:
+Then it installs the packages and writes reins' files. It only **adds** files; it never deletes yours:
 
 | It adds | What it is for |
 | --- | --- |
-| `.reins/` | reins' folder: the plan, the notes, its settings |
-| `.husky/pre-commit` (or a line in `lefthook.yml`) | Checks each commit |
+| `.reins/architecture.yml` | **The plan:** the layers of your app (which code may use which) and its areas (cart, checkout, auth…). A draft, from your code as it is today |
+| `.reins/notes/*.md` | **One note per area:** what it does, how it works, its traps. They start with `TODO` lines |
+| `.reins/baseline.json` | The problems your code already has, written down: only **new** ones stop a commit |
+| A pre-commit hook | Checks each commit |
 | `.github/workflows/reins.yml` | Checks each pull request on GitHub |
-| A section in `AGENTS.md` | Tells your agent how to work with reins |
-| `.claude/` | Commands for Claude Code. Not using it? Run `pnpm reins install --skip-claude` instead |
+| A section in `AGENTS.md`, and `.claude/` | Tells your agent how to work with reins |
 
-✅ **You should see:** a list of what it added, then a **Next:** list. Each line there is something still missing.
+✅ **You should see:** `✔ reins is set up. Nothing is committed yet.`, and the next steps, which are the ones below.
 
 <details>
-<summary><b>What to do with each Next line</b></summary>
+<summary><b>It stopped with an error</b></summary>
 
 <br>
 
-| The Next line says | Do this |
-| --- | --- |
-| `No Husky, lefthook or overcommit found` | Go back to step 3, then run `pnpm reins install` again |
-| `@agentreins/cli is not in package.json` | Go back to step 2 |
-| `In GitHub, protect the main branch` | That's step 9: leave it for now |
+The message says which step failed and why. Fix that and run `npx @agentreins/cli setup` again: what is already done is kept. Still stuck? Copy the whole message to your agent and ask: *"why did reins setup fail?"*
 
 </details>
 
-### Step 5 · Let reins draft the plan
-
-```bash
-pnpm reins init
-```
-
-reins reads your code and writes three things:
-
-| File | What it is |
-| --- | --- |
-| `.reins/architecture.yml` | **The plan.** The layers of your app (which code may use which) and its areas (cart, checkout, auth…) |
-| `.reins/notes/*.md` | **One note per area:** what it does, how it works, its traps. They start mostly empty |
-| `.reins/init-report.md` | What reins found, and what it is not sure about |
-
-✅ **You should see** something like:
-
-```text
-Wrote .reins/architecture.yml (draft), .reins/baseline.json (3 existing violations frozen) and .reins/init-report.md.
-Layers: app > features > components > lib · Domains: cart, checkout, auth
-Module notes drafted from the code: .reins/notes/cart.md, …
-```
-
 <details>
-<summary><b>It says something else</b></summary>
+<summary><b>I'd rather not use the installer</b></summary>
 
 <br>
 
-| It says | Do this |
-| --- | --- |
-| `Adapter "js" is not installed` | Go back to step 2 |
-| `No domains found` | Nothing: your agent adds them in the next step |
+The installer runs these steps. To run them yourself (with npm: `npm install -D` and `npx reins`; with yarn: `yarn add -D` and `yarn reins`):
+
+1. **Install the packages** for your project:
+
+   | Your project | Command |
+   | --- | --- |
+   | Vite + React, Next, React Native, Expo, Node servers or Nest | `pnpm add -D @agentreins/cli @agentreins/core @agentreins/adapter-js` |
+   | Ruby on Rails | `pnpm add -D @agentreins/cli @agentreins/core @agentreins/adapter-rails` |
+   | Rails with Inertia + React | `pnpm add -D @agentreins/cli @agentreins/core @agentreins/adapter-rails @agentreins/adapter-js` |
+   | Rust | `pnpm add -D @agentreins/cli @agentreins/core @agentreins/adapter-rust` |
+   | Tauri (React + Rust) | `pnpm add -D @agentreins/cli @agentreins/core @agentreins/adapter-js @agentreins/adapter-rust` |
+
+   A Rails or Rust project with no `package.json`: run `pnpm init` first. A TypeScript project without `typescript` in its `package.json`: add it too.
+
+   ✅ `pnpm reins --help` prints the list of reins commands.
+
+2. **Add a git hook tool,** only if the project has none (no `.husky/`, `lefthook.yml` or `.overcommit.yml`):
+
+   | Your project | Commands |
+   | --- | --- |
+   | Has JavaScript | `pnpm add -D husky && pnpm exec husky init` |
+   | Rails or Rust alone | `pnpm add -D lefthook && pnpm pkg set scripts.prepare="lefthook install" && pnpm exec lefthook install` |
+
+   The `prepare` script turns the hook on for every teammate when they install the dependencies (`husky init` adds it for you). Husky also writes `pnpm test` in `.husky/pre-commit`: delete that line if your project has no tests.
+
+3. **Connect reins to the repo:** `pnpm reins install`. It adds the pre-commit hook, the CI workflow and the agent files. Its **Next:** list says what is still missing.
+
+4. **Draft the plan:** `pnpm reins init`. It writes the plan, the notes and the baseline.
+
+   ✅ `Wrote .reins/architecture.yml (draft), .reins/baseline.json (…) and .reins/init-report.md.`
+
+Then go on with step 3.
 
 </details>
 
-### Step 6 · Review the draft with your agent
+### Step 3 · Review the plan with your agent
 
-reins drafted the plan from the code **as it is today**; you decide what it should be. Open your agent in the project and run these two commands, **one after the other**:
-
-**6a · Review the plan**
+reins drafted the plan from your code **as it is today**; you decide what it should be. Open your agent in the project and run:
 
 ```text
 /reins-arch
 ```
 
-The agent reads `.reins/init-report.md` and proposes changes to `.reins/architecture.yml`.
+Your agent has no `/` commands (Codex, Cursor…)? Ask: *"Review .reins/init-report.md and propose changes to .reins/architecture.yml"*
 
-> [!NOTE]
-> Your agent has no `/` commands (Codex, Cursor…)? Ask: *"Review .reins/init-report.md and propose changes to .reins/architecture.yml"*
+The agent proposes each change with its evidence and **applies nothing until you say yes**. Not sure a change is right? Ask a teammate who knows that code: the plan becomes a rule for the whole team.
 
-**6b · Fill in the notes**
-
-```text
-/reins-notes
-```
-
-The agent replaces the `TODO` lines of the notes in `.reins/notes/` with what it learns from the code.
-
-> [!NOTE]
-> Your agent has no `/` commands? Ask: *"Fill in the TODO lines of the notes in .reins/notes/"*
-
-The agent proposes each change and **applies nothing until you say yes**. Not sure a change is right? Ask a teammate who knows that code: the plan becomes a rule for the whole team.
-
-✅ **You should see:** `.reins/architecture.yml` with the changes you approved, and notes with real text instead of `TODO`.
-
-### Step 7 · Freeze the problems that already exist
-
-Your code surely breaks the plan in a few places already. You don't have to fix them today: reins writes them down, and only **new** ones stop a commit.
-
-```bash
-pnpm reins check --update-baseline
-pnpm reins check
-```
-
-✅ **You should see,** at the end of the second command: `Result: pass`
+✅ **You should see:** `.reins/architecture.yml` with the changes you approved, and `npx reins check` ending in `Result: pass`.
 
 <details>
 <summary><b>It says <code>Result: fail</code></b></summary>
 
 <br>
 
-Copy the whole message to your agent and ask: *"why does reins check fail?"*. Each error says the rule, the reason and the fix.
+A change to the plan can reveal problems the code already had. To accept them as existing debt, ask your agent to freeze them (`npx reins check --update-baseline`). Otherwise copy the message to your agent and ask: *"why does reins check fail?"*. Each error says the rule, the reason and the fix.
 
 </details>
 
-### Step 8 · Save and send it
+### Step 4 · Fill in the notes with your agent
+
+```text
+/reins-notes
+```
+
+Your agent has no `/` commands? Ask: *"Fill in the TODO lines of the notes in .reins/notes/"*
+
+The agent replaces the `TODO` lines with what it learns from the code. It never invents a decision: what the code can't tell, such as why something is the way it is, it asks you. Answer, or skip it for later.
+
+✅ **You should see:** notes with real text instead of `TODO`. No notes at all? Your plan has no areas yet, and there is nothing to fill in.
+
+### Step 5 · Save and send it
 
 ```bash
 git add -A
@@ -274,11 +212,11 @@ Now open a pull request on GitHub (it shows a **Compare & pull request** button 
 | The message says | Do this |
 | --- | --- |
 | A reins rule, why and how to fix it | Show it to your agent: *"fix this reins error"* |
-| `Missing script: test` | It's Husky's `pnpm test` line, not reins: delete it from `.husky/pre-commit` (step 3) and commit again |
+| `Missing script: test` | It's Husky's `pnpm test` line, not reins: delete it from `.husky/pre-commit` and commit again |
 
 </details>
 
-### Step 9 · Protect the main branch
+### Step 6 · Protect the main branch
 
 The hook on your computer can be skipped (`git commit --no-verify`). This step makes the check impossible to skip.
 
@@ -287,7 +225,7 @@ The hook on your computer can be skipped (`git commit --no-verify`). This step m
 3. Click **Add branch protection rule** (or **Add classic branch protection rule**).
 4. In **Branch name pattern**, write `main` (or the name of your main branch).
 5. Tick **Require a pull request before merging**, and below it **Require approvals**.
-6. Tick **Require status checks to pass before merging**. In the search box below it, type `reins` and pick it. *(It only shows up after it ran once, in step 8.)*
+6. Tick **Require status checks to pass before merging**. In the search box below it, type `reins` and pick it. *(It only shows up after it ran once, in step 5.)*
 7. Click **Create** at the bottom.
 
 Merge your pull request.
@@ -310,17 +248,21 @@ flowchart LR
     s1["1 · Provider"] --> s2["2 · Turn it on"] --> s3["3 · API key"] --> s4["4 · GitHub secret"] --> s5["5 · Pull request"]
 ```
 
+> [!TIP]
+> **Picked a provider in the installer?** Steps 1 and 2 are done: go to [step 3](#step-3--get-an-api-key-from-the-provider). If the GitHub CLI was logged in, the installer also offered to save the key (step 4).
+
 ### Step 1 · Choose a provider
 
 The AI runs on your own account with an AI provider. You pay them directly, usually a few cents per push.
 
 | Provider | Model it uses | Command for step 2 | Secret name for step 4 |
 | --- | --- | --- | --- |
-| **Anthropic** ⭐ | Claude Haiku | `pnpm reins install --review` | `ANTHROPIC_API_KEY` |
-| OpenAI | GPT-6 Luna | `pnpm reins install --review --provider openai` | `OPENAI_API_KEY` |
-| Google | Gemini Flash | `pnpm reins install --review --provider google` | `GOOGLE_GENERATIVE_AI_API_KEY` |
-| Groq | GPT-OSS 120B | `pnpm reins install --review --provider groq` | `GROQ_API_KEY` |
-| DeepSeek, Qwen, Kimi, GLM, OpenRouter… | The one you choose | See [part 3](#part-3--another-ai-provider-deepseek-qwen-kimi) | |
+| **Anthropic** ⭐ | Claude Haiku | `npx reins install --review` | `ANTHROPIC_API_KEY` |
+| OpenAI | GPT-6 Luna | `npx reins install --review --provider openai` | `OPENAI_API_KEY` |
+| Google | Gemini Flash | `npx reins install --review --provider google` | `GOOGLE_GENERATIVE_AI_API_KEY` |
+| Groq | GPT-OSS 120B | `npx reins install --review --provider groq` | `GROQ_API_KEY` |
+| OpenRouter | Claude Haiku, through one key for many models | `npx reins install --review --provider openrouter` | `OPENROUTER_API_KEY` |
+| DeepSeek, Qwen, Kimi, GLM… | The one you choose | See [part 3](#part-3--another-ai-provider-deepseek-qwen-kimi) | |
 
 > [!TIP]
 > Not sure? Pick **Anthropic** ⭐: it is the one reins was measured with.
@@ -332,7 +274,7 @@ Start a new branch and run the command from the table:
 ```bash
 git checkout main && git pull
 git checkout -b ai-review
-pnpm reins install --review          # or: --provider openai / google / groq
+npx reins install --review          # or: --provider openai / google / groq / openrouter
 ```
 
 ✅ **You should see:**
@@ -450,7 +392,7 @@ Another provider, or a newer model? Search for it on [models.dev](https://models
 Instead of [part 2, step 2](#step-2--turn-it-on-in-the-repo), run (or ask your agent to *"set up the AI review with DeepSeek"*):
 
 ```bash
-pnpm reins install --review --model deepseek/deepseek-v4-flash
+npx reins install --review --model deepseek/deepseek-v4-flash
 ```
 
 reins checks the model in models.dev's catalog (it needs internet), writes it in `.reins/review/config.yml` and puts the provider's key in the workflow.
@@ -485,7 +427,7 @@ Do [part 2](#part-2--turn-on-the-ai-review) from step 3: get the key from your p
 1. **Turn the review on** with the plain command, which writes the config and the workflow step for Anthropic:
 
    ```bash
-   pnpm reins install --review
+   npx reins install --review
    ```
 
 2. **Find the key's name.** models.dev's table does not show it; its catalog does, in the provider's `env` field. Open [models.dev/api.json](https://models.dev/api.json) in the browser and search for `"env"` under your provider, or in a terminal:
@@ -619,7 +561,7 @@ They are in `.reins/review/config.yml`. Ask your agent (*"don't let a review cos
 `reins check` and the architecture map keep running while the review is paused or off: they cost nothing.
 
 > [!NOTE]
-> The pause needs the workflow of reins 0.24 or later. A repo that turned the review on with an older version: delete the AI review steps from `.github/workflows/reins.yml` (from their `# AI review (optional)` comment to the end of the `AI review` step, keeping any step after it) and run `pnpm reins install --review` again; it adds them back with the pause, and says so when they are missing it.
+> The pause needs the workflow of reins 0.24 or later. A repo that turned the review on with an older version: delete the AI review steps from `.github/workflows/reins.yml` (from their `# AI review (optional)` comment to the end of the `AI review` step, keeping any step after it) and run `npx reins install --review` again; it adds them back with the pause, and says so when they are missing it.
 
 > [!NOTE]
 > Every settings change goes in a pull request like any other code, so the team sees it.
@@ -702,8 +644,8 @@ It asks what it can't guess, writes the recipe and runs `reins sync`.
 
 | Cause | Do this |
 | --- | --- |
-| `.claude/` is in `.gitignore` | Each person runs `pnpm reins sync --local` once (installing dependencies usually does it; `reins check` says when it is missing) |
-| reins was installed with `--skip-claude` | `pnpm reins sync --claude` turns the Claude Code copies back on |
+| `.claude/` is in `.gitignore` | Each person runs `npx reins sync --local` once (installing dependencies usually does it; `reins check` says when it is missing) |
+| reins was installed with `--skip-claude` | `npx reins sync --claude` turns the Claude Code copies back on |
 | The skill was skipped with a warning | Its `description` broke the YAML: keep it in double quotes. Ask your agent to fix it and sync again |
 
 </details>
@@ -749,5 +691,5 @@ Open a pull request: the team sees the rules before they apply, and after the me
 | --- | --- |
 | 👥 **Your team's day to day** | The [team guide](team-guide.md). Share it with everyone |
 | ❓ **Quick answers** | [reins in 10 questions](faq.md): task sizes, whose files, where a rule goes, skills and agents |
-| ⬆️ **A new version is out** | `pnpm reins update`, then commit what changed ([updating](updating.md)) |
+| ⬆️ **A new version is out** | `npx reins update`, then commit what changed ([updating](updating.md)) |
 | 📚 **Every other guide** | The [documentation map](README.md) |
