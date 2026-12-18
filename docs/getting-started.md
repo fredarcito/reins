@@ -12,6 +12,9 @@
 
 <br>
 
+> [!TIP]
+> **Don't want to run the steps yourself?** Open your coding agent in the project and paste: *"Install reins in this project. Follow https://raw.githubusercontent.com/fredarcito/reins/main/docs/install-with-an-agent.md"*. It runs every command and stops four times for your OK: what to install, the architecture plan, the notes and the commit, and the GitHub settings. This guide is the same path, run by you.
+
 | | Part | What you get | Time |
 | :---: | --- | --- | :---: |
 | 🔒 | **[Install reins](#part-1--install-reins)** | Every commit and pull request is checked against your architecture; your agent gets notes about your code | ~15 min |
@@ -21,9 +24,6 @@
 | 🧩 | **[Make it yours](#part-5--make-it-yours)** | Your team's rules: conventions, area decisions, the review checklist, your own skills and agents | ~15 min, then whenever a rule is missing |
 
 Every step has the same shape: **what to run**, ✅ **what you should see**, and, folded below it, **what to do if you don't see it**.
-
-> [!TIP]
-> **Don't want to run the steps yourself?** Open your coding agent in the project and paste: *"Install reins in this project. Follow https://raw.githubusercontent.com/fredarcito/reins/main/docs/install-with-an-agent.md"*. It runs every command and stops four times for your OK: what to install, the architecture plan, the notes and the commit, and the GitHub settings. This guide is the same path, run by you.
 
 > [!TIP]
 > Only the person who sets reins up needs this guide. The rest of the team talks to their agent, and the agent runs reins: what changes for them is in the [team guide](team-guide.md).
@@ -63,7 +63,7 @@ Every step has the same shape: **what to run**, ✅ **what you should see**, and
 
 ```mermaid
 flowchart LR
-    s1["1 · Branch"] --> s2["2 · Installer"] --> s3["3 · Plan"] --> s4["4 · Notes"] --> s5["5 · Commit"] --> s6["6 · Protect main"]
+    s1["1 · Branch"] --> s2["2 · Installer or agent"] --> s3["3 · Plan"] --> s4["4 · Notes"] --> s5["5 · Commit"] --> s6["6 · Protect main"]
 ```
 
 ### Step 1 · Make a new branch
@@ -76,7 +76,19 @@ git checkout -b add-reins
 
 ✅ **You should see:** `Switched to a new branch 'add-reins'`
 
-### Step 2 · Run the installer
+### Step 2 · Run the installer, or ask your agent to
+
+Two ways; pick one.
+
+**Ask your agent.** Open Claude Code, Codex, Cursor or any coding agent in the project and paste:
+
+```text
+Install reins in this project. Follow https://raw.githubusercontent.com/fredarcito/reins/main/docs/install-with-an-agent.md
+```
+
+It runs every command, including steps 3 to 5 below, and stops four times for your OK: what to install, the architecture plan, the notes and the commit, and the GitHub settings. Nothing is committed until you say so. Then go to [step 6](#step-6--protect-the-main-branch).
+
+**Or run the installer yourself:**
 
 ```bash
 npx @agentreins/cli setup
