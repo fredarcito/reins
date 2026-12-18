@@ -163,6 +163,6 @@ Rust imports modules, not files, so the adapter first builds each crate's module
 | `detect` | `vite.config.*` → Vite; `next.config.*` → Next (app, pages or both routers) |
 | aliases | Reads `jsconfig.json`/`tsconfig.json` `paths` and `baseUrl` (following `extends` and `references`) and `resolve.alias` in `vite.config.*`, statically. No TypeScript needed for JS projects |
 | `graph` | dependency-cruiser with those aliases. Edge kinds: `type` (type-only imports), `dynamic` (`import()`), `static` |
-| presets | `vite-react`, `next-app`, `next-pages`, `inertia-react` (Vite inside a Rails app), `react-native`, `expo-router`: starting layers for `init`, entry-point globs, and what `init` needs to know about JS (sources, tests, index files) |
+| presets | `vite-react`, `next-app`, `next-pages`, `inertia-react` (Vite inside a Rails app), `react-native`, `expo-router`, `node-api`, `nest`: starting layers for `init`, entry-point globs, and what `init` needs to know about JS (sources, tests, index files) |
 | `prepareCheckout` | Mirrors `node_modules` into a worktree of another commit (pnpm workspace links stay relative); warns with Yarn PnP |
 | `next-server-client` | Optional rule: a `'use client'` component must not reach a module that imports `server-only` or `next/headers` |

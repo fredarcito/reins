@@ -96,6 +96,15 @@ test('detect: React Native and Expo apps from package.json; expo-router suggests
   assert.equal(detectFramework(tempRepo({ 'package.json': '{ not json' })), null);
 });
 
+test('detect: Node servers from package.json; Nest gets its own preset; a Next or Vite config wins', () => {
+  const express = tempRepo({ 'package.json': JSON.stringify({ dependencies: { express: '5' } }) });
+  assert.deepEqual(detectFramework(express), { framework: 'node', configFile: 'package.json', suggestedPreset: 'node-api' });
+  const nest = tempRepo({ 'package.json': JSON.stringify({ dependencies: { '@nestjs/core': '11', express: '5' } }) });
+  assert.equal(detectFramework(nest).suggestedPreset, 'nest');
+  const customServer = tempRepo({ 'next.config.js': '', 'app/page.js': '', 'package.json': JSON.stringify({ dependencies: { next: '16', express: '5' } }) });
+  assert.equal(detectFramework(customServer).suggestedPreset, 'next-app');
+});
+
 test('presets: every preset loads with layers and entries', () => {
   for (const name of PRESETS) {
     const preset = loadPreset(name);

@@ -175,7 +175,7 @@ flowchart TB
     files[".js .jsx .ts .tsx"] --> dc
     dc --> edges["edges<br/>static · dynamic · type"]
     dc --> unresolved["unresolved local imports<br/>→ warning"]
-    preset["preset<br/>vite-react · next-app · next-pages · react-native · expo-router"] --> entries["entry points<br/>(Next page/layout/route, main.jsx, index.js…)"]
+    preset["preset<br/>vite-react · next-app · next-pages · react-native · expo-router · node-api · nest"] --> entries["entry points<br/>(Next page/layout/route, main.jsx, server.js…)"]
 ```
 
 | Project | Works | Notes |
@@ -186,6 +186,8 @@ flowchart TB
 | Next pages router (JS or TS) | ✅ | Every file under `pages/` is an entry point |
 | React Native or Expo, React Navigation (JS or TS) | ✅ | Preset `react-native`. `Button.ios.tsx`, `Button.android.tsx`… are all reached by `import './Button'`; `ios/` and `android/` are skipped |
 | Expo Router (JS or TS) | ✅ | Preset `expo-router`. Every file under `app/` is an entry point. Platform files as above |
+| Node server: Express, Fastify, Koa, Hono (JS or TS) | ✅ | Preset `node-api`: routes > controllers > services > data > shared. `index`/`server`/`main`, scripts and migrations are entry points |
+| NestJS | ✅ | Preset `nest`: layers from file names (`*.module.ts`, `*.controller.ts`, `*.service.ts`, `*.entity.ts`…), a domain per module folder |
 
 Aliases declared only in `babel-plugin-module-resolver` (common in React Native) are not read: declare them in `tsconfig.json`/`jsconfig.json` `paths` too, as most apps already do for the editor. Until then the adapter warns about the imports it could not resolve.
 
@@ -196,7 +198,7 @@ TypeScript repos use the `typescript` package they already have. If it's missing
 ```mermaid
 flowchart LR
     cli["@agentreins/cli<br/>reins command"] --> core["@agentreins/core<br/>rules · config · report"]
-    cli -. "loads at runtime<br/>from your project" .-> adapter["@agentreins/adapter-js<br/>Vite · Next · React Native"]
+    cli -. "loads at runtime<br/>from your project" .-> adapter["@agentreins/adapter-js<br/>Vite · Next · React Native · Node"]
     adapter -- "peerDependency<br/>imports only /contract" --> core
 ```
 

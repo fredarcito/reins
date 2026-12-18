@@ -58,7 +58,7 @@ You write down which code may use which. A commit that breaks it is stopped with
 </tr>
 </table>
 
-**Who it is for:** teams that write code with AI agents and are tired of explaining the same project to them every session, in a project with several areas or layers (a frontend with features and shared code, a Rails app, a Rust workspace).
+**Who it is for:** teams that write code with AI agents and are tired of explaining the same project to them every session, in a project with several areas or layers (a frontend with features and shared code, a Node or Rails backend, a Rust workspace).
 
 <br>
 
@@ -68,7 +68,7 @@ From the root of your project, with **Node 22** or newer.
 
 | Your stack | Language adapter |
 | --- | --- |
-| Vite + React, Next, React Native and Expo (JS / TS) | `@agentreins/adapter-js` |
+| Vite + React, Next, React Native, Expo, Node servers and Nest (JS / TS) | `@agentreins/adapter-js` |
 | Ruby on Rails | `@agentreins/adapter-rails` |
 | Rust (a Cargo crate or workspace) | `@agentreins/adapter-rust` |
 

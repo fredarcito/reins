@@ -3,11 +3,20 @@ import path from 'node:path';
 
 const VITE_CONFIGS = ['vite.config.js', 'vite.config.mjs', 'vite.config.cjs', 'vite.config.ts', 'vite.config.mts', 'vite.config.cts'];
 const NEXT_CONFIGS = ['next.config.js', 'next.config.mjs', 'next.config.cjs', 'next.config.ts', 'next.config.mts'];
-/** React Native and Expo apps are recognized by their dependencies: Metro and app.json are optional. */
-const REACT_NATIVE_PACKAGES = ['react-native', 'expo'];
+/**
+ * Projects without a config file of their own, recognized by a dependency in package.json, first row first: Metro and
+ * app.json are optional in React Native, and a Node server has no config at all. A Next or Vite config wins over
+ * these (a Next app with a custom Express server is a Next app).
+ */
+const BY_DEPENDENCY = [
+  { packages: ['expo-router'], detection: { framework: 'react-native', router: 'expo-router', suggestedPreset: 'expo-router' } },
+  { packages: ['react-native', 'expo'], detection: { framework: 'react-native', suggestedPreset: 'react-native' } },
+  { packages: ['@nestjs/core'], detection: { framework: 'node', suggestedPreset: 'nest' } },
+  { packages: ['express', 'fastify', 'koa', 'hono', '@hapi/hapi', 'restify'], detection: { framework: 'node', suggestedPreset: 'node-api' } },
+];
 
 /**
- * @typedef {{ framework: 'vite' | 'next' | 'react-native', configFile: string, router?: 'app' | 'pages' | 'both' | 'expo-router', rails?: boolean, suggestedPreset: string }} Detection
+ * @typedef {{ framework: 'vite' | 'next' | 'react-native' | 'node', configFile: string, router?: 'app' | 'pages' | 'both' | 'expo-router', rails?: boolean, suggestedPreset: string }} Detection
  */
 
 /**
@@ -25,9 +34,9 @@ function packageDependencies(repoPath) {
 }
 
 /**
- * Finds out whether the repo is a Vite, Next or React Native project. Vite inside a Rails app (vite_rails, usually
- * with Inertia) keeps its frontend in app/frontend or app/javascript instead of src/. An Expo app with the
- * `expo-router` package keeps its screens as routes in app/.
+ * Finds out whether the repo is a Vite, Next, React Native or Node server project. Vite inside a Rails app
+ * (vite_rails, usually with Inertia) keeps its frontend in app/frontend or app/javascript instead of src/. An Expo app
+ * with the `expo-router` package keeps its screens as routes in app/.
  * @param {string} repoPath
  * @returns {Detection | null}
  */
@@ -46,16 +55,8 @@ export function detectFramework(repoPath) {
     return { framework: 'vite', configFile: vite, ...(rails ? { rails } : {}), suggestedPreset: rails ? 'inertia-react' : 'vite-react' };
   }
   const dependencies = packageDependencies(repoPath);
-  if (REACT_NATIVE_PACKAGES.some((name) => dependencies.has(name))) {
-    const expoRouter = dependencies.has('expo-router');
-    return {
-      framework: 'react-native',
-      configFile: 'package.json',
-      ...(expoRouter ? { router: 'expo-router' } : {}),
-      suggestedPreset: expoRouter ? 'expo-router' : 'react-native',
-    };
-  }
-  return null;
+  const match = BY_DEPENDENCY.find((row) => row.packages.some((name) => dependencies.has(name)));
+  return match ? /** @type {Detection} */ ({ configFile: 'package.json', ...match.detection }) : null;
 }
 
 /** @param {string} repoPath */

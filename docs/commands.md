@@ -33,7 +33,7 @@ flowchart LR
 
 | Option | Effect |
 | --- | --- |
-| `--preset <name>` | `vite-react`, `next-app`, `next-pages`, `inertia-react`, `react-native` or `expo-router` (default: detected) |
+| `--preset <name>` | `vite-react`, `next-app`, `next-pages`, `inertia-react`, `react-native`, `expo-router`, `node-api` or `nest` (default: detected) |
 | `--dry-run` | Print the draft and the report, write nothing |
 | `--force` | Overwrite existing files without asking (otherwise it asks, or refuses when there is no terminal) |
 

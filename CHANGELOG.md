@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Node servers and NestJS.** `adapter-js` now recognizes a Node server from its `package.json` and suggests one of two new presets. `node-api` (Express, Fastify, Koa, Hono, hapi, Restify) drafts routes > controllers > services > data > shared from the usual folders, and treats `index`/`server`/`main`, scripts and migrations as entry points. `nest` (`@nestjs/core`) takes the layers from Nest's file names (`*.module.ts` > `*.controller.ts` and guards > `*.service.ts` > entities, DTOs and interfaces) and makes each module folder a domain. Before, a server got the `vite-react` preset and most of its code was left outside the layers.
+- **The React Native docs reach npm.** The `adapter-js` page on npm now lists the `react-native` and `expo-router` presets: 0.28.0 shipped before its README was updated.
+
 ## 0.28.0 · 2026-12-17
 
 reins now works on React Native and Expo apps: it recognizes them from `package.json`, drafts their plan with one of two new presets (`react-native` or `expo-router`), and follows platform files the way Metro does, so every variant of a component (`.ios`, `.android`, `.native`, `.web`) is checked.

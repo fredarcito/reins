@@ -9,7 +9,7 @@ Location in a consumer repo: `.reins/architecture.yml`.
 ```yaml
 version: 1            # required, always 1 for now
 adapters: [js]        # required: the language adapters that compute the graph (Rails + React: [js, rails]; Tauri: [js, rust])
-preset: next-app      # optional: vite-react | next-app | next-pages | inertia-react | react-native | expo-router | rails | cargo | tauri (adapter presets)
+preset: next-app      # optional: vite-react | next-app | next-pages | inertia-react | react-native | expo-router | node-api | nest | rails | cargo | tauri (adapter presets)
 base: origin/staging  # optional: the branch tasks start from, when it is not main
 ignore: ["src/generated/**"]   # optional: files left out of the analysis
 
