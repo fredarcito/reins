@@ -76,7 +76,7 @@ The agent runs every command; you never type one. It stops four times to show yo
 
 1. **What to install:** the stack it found and what changes in the repo.
 2. **The architecture plan:** its proposed changes, each with its evidence.
-3. **The commit,** and the pull request if you want one.
+3. **The notes and the commit:** it writes the notes itself and asks only what the code can't tell.
 4. **GitHub settings:** the required check, and the optional AI review of pull requests.
 
 Nothing is committed until you say so. Every step it follows: [install with an agent](docs/install-with-an-agent.md).
