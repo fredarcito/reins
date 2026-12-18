@@ -96,26 +96,28 @@ npx @agentreins/cli setup
 
 It shows what it found in your project, then asks a few questions with its guess already selected, like `create-next-app`. **Enter** accepts; the arrow keys change it (**Space** ticks or unticks a language).
 
-| It asks | What it means |
-| --- | --- |
-| **Languages** | Which parts of reins to install: JS/TS, Rails, Rust |
-| **Package manager** | The one your project uses: pnpm, npm, yarn or bun |
-| **Git hook tool** | Only if your project has none: it checks each commit before it happens. Husky for projects with JavaScript, lefthook otherwise |
-| **AI review of pull requests** | **Not now** is selected: you can turn it on later in [part 2](#part-2--turn-on-the-ai-review) |
-| **Go ahead?** | Shows everything it will do. Nothing changes until you say yes |
+- **Languages:** JS/TS, Rails or Rust. Tick the ones your project uses.
+- **Package manager:** pnpm, npm, yarn or bun.
+- **Git hook tool,** only if your project has none. It runs the check before each commit.
+- **AI review of pull requests.** Leave **Not now**: you can turn it on in [part 2](#part-2--turn-on-the-ai-review).
+- **Go ahead?** It lists what it will do. Nothing changes until you say yes.
 
-Then it installs the packages and writes reins' files. It only **adds** files; it never deletes yours:
-
-| It adds | What it is for |
-| --- | --- |
-| `.reins/architecture.yml` | **The plan:** the layers of your app (which code may use which) and its areas (cart, checkout, auth…). A draft, from your code as it is today |
-| `.reins/notes/*.md` | **One note per area:** what it does, how it works, its traps. They start with `TODO` lines |
-| `.reins/baseline.json` | The problems your code already has, written down: only **new** ones stop a commit |
-| A pre-commit hook | Checks each commit |
-| `.github/workflows/reins.yml` | Checks each pull request on GitHub |
-| A section in `AGENTS.md`, and `.claude/` | Tells your agent how to work with reins |
+Then it installs the packages and adds reins' files; it never deletes yours.
 
 ✅ **You should see:** `✔ reins is set up. Nothing is committed yet.`, and the next steps, which are the ones below.
+
+<details>
+<summary><b>What it adds</b></summary>
+
+<br>
+
+- `.reins/architecture.yml`, **the plan:** your app's layers (which code may use which) and its areas (cart, checkout, auth…). A draft, from your code as it is today.
+- `.reins/notes/`, **one note per area,** with `TODO` lines to fill in.
+- `.reins/baseline.json`, the problems your code already has. Only **new** ones stop a commit.
+- A pre-commit hook and `.github/workflows/reins.yml`, which check each commit and each pull request.
+- A section in `AGENTS.md`, and `.claude/`, so your agent knows how to work with reins.
+
+</details>
 
 <details>
 <summary><b>It stopped with an error</b></summary>
@@ -135,13 +137,16 @@ The installer runs these steps. To run them yourself (with npm: `npm install -D`
 
 1. **Install the packages** for your project:
 
-   | Your project | Command |
-   | --- | --- |
-   | Vite + React, Next, React Native, Expo, Node servers or Nest | `pnpm add -D @agentreins/cli @agentreins/core @agentreins/adapter-js` |
-   | Ruby on Rails | `pnpm add -D @agentreins/cli @agentreins/core @agentreins/adapter-rails` |
-   | Rails with Inertia + React | `pnpm add -D @agentreins/cli @agentreins/core @agentreins/adapter-rails @agentreins/adapter-js` |
-   | Rust | `pnpm add -D @agentreins/cli @agentreins/core @agentreins/adapter-rust` |
-   | Tauri (React + Rust) | `pnpm add -D @agentreins/cli @agentreins/core @agentreins/adapter-js @agentreins/adapter-rust` |
+   - Vite + React, Next, React Native, Expo, Node servers or Nest:
+     `pnpm add -D @agentreins/cli @agentreins/core @agentreins/adapter-js`
+   - Ruby on Rails:
+     `pnpm add -D @agentreins/cli @agentreins/core @agentreins/adapter-rails`
+   - Rails with Inertia + React:
+     `pnpm add -D @agentreins/cli @agentreins/core @agentreins/adapter-rails @agentreins/adapter-js`
+   - Rust:
+     `pnpm add -D @agentreins/cli @agentreins/core @agentreins/adapter-rust`
+   - Tauri (React + Rust):
+     `pnpm add -D @agentreins/cli @agentreins/core @agentreins/adapter-js @agentreins/adapter-rust`
 
    A Rails or Rust project with no `package.json`: run `pnpm init` first. A TypeScript project without `typescript` in its `package.json`: add it too.
 
@@ -149,10 +154,10 @@ The installer runs these steps. To run them yourself (with npm: `npm install -D`
 
 2. **Add a git hook tool,** only if the project has none (no `.husky/`, `lefthook.yml` or `.overcommit.yml`):
 
-   | Your project | Commands |
-   | --- | --- |
-   | Has JavaScript | `pnpm add -D husky && pnpm exec husky init` |
-   | Rails or Rust alone | `pnpm add -D lefthook && pnpm pkg set scripts.prepare="lefthook install" && pnpm exec lefthook install` |
+   - Has JavaScript:
+     `pnpm add -D husky && pnpm exec husky init`
+   - Rails or Rust alone:
+     `pnpm add -D lefthook && pnpm pkg set scripts.prepare="lefthook install" && pnpm exec lefthook install`
 
    The `prepare` script turns the hook on for every teammate when they install the dependencies (`husky init` adds it for you). Husky also writes `pnpm test` in `.husky/pre-commit`: delete that line if your project has no tests.
 
@@ -221,10 +226,8 @@ Now open a pull request on GitHub (it shows a **Compare & pull request** button 
 
 <br>
 
-| The message says | Do this |
-| --- | --- |
-| A reins rule, why and how to fix it | Show it to your agent: *"fix this reins error"* |
-| `Missing script: test` | It's Husky's `pnpm test` line, not reins: delete it from `.husky/pre-commit` and commit again |
+- **A reins rule:** show the message to your agent and ask *"fix this reins error"*.
+- **`Missing script: test`:** that's Husky, not reins. Delete the `pnpm test` line from `.husky/pre-commit` and commit again.
 
 </details>
 
