@@ -144,9 +144,20 @@ nav.top a.gh:hover { background: var(--ink); color: #fff; }
   padding: 13px 12px; overflow-x: auto; min-width: 0; flex: 1; white-space: nowrap;
 }
 .install code .pkg { color: var(--green); font-weight: 600; }
-.stacks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 28px 0 0; font-size: 13px; color: var(--muted); }
-.stacks button { font: inherit; font-size: 12.5px; padding: 3px 10px; border: 1px solid var(--line, #d0d7de); border-radius: 999px; background: transparent; color: inherit; cursor: pointer; }
-.stacks button[aria-pressed="true"] { background: var(--green); border-color: var(--green); color: #fff; }
+.install code .prompt { color: var(--faint); margin-right: 6px; user-select: none; }
+.get { margin-top: 28px; }
+.get-tabs { display: flex; gap: 0; }
+.get-tabs button {
+  border: 1px solid transparent; border-bottom: 0; background: transparent; color: var(--muted);
+  font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase;
+  padding: 8px 14px; cursor: pointer; margin-bottom: -1px; position: relative;
+}
+.get-tabs button:hover { color: var(--ink); }
+.get-tabs button[aria-selected="true"] { border-color: var(--line-strong); background: var(--panel); color: var(--green); font-weight: 600; }
+.get-panel .install { margin-top: 0; }
+.get-panel .install code { overflow: hidden; text-overflow: ellipsis; }
+.install code .faint-link { color: var(--faint); }
+.get-note { margin: 10px 0 0; font-size: 14px; color: var(--muted); }
 .copy-btn {
   border: 0; border-left: 1px solid var(--line-strong); background: var(--green);
   color: #fff; font-family: var(--font-mono); font-size: var(--scale-1);
@@ -159,10 +170,8 @@ nav.top a.gh:hover { background: var(--ink); color: #fff; }
 /* Outlined, so the filled green stays on the install command, the main action. */
 .hero-links .btn-outline { border: 1px solid var(--green); padding: 7px 14px; font-size: 13px; line-height: 1.4; }
 .hero-links .btn-outline:hover { background: var(--green); color: #fff; text-decoration: none; }
-.agent-install { margin-top: 10px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 14px; color: var(--muted); }
-.agent-install button { border: 1px solid var(--line-strong); background: var(--paper); font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; padding: 4px 10px; cursor: pointer; color: var(--green); }
-.agent-install button:hover, .agent-install button.copied { background: var(--green); color: #fff; }
-.hero-meta { margin-top: 16px; font-family: var(--font-mono); font-size: 12px; color: var(--faint); }
+.qs-copy { border: 1px solid var(--line-strong); background: var(--paper); font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; padding: 3px 10px; margin: 0 4px; cursor: pointer; color: var(--green); vertical-align: 1px; }
+.qs-copy:hover, .qs-copy.copied { background: var(--green); color: #fff; }
 
 /* blocked-commit plate */
 .plate { border: 1px solid var(--line-strong); background: var(--panel); }
@@ -257,7 +266,14 @@ nav.top a.gh:hover { background: var(--ink); color: #fff; }
 .rules-fold .rules { margin-top: 16px; }
 .cost .rules td:nth-child(2) { color: var(--ink); }
 .cost .rules strong { color: var(--green); }
-.hero-meta img { vertical-align: middle; margin-left: 6px; }
+.works { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line); display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; font-family: var(--font-mono); font-size: 12px; }
+.works-label { color: var(--faint); letter-spacing: 0.08em; text-transform: uppercase; }
+.works-stacks { color: var(--muted); }
+.works-downloads { margin-left: auto; display: inline-flex; text-decoration: none; border: 1px solid var(--line-strong); }
+.works-downloads span { color: var(--muted); padding: 3px 9px; }
+.works-downloads b { color: var(--green); font-weight: 700; padding: 3px 9px; border-left: 1px solid var(--line-strong); }
+.works-downloads:hover { border-color: var(--green); }
+@media (max-width: 600px) { .works-downloads { margin-left: 0; } }
 
 /* ---------- sections ---------- */
 section { padding-block: 72px; }
@@ -627,23 +643,36 @@ html.js [data-reveal].revealed {
       <h1 id="hero-title"><span class="h1-sr">Stop </span><del class="h1-old"><span>Explaining your project to your agent every session.</span></del> <ins class="h1-new">Write it down once.</ins></h1>
       <p class="lede">Without it, your agent guesses, you correct it, and next session it guesses again. reins keeps what your project knows in files that every agent reads before touching the code.</p>
       <ul class="hero-props">
-        <li><span class="tick">✓</span><span><b>Your project's knowledge, in files:</b> each area gets a short note: what it does, its decisions and its traps. The agent receives it when it opens a file of that area, in every session, whatever agent you use. Plain markdown in git: anyone can read and fix it.</span></li>
+        <li><span class="tick">✓</span><span><b>Your project's knowledge, in files:</b> each area gets a short note (what it does, its decisions, its traps) that any agent reads when it opens that code. Plain markdown in git.</span></li>
         <li><span class="tick">✓</span><span><b>A review that knows your project, for cents:</b> one comment per pull request, on your own AI provider (optional).</span></li>
         <li><span class="tick">✓</span><span><b>A check for what must never slip:</b> the imports your architecture forbids are blocked, with the fix.</span></li>
       </ul>
-      <div class="stacks" role="group" aria-label="Your stack">
-        <span>Your stack:</span>
-        <button type="button" data-stack="js" aria-pressed="true">JS / TS · Vite, Next, React Native, Node</button>
-        <button type="button" data-stack="rails" aria-pressed="false">Ruby on Rails</button>
-        <button type="button" data-stack="rust" aria-pressed="false">Rust</button>
+      <div class="get">
+        <div class="get-tabs" role="tablist" aria-label="How to install">
+          <button type="button" role="tab" id="get-tab-agent" aria-controls="get-agent" aria-selected="true" data-get="agent">Your agent</button>
+          <button type="button" role="tab" id="get-tab-terminal" aria-controls="get-terminal" aria-selected="false" data-get="terminal" tabindex="-1">Terminal</button>
+        </div>
+        <div class="get-panel" id="get-agent" role="tabpanel" aria-labelledby="get-tab-agent">
+          <div class="install">
+            <code><span class="pkg">Install reins in this project.</span> <span class="faint-link">Follow https://raw.githubusercontent.com/fredarcito/reins/main/docs/install-with-an-agent.md</span></code>
+            <button class="copy-btn" data-copy="Install reins in this project. Follow https://raw.githubusercontent.com/fredarcito/reins/main/docs/install-with-an-agent.md" aria-label="Copy the prompt for your agent">Copy</button>
+          </div>
+          <p class="get-note">Your agent installs reins: it runs the commands, you approve each decision.</p>
+        </div>
+        <div class="get-panel" id="get-terminal" role="tabpanel" aria-labelledby="get-tab-terminal" hidden>
+          <div class="install">
+            <code><span class="prompt" aria-hidden="true">$</span> npx @agentreins/cli setup</code>
+            <button class="copy-btn" data-copy="npx @agentreins/cli setup" aria-label="Copy the installer command">Copy</button>
+          </div>
+          <p class="get-note">Installs reins in your project; press Enter to accept each suggested answer.</p>
+        </div>
       </div>
-      <div class="install">
-        <code id="install-cmd">pnpm add -D <span class="pkg">@agentreins/cli</span> <span class="pkg" data-adapter>@agentreins/adapter-js</span></code>
-        <button class="copy-btn" data-install-copy data-copy="pnpm add -D @agentreins/cli @agentreins/adapter-js" aria-label="Copy install command">Copy</button>
+      <div class="works">
+        <span class="works-label">Works with</span>
+        <span class="works-stacks">JS/TS · Rails · Rust · Tauri</span>
+        <a class="works-downloads" href="https://www.npmjs.com/package/@agentreins/cli" target="_blank" rel="noreferrer" hidden aria-label="npm downloads in the last year"><span>npm downloads</span><b data-downloads></b></a>
       </div>
-      <p class="agent-install">Or let your agent run the setup, with your OK at each decision: <button type="button" data-copy="Install reins in this project. Follow https://raw.githubusercontent.com/fredarcito/reins/main/docs/install-with-an-agent.md" aria-label="Copy the prompt for your agent">Copy the prompt</button></p>
-      <p class="hero-meta">Works with Claude Code, Codex, Cursor, or any agent · plain markdown · no telemetry <img src="https://img.shields.io/npm/d18m/@agentreins/cli?style=flat-square&amp;labelColor=30363d&amp;label=downloads&amp;color=215e49" alt="npm downloads" height="18"></p>
-      <p class="hero-links"><a class="btn-outline" href="#difference">See how it works ↓</a><a href="https://github.com/fredarcito/reins" target="_blank" rel="noreferrer">GitHub ↗</a></p>
+      <p class="hero-links"><a class="btn-outline" href="#difference">See how it works ↓</a></p>
     </div>
 
     <div class="plate" aria-label="Example of the agent receiving the notes of the code it touches">
@@ -879,7 +908,7 @@ html.js [data-reveal].revealed {
     <ul class="review-points" role="list">
       <li><b>Your provider, your cost</b><span>Anthropic, OpenRouter, OpenAI, Google, Groq, DeepSeek, Qwen or any other that <a href="https://opencode.ai" target="_blank" rel="noreferrer">opencode</a> supports. With the default model, $0.01–0.04 per push on reins' own pull requests: a team pays dollars a month, not a seat per developer. Pause it any day with one repository variable.</span></li>
       <li><b>Your team's rules</b><span>Add the items your team cares about to <span class="mono">.reins/review/checklist.md</span>, one line each (<i>"user-facing text goes through t()"</i>). They are checked on every push, on top of reins' own.</span></li>
-      <li><b>One command to turn it on</b><span><span class="mono">pnpm reins install --review</span>, then the API key as a GitHub secret. <a href="https://github.com/fredarcito/reins/blob/main/docs/getting-started.md#part-2--turn-on-the-ai-review" target="_blank" rel="noreferrer">Step by step ↗</a></span></li>
+      <li><b>One command to turn it on</b><span>pick a provider when the installer asks (or <span class="mono">npx reins install --review</span> later), then the API key as a GitHub secret. <a href="https://github.com/fredarcito/reins/blob/main/docs/getting-started.md#part-2--turn-on-the-ai-review" target="_blank" rel="noreferrer">Step by step ↗</a></span></li>
     </ul>
   </section>
 
@@ -1088,47 +1117,40 @@ html.js [data-reveal].revealed {
     <div class="sec-head">
       <p class="eyebrow">07 · Quick start</p>
       <h2 id="qs-title">Green on the first commit, from the root of your project.</h2>
-      <p>Node 22 or newer. Four commands, and only new violations can fail. Every step explained, with what you should see: <a href="https://github.com/fredarcito/reins/blob/main/docs/getting-started.md" target="_blank" rel="noreferrer">the getting started guide ↗</a></p>
+      <p>Node 22 or newer. The easiest way: ask your agent to install it, and it runs these steps with your OK at each decision. <button type="button" class="qs-copy" data-copy="Install reins in this project. Follow https://raw.githubusercontent.com/fredarcito/reins/main/docs/install-with-an-agent.md" aria-label="Copy the prompt for your agent">Copy the prompt</button> By hand, four steps; only new violations can fail. Every step explained: <a href="https://github.com/fredarcito/reins/blob/main/docs/getting-started.md" target="_blank" rel="noreferrer">the getting started guide ↗</a></p>
     </div>
     <div class="qs">
       <div class="qs-step">
         <span class="num">01</span>
         <div class="content">
-          <div class="qs-cmd"><code>pnpm add -D @agentreins/cli <span data-adapter>@agentreins/adapter-js</span></code><button type="button" data-install-copy data-copy="pnpm add -D @agentreins/cli @agentreins/adapter-js" aria-label="Copy command">Copy</button></div>
-          <p>Add the CLI and your stack's language adapter as dev dependencies: <span class="mono">adapter-js</span> for Vite + React, Next, React Native, Expo, Node servers or Nest, <span class="mono">adapter-rails</span> for Ruby on Rails, <span class="mono">adapter-rust</span> for a Cargo crate or workspace. In a Rails or Rust repo this adds a small <span class="mono">package.json</span>, and reins needs Node 22 or newer there too. With npm: <span class="mono">npm install -D</span>, then <span class="mono">npx reins</span> for each command below.</p>
+          <div class="qs-cmd"><code>npx @agentreins/cli setup</code><button type="button" data-copy="npx @agentreins/cli setup" aria-label="Copy command">Copy</button></div>
+          <p>Run the installer. It finds your stack and package manager and asks a few questions with its guess already selected, so you mostly press Enter: which languages, which package manager, a git hook tool if the repo has none, and whether to review pull requests with AI (off unless you pick a provider). Then it installs reins, wires the check before each commit and in CI, and drafts the plan. It overwrites nothing and commits nothing.</p>
         </div>
       </div>
       <div class="qs-step">
         <span class="num">02</span>
         <div class="content">
-          <div class="qs-cmd"><code>pnpm reins install</code><button type="button" data-copy="pnpm reins install" aria-label="Copy command">Copy</button></div>
-          <p>Sets up the git hook, the CI job, <span class="mono">AGENTS.md</span> and <span class="mono">.claude/</span>. Additive and idempotent: it never overwrites your files, and never installs packages.</p>
+          <div class="qs-cmd"><code>/reins-arch</code><button type="button" data-copy="/reins-arch" aria-label="Copy command">Copy</button></div>
+          <p>Review the plan with your agent: it proposes changes with evidence, you approve each one. Not Claude Code? Ask it: <i>"Review .reins/init-report.md and propose changes to .reins/architecture.yml"</i>. Problems your code already has stay accepted: from now on only new ones fail.</p>
         </div>
       </div>
       <div class="qs-step">
         <span class="num">03</span>
         <div class="content">
-          <div class="qs-cmd"><code>pnpm reins init</code><button type="button" data-copy="pnpm reins init" aria-label="Copy command">Copy</button></div>
-          <p>Drafts the architecture plan, the baseline and the module notes. Review them: in Claude Code type <span class="mono">/reins-arch</span> (the agent proposes changes with evidence, you approve each one); otherwise read <span class="mono">.reins/init-report.md</span> and edit <span class="mono">.reins/architecture.yml</span> yourself. Then <span class="mono">/reins-notes</span>: your agent fills in each area's note, and you add what only your team knows.</p>
+          <div class="qs-cmd"><code>/reins-notes</code><button type="button" data-copy="/reins-notes" aria-label="Copy command">Copy</button></div>
+          <p>Fill in the knowledge of each area with your agent: what it is for, its decisions and its traps. Every later session reads it first. Not Claude Code? Ask it: <i>"Fill in the TODO lines of the notes in .reins/notes/"</i>.</p>
         </div>
       </div>
       <div class="qs-step">
         <span class="num">04</span>
         <div class="content">
-          <div class="qs-cmd"><code>pnpm reins check --update-baseline</code><button type="button" data-copy="pnpm reins check --update-baseline" aria-label="Copy command">Copy</button></div>
-          <p>Freezes today's violations. From now on, <span class="mono">pnpm reins check</span> fails only on new ones. Commit everything and make the "reins" job required in branch protection.</p>
-        </div>
-      </div>
-      <div class="qs-step">
-        <span class="num">05</span>
-        <div class="content">
-          <div class="qs-cmd"><code>pnpm reins install --review</code><button type="button" data-copy="pnpm reins install --review" aria-label="Copy command">Copy</button></div>
-          <p><b>Optional:</b> turns on the AI review of pull requests (Anthropic by default; <span class="mono">--provider openai</span>, <span class="mono">google</span> or <span class="mono">groq</span>). Then add the provider's API key as a repository secret in GitHub and open a pull request.</p>
+          <div class="qs-cmd"><code>git commit</code><button type="button" data-copy="git commit" aria-label="Copy command">Copy</button></div>
+          <p>Commit on a branch, then make the "reins" job required in branch protection: a pull request that breaks the plan can't merge.</p>
         </div>
       </div>
     </div>
     <p class="qs-note" style="margin-top:24px"><b>After that, you don't learn commands: you ask your agent.</b> <i>"Add to the cart note: prices are integer cents"</i>, <i>"let's go through the PR comments"</i>, <i>"close the task"</i>. It runs reins for you.</p>
-    <p class="qs-note" style="margin-top:12px"><b>Updating later:</b> run <span class="mono">pnpm reins update</span>, then <span class="mono">pnpm reins doctor</span>, and commit what changed. Your notes, plan and baseline are never touched: <span class="mono">install</span> and <span class="mono">init</span> only add files or ask first.</p>
+    <p class="qs-note" style="margin-top:12px"><b>Updating later:</b> run <span class="mono">npx reins update</span>, then <span class="mono">npx reins doctor</span>, and commit what changed. Your notes, plan and baseline are never touched: <span class="mono">install</span> and <span class="mono">init</span> only add files or ask first.</p>
   </section>
 
   <!-- CTA -->
@@ -1196,17 +1218,36 @@ html.js [data-reveal].revealed {
       document.body.removeChild(ta);
     }
   }
-  var stackButtons = document.querySelectorAll(".stacks button[data-stack]");
-  stackButtons.forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      var adapter = "@agentreins/adapter-" + btn.getAttribute("data-stack");
-      stackButtons.forEach(function (other) { other.setAttribute("aria-pressed", String(other === btn)); });
-      document.querySelectorAll("[data-adapter]").forEach(function (el) { el.textContent = adapter; });
-      document.querySelectorAll("[data-install-copy]").forEach(function (el) {
-        el.setAttribute("data-copy", "pnpm add -D @agentreins/cli " + adapter);
-      });
+  var getTabs = Array.prototype.slice.call(document.querySelectorAll("[data-get]"));
+  function selectGet(tab) {
+    getTabs.forEach(function (other) {
+      var on = other === tab;
+      other.setAttribute("aria-selected", on ? "true" : "false");
+      other.tabIndex = on ? 0 : -1;
+      document.getElementById(other.getAttribute("aria-controls")).hidden = !on;
+    });
+  }
+  getTabs.forEach(function (tab, index) {
+    tab.addEventListener("click", function () { selectGet(tab); });
+    tab.addEventListener("keydown", function (event) {
+      var step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+      if (!step) return;
+      var next = getTabs[(index + step + getTabs.length) % getTabs.length];
+      selectGet(next); next.focus();
     });
   });
+  var downloads = document.querySelector("[data-downloads]");
+  if (downloads && window.fetch) {
+    fetch("https://api.npmjs.org/downloads/point/last-year/@agentreins/cli")
+      .then(function (response) { return response.ok ? response.json() : null; })
+      .then(function (data) {
+        if (!data || !data.downloads) return;
+        var count = data.downloads;
+        downloads.textContent = count >= 1000 ? (count / 1000).toFixed(1).replace(/\.0$/, "") + "k" : String(count);
+        downloads.parentNode.hidden = false;
+      })
+      .catch(function () {});
+  }
   document.querySelectorAll("[data-copy]").forEach(function (btn) {
     btn.addEventListener("click", function () { copyText(btn.getAttribute("data-copy"), btn); });
   });
