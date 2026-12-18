@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parse } from 'yaml';
 import { cli, exampleRepo, git } from './helpers.js';
@@ -137,11 +137,38 @@ test('lefthook: adds the command to lefthook.yml keeping comments and other comm
   assert.match((await cli(dir, ['install'])).stdout, /lefthook\.yml already runs reins/);
 });
 
+test('overcommit: adds a Reins PreCommit hook keeping the team\'s hooks, and says to sign it', async () => {
+  const dir = exampleRepo('vite-react');
+  pkg(dir);
+  const config = "# our hooks\nPreCommit:\n  RuboCop:\n    enabled: true\n    command: ['bundle', 'exec', 'rubocop'] # keep me\n";
+  write(dir, '.overcommit.yml', config);
+  const first = await cli(dir, ['install', '--skip-ci']);
+  const text = read(dir, '.overcommit.yml');
+  assert.match(text, /# our hooks/);
+  assert.match(text, /# keep me/);
+  assert.match(text, /Reins:\n {4}enabled: true\n {4}command: \[ sh, \.reins\/hooks\/pre-commit\.sh \]/);
+  assert.deepEqual(parse(text).PreCommit.Reins, { enabled: true, command: ['sh', '.reins/hooks/pre-commit.sh'] });
+  assert.deepEqual(parse(text).PreCommit.RuboCop.command, ['bundle', 'exec', 'rubocop']);
+  assert.match(first.stdout, /added "Reins" to \.overcommit\.yml/);
+  assert.match(first.stdout, /run `overcommit --sign && overcommit --sign pre-commit` once after `overcommit --install`, and each teammate runs it once after pulling/);
+
+  write(dir, '.git/hooks/pre-commit', '#!/usr/bin/env ruby\n# overcommit hook\n');
+  write(dir, '.overcommit.yml', config);
+  assert.match((await cli(dir, ['install', '--skip-ci'])).stdout, /run `overcommit --sign && overcommit --sign pre-commit` once here/, 'overcommit already installed in this clone');
+  assert.match((await cli(dir, ['install', '--skip-ci'])).stdout, /\.overcommit\.yml already runs reins/);
+  write(dir, 'Gemfile', "gem 'overcommit', require: false\n");
+  write(dir, '.overcommit.yml', config);
+  assert.match((await cli(dir, ['install', '--skip-ci'])).stdout, /run `bundle exec overcommit --sign && bundle exec overcommit --sign pre-commit` once here/, 'overcommit in the Gemfile');
+  rmSync(path.join(dir, '.git/hooks/pre-commit'));
+  write(dir, '.overcommit.yml', config);
+  assert.match((await cli(dir, ['install', '--skip-ci'])).stdout, /once after `bundle exec overcommit --install`/, 'install agrees with sign');
+});
+
 test('no hook manager: explains what to do, installs nothing', async () => {
   const dir = exampleRepo('vite-react');
   pkg(dir, {});
   const r = await cli(dir, ['install']);
-  assert.match(r.stdout, /No Husky or lefthook found, so no git hook was added/);
+  assert.match(r.stdout, /No Husky, lefthook or overcommit found, so no git hook was added/);
   assert.match(r.stdout, /@agentreins\/cli is not in package\.json: install it/);
   assert.equal(existsSync(path.join(dir, '.husky')), false);
   assert.equal(existsSync(path.join(dir, 'node_modules')), false);

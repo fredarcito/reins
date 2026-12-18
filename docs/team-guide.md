@@ -316,7 +316,7 @@ A new cross-area import stands out instead of hiding in the diff. If nothing str
 
 ### AI review of each PR (optional)
 
-An AI reviewer that knows the repo's notes and plan. It is off until someone turns it on, and it works with the provider the team already pays for (Anthropic, OpenAI, Google, Groq, DeepSeek, Qwen or any other opencode supports).
+An AI reviewer that knows the repo's notes and plan. It is off until someone turns it on, and it works with the provider the team already pays for (Anthropic, OpenRouter (one key, many models), OpenAI, Google, Groq, DeepSeek, Qwen or any other opencode supports).
 
 #### Turning it on (once, one person)
 

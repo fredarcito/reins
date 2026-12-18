@@ -64,48 +64,62 @@ You write down which code may use which. A commit that breaks it is stopped with
 
 ## 🚀 Install
 
-**Let your agent do it.** Paste this into Claude Code, Codex, Cursor or any agent, from the root of your project. It runs every command for you, and stops to ask for your OK on each decision: what to install, the architecture plan, the commit and pull request ([what it does](docs/install-with-an-agent.md)):
+Two ways, same result. Either way you make the decisions; nothing is committed until you say so.
+
+**Option A · Ask your agent to install it.** Open Claude Code, Codex, Cursor or any coding agent in your project, and paste:
 
 ```text
 Install reins in this project. Follow https://raw.githubusercontent.com/fredarcito/reins/main/docs/install-with-an-agent.md
 ```
 
-**Or by hand,** from the root of your project, with **Node 22** or newer.
+The agent runs every command; you never type one. It stops four times to show you what it found and asks for your OK, with its recommendation:
 
-| Your stack | Language adapter |
+1. **What to install:** the stack it found and what changes in the repo.
+2. **The architecture plan:** its proposed changes, each with its evidence.
+3. **The commit,** and the pull request if you want one.
+4. **GitHub settings:** the required check, and the optional AI review of pull requests.
+
+Nothing is committed until you say so. Every step it follows: [install with an agent](docs/install-with-an-agent.md).
+
+**Option B · By hand, in four steps.** You need **Node 22** or newer.
+
+**1 · Run the installer** from the root of your project:
+
+```bash
+npx @agentreins/cli setup
+```
+
+It shows what it found and asks a few questions with its guess already selected: press Enter to accept, the arrow keys to change.
+
+- which languages the repo uses
+- which package manager
+- a git hook tool, if the repo has none
+- whether to review every pull request with AI (off unless you pick a provider)
+
+Then it installs reins, connects it to the repo (a check before each commit and on GitHub) and drafts the architecture plan. It overwrites none of your files. `--dry-run` only shows what it would do.
+
+**2 · Review the plan with your agent.** The draft describes your code as it is today; you decide what it should be. The agent proposes, you approve.
+
+- Claude Code: `/reins-arch`
+- Any other agent: *"Review .reins/init-report.md and propose changes to .reins/architecture.yml"*
+
+Problems your code already has are written down as accepted (`.reins/baseline.json`): you don't fix them today, and from now on only **new** ones stop a commit.
+
+**3 · Fill in the knowledge of each area,** with your agent: what each part is for, its decisions and its traps. Every later session reads it first.
+
+- Claude Code: `/reins-notes`
+- Any other agent: *"Fill in the TODO lines of the notes in .reins/notes/"*
+
+**4 · Commit on a branch,** then on GitHub make the **reins** check required on `main` (branch protection). The check before each commit can be skipped on a computer; a required check on GitHub cannot.
+
+| Supported stack | Adapter `setup` installs |
 | --- | --- |
 | Vite + React, Next, React Native, Expo, Node servers and Nest (JS / TS) | `@agentreins/adapter-js` |
-| Ruby on Rails | `@agentreins/adapter-rails` |
-| Rust (a Cargo crate or workspace) | `@agentreins/adapter-rust` |
-
-```bash
-# 1 · Install the CLI and your stack's adapter
-pnpm add -D @agentreins/cli @agentreins/adapter-js
-
-# 2 · Connect it to the repo: a check before each commit, the same check on GitHub, a .reins/ folder
-#     (it only adds files, never overwrites yours)
-pnpm reins install
-
-# 3 · reins reads your code and drafts the plan (.reins/architecture.yml) and one note per area
-pnpm reins init
-```
-
-**4 · Review the draft with your agent.** The draft describes the code as it is today; you decide what it should be. In Claude Code: `/reins-arch`, then `/reins-notes`. With another agent, ask: *"review .reins/init-report.md and propose changes to .reins/architecture.yml"*, then *"fill in the TODO lines of the notes in .reins/notes/"*.
-
-**5 · Accept the problems that already exist, and commit.**
-
-```bash
-pnpm reins check --update-baseline
-pnpm reins check                     # must say: Result: pass
-git add -A && git commit -m "Add reins"
-```
-
-Your code probably breaks the plan in a few places already. You don't fix them today: the first command writes them down in `.reins/baseline.json`, and from then on only **new** problems stop a commit.
-
-**6 · Make the check required on GitHub.** Protect `main` so a pull request merges only when the **reins** check passes. The check before each commit can be skipped on a computer; a required check on GitHub cannot.
+| Ruby on Rails (with or without a `package.json`; Ruby is not needed) | `@agentreins/adapter-rails`, plus `adapter-js` with a Vite frontend |
+| Rust, or a Tauri app | `@agentreins/adapter-rust`, plus `adapter-js` for Tauri |
 
 > [!TIP]
-> With npm, write `npm install -D` and `npx reins`. Each step with what you should see, and what to do when something fails: **[getting started](docs/getting-started.md)**.
+> Every option of the installer, and each step done by hand with what you should see: **[getting started](docs/getting-started.md)** and **[commands](docs/commands.md#reins-setup)**.
 
 <br>
 
@@ -138,7 +152,7 @@ It reads the change together with your notes, your plan and your team's checklis
 
 | 💸 Cost | 🔌 Providers | 🎛️ Control |
 | --- | --- | --- |
-| A few cents per push, on your own AI provider: not a seat per developer | Anthropic (default), OpenAI, Google, Groq, DeepSeek, Qwen… | Skip one pull request with a label; pause it for a few days with one repository variable |
+| A few cents per push, on your own AI provider: not a seat per developer | Anthropic (default), OpenRouter, OpenAI, Google, Groq, DeepSeek, Qwen… | Skip one pull request with a label; pause it for a few days with one repository variable |
 
 ```bash
 pnpm reins install --review    # then save the provider's key as a GitHub secret and open a pull request

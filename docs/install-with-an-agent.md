@@ -19,42 +19,31 @@ The agent runs every command. You don't type any, but you make the decisions: it
 
 ## 2 · Find the stack
 
-Read the root `package.json` and the files at the root. Every adapter that applies goes in the install:
+```bash
+npx @agentreins/cli@latest setup --dry-run
+```
 
-| The project has | Adapter |
-| --- | --- |
-| `package.json` with JavaScript or TypeScript code (Vite, Next, React Native, Expo, Express, Fastify, Nest…) | `@agentreins/adapter-js` |
-| `Gemfile` and `config/application.rb` (Ruby on Rails) | `@agentreins/adapter-rails` |
-| `Cargo.toml` (Rust), or `src-tauri/Cargo.toml` (Tauri) | `@agentreins/adapter-rust` |
+reins finds the stack itself (JavaScript/TypeScript, Rails, Rust, Tauri) and the package manager, and prints which files it found them in and what it would install and change: the packages, a `package.json` when a Rails or Rust repo has none, and a git hook tool when the repo has none (Husky when the repo has JavaScript code, lefthook for Rails or Rust alone). It changes nothing. It says no supported language → stop and tell the person.
 
-A Rails app with a Vite/Inertia frontend gets `adapter-rails` and `adapter-js`; a Tauri app gets `adapter-js` and `adapter-rust`. None of them applies → stop and tell the person reins doesn't read this language yet.
-
-The package manager comes from the lockfile:
-
-| Lockfile | Command |
-| --- | --- |
-| `pnpm-lock.yaml` | `pnpm add -D @agentreins/cli <adapters>` (add `-w` when there is a `pnpm-workspace.yaml`) |
-| `yarn.lock` | `yarn add -D @agentreins/cli <adapters>` |
-| `bun.lock` or `bun.lockb` | `bun add -d @agentreins/cli <adapters>` |
-| `package-lock.json`, or none | `npm install -D @agentreins/cli <adapters>` |
-
-TypeScript files and no `typescript` package → add `typescript` to the same command. A Rails or Rust project without a `package.json` needs one first (`npm init -y`): reins is a Node tool.
-
-**Ask 1 · What to install.** Tell the person the stack you found, the packages and the command, and that everything goes on a new branch `reins-setup` (dev dependencies, a pre-commit hook, a GitHub workflow, `AGENTS.md` and a `.reins/` folder; nothing of theirs is overwritten). Ask for the OK.
+**Ask 1 · What to install.** Show the person that plan, and add that everything goes on a new branch `reins-setup` and nothing of theirs is overwritten. Ask for the OK, and whether they want the git hook tool when the plan offers one (without it only CI runs the check). When the plan says the repo already has one (Husky, lefthook or overcommit), tell them reins adds its check to it and nothing new is installed; with overcommit, add that each teammate signs the change once (the plan gives the command). The person says the stack or the package manager is wrong, or the plan warns that the repo has lockfiles of two package managers → run the dry run again naming the right ones, `--adapters js,rust` (`js`, `rails`, `rust`) and `--package-manager pnpm` (`npm`, `pnpm`, `yarn`, `bun`), show the new plan, and pass the same options to `setup --yes`. Leave the AI review out here (`setup --yes` keeps it off): Ask 4 offers it at the end, with its cost and key.
 
 ## 3 · Install and draft the plan
 
-With the OK, run these one after the other:
+With the OK:
 
 ```bash
 git switch -c reins-setup
-<the install command of step 2>
-npx reins install                 # hook, CI workflow, AGENTS.md, .reins/, agent files; never overwrites
-npx reins triage "set up reins"   # logs the task (gitignored); doctor asks for it at the end
-npx reins init                    # drafts .reins/architecture.yml, baseline, init-report.md, one note per domain
+npx @agentreins/cli@latest setup --yes    # installs, then runs reins install and reins init
+npx reins triage "set up reins" --files .reins/architecture.yml   # logs the task and its level (gitignored); doctor asks for it at the end
 ```
 
-None of them asks questions. `triage` may measure the setup as a large task (it touches `architecture.yml`): the decisions are the Asks of this page. If `init` says the adapter did not recognize the repo, go on: the draft uses a default preset, and the plan review fixes what it can.
+`setup --yes` accepts every step, the hook tool included: add `--skip-hook-tool` if the person declined it. A step that fails stops setup and says what it was doing: fix it and run setup again.
+
+Then check that the install only added packages: `git diff --stat` shows `package.json` and a few lockfile lines. A lockfile rewritten far beyond the new packages, or new package-manager files (`.pnp.cjs`, `.yarn/`), means the package manager migrated the repo: stop, tell the person, and offer to undo it (`git checkout` the lockfile, delete the new files) before going on.
+
+From here on, run reins the way the repo runs its tools: `npx reins …` works with npm, pnpm and Yarn 1; with Yarn 2 or later use `yarn reins …`.
+
+`triage` may measure the setup as a large task (it touches `architecture.yml`): the decisions are the Asks of this page. If `init` says the adapter did not recognize the repo, go on: the draft uses a default preset, and the plan review fixes what it can.
 
 ## 4 · Review the plan with the person
 
@@ -80,11 +69,13 @@ Never edit `.reins/baseline.json` by hand. Reference of the plan file: https://g
 
 ## 5 · Fill in the notes
 
+No domains in the plan (`.reins/notes/` has only `_template.md`) → there is nothing to fill in: say so in Ask 3 and skip to step 6.
+
 Each domain got a note in `.reins/notes/` with `TODO` lines. Fill them in following `.reins/core/skills/notes/SKILL.md` (in Claude Code it is also the `/reins-notes` skill): purpose, map, how it works and traps, from the code. Never invent decisions. What you can't tell from the code or the git history, such as why something is the way it is, goes as a question: list those questions for the person in Ask 3, where they can answer or skip them. An answer goes into the note as a decision; a skipped one stays as a `- ? question` line. Then run `npx reins doctor` and fix what it reports about the notes.
 
 ## 6 · Commit and open the pull request
 
-**Ask 3 · Commit and pull request.** Show a short summary of what changed (files added, plan, baseline, notes and their open questions). Then ask for the OK to commit on `reins-setup` and, when the repo has a remote (`git remote get-url origin`) and `gh auth status` succeeds, to push and open a pull request. They may want only the commit.
+**Ask 3 · Commit and pull request.** Show a short summary of what changed (files added, plan, baseline, notes and their open questions). The new files are all part of the setup and go in the commit: `.reins/`, `.github/workflows/reins.yml`, `AGENTS.md`, and the agents' files reins generates (`CLAUDE.md`, `.claude/`, `.cursor/`). Then ask for the OK to commit on `reins-setup` and, when the repo has a remote (`git remote get-url origin`) and `gh auth status` succeeds, to push and open a pull request. They may want only the commit.
 
 With the OK:
 
@@ -93,7 +84,7 @@ git add -A
 git commit -m "Add reins"     # the pre-commit hook runs reins check: never use --no-verify
 ```
 
-Use the repo's commit message format when it has one (commitlint, or a history of `feat:`/`chore:` messages): `chore: add reins`. A hook that rejects the commit → fix what it says and commit again.
+Use the repo's commit message format when it has one (commitlint, or a history of `feat:`/`chore:` messages): `chore: add reins`. A hook that rejects the commit → read which line failed. reins' line (`sh .reins/hooks/pre-commit.sh`) → fix what it says and commit again. One of the repo's own hooks (lint-staged, a linter) → check whether it fails without reins too (on the commit before, or with `git stash`); if it does, it is not this change: stop and tell the person what failed and why, and let them decide.
 
 If they approved the pull request:
 

@@ -32,6 +32,9 @@ const LEGACY_VERSION_LINE = `version=$(sed -n 's/^opencode: *"\\{0,1\\}\\([0-9][
  */
 export const PROVIDERS = {
   anthropic: { find: 'anthropic/claude-haiku-5-5', verify: 'anthropic/claude-haiku-5-5', key: 'ANTHROPIC_API_KEY' },
+  // One key for many providers' models, Claude Haiku at the same price as at Anthropic in models.dev; in use since
+  // 2026-12-15 on a team repo with a shared key (RepVue's employer portal)
+  openrouter: { find: 'openrouter/anthropic/claude-haiku-5.5', verify: 'openrouter/anthropic/claude-haiku-5.5', key: 'OPENROUTER_API_KEY' },
   // OpenAI's cheapest current tier, priced like Haiku in models.dev (2026-12-08); not yet run end to end
   openai: { find: 'openai/gpt-6-luna', verify: 'openai/gpt-6-luna', key: 'OPENAI_API_KEY' },
   google: { find: 'google/gemini-3.8-flash', verify: 'google/gemini-3.8-flash', key: 'GOOGLE_GENERATIVE_AI_API_KEY' },

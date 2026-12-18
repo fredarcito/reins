@@ -22,6 +22,11 @@ test('update dry-run uses the project package manager and runs its installed rei
   }
 });
 
+test('update upgrades the core too when the repo declares it (reins setup does, for Yarn PnP)', async () => {
+  const result = await cli(tempDir({ 'package.json': JSON.stringify({ devDependencies: { '@agentreins/core': '^0.7.0', '@agentreins/adapter-rails': '^0.7.0' } }) }), ['update', '--dry-run']);
+  assert.match(result.stdout, /npm install -D @agentreins\/cli@latest @agentreins\/core@latest @agentreins\/adapter-rails@latest/);
+});
+
 test('update --skip-claude keeps the package-manager sync provider-neutral', async () => {
   const result = await cli(tempDir({
     'package.json': JSON.stringify({}),

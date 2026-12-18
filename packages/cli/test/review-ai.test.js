@@ -813,7 +813,7 @@ test('install --review: config for the provider and the step added to an existin
   assert.equal(readded.env.GOOGLE_GENERATIVE_AI_API_KEY, '${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}', 'the key of the kept config, not the default provider');
   assert.equal(readded.env.ANTHROPIC_API_KEY, undefined);
   writeFileSync(path.join(dir, '.github/workflows/reins.yml'), text);
-  assert.match((await cli(dir, ['install', '--review', '--provider', 'mistral'])).stderr, /Unknown provider "mistral"\. Available: anthropic, openai, google, groq/);
+  assert.match((await cli(dir, ['install', '--review', '--provider', 'mistral'])).stderr, /Unknown provider "mistral"\. Available: anthropic, openrouter, openai, google, groq/);
   assert.match((await cli(dir, ['install', '--provider', 'google'])).stderr, /--provider goes with --review/);
   assert.match((await cli(tempDir(), ['install', '--review'])).stderr, /No \.github\/workflows\/reins\.yml: run `reins install` first/);
 });

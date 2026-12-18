@@ -41,7 +41,7 @@
   },
   "blocks": {
     "AGENTS.md#rules": "9982f592d183cbc47b175e5a53140a53c2f1285a783fc8f26b53c537f126273a",
-    "AGENTS.md#notes": "b08e7cf5e183b4c655fc5f74962e6fad0a4c38a06a79f5dbbcc057846cf8d017"
+    "AGENTS.md#notes": "416ce151e4b3a24f0496e3ed9d66fd0edcc437af196e3816fa47473d912bc820"
   },
   "adapters": {
     "claude": true,

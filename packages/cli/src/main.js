@@ -1,7 +1,9 @@
+import { execFileSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { CliError, findRepoRoot } from './context.js';
 import { pkg, SCOPE } from './scope.js';
+import { terminalChoose } from './prompt.js';
 import * as checkCmd from './commands/check.js';
 import * as initCmd from './commands/init.js';
 import * as doctorCmd from './commands/doctor.js';
@@ -16,6 +18,7 @@ import * as triageCmd from './commands/triage.js';
 import * as reviewCmd from './commands/review.js';
 import * as installCmd from './commands/install.js';
 import * as updateCmd from './commands/update.js';
+import * as setupCmd from './commands/setup.js';
 
 export { SCOPE };
 
@@ -35,6 +38,7 @@ const COMMANDS = {
   review: { run: reviewCmd.review, options: reviewCmd.options, help: reviewCmd.help },
   install: { run: installCmd.install, options: installCmd.options, help: installCmd.help },
   update: { run: updateCmd.update, options: updateCmd.options, help: updateCmd.help },
+  setup: { run: setupCmd.setup, options: setupCmd.options, help: setupCmd.help },
 };
 
 const HELP = `Usage: reins <command> [options]
@@ -52,12 +56,18 @@ Commands:
   progress Edit the branch notebook without rewriting it (experimental)
   triage   Record the level of the task being started, anchored to HEAD (experimental)
   review   Print a review prompt (diff + checklist + notes), or with --map the architecture map comment of the branch; calls no API (experimental)
+  setup    Set reins up in a new repo, asking before each step: packages, hook, install, init (experimental)
   install  Wire reins into this repo: sources, hook, CI, .gitignore, sync (experimental)
   update   Update @agentreins/cli and sync provider-neutral core (experimental)
 
 Options:
   -h, --help     Show help (also: reins <command> --help)
   -v, --version  Show the version`;
+
+/** Runs a command in `cwd` with the terminal attached, so package managers show their progress; throws when it fails. */
+function runInherited(command, args, { cwd }) {
+  execFileSync(command, args, { cwd, stdio: 'inherit' });
+}
 
 /** Asks a yes/no question on the terminal; undefined when there is no terminal (CI, hooks, agents). */
 async function terminalConfirm(question) {
@@ -74,7 +84,8 @@ async function terminalConfirm(question) {
  * Runs the CLI.
  * @param {string[]} argv arguments without node and script path
  * @param {{ out?: (s: string) => void, err?: (s: string) => void, cwd?: string, env?: NodeJS.ProcessEnv,
- *   adapterSearchPaths?: string[], confirm?: (q: string) => Promise<boolean>, today?: string, stdin?: string }} [io]
+ *   adapterSearchPaths?: string[], confirm?: (q: string) => Promise<boolean>, choose?: import('./prompt.js').Choose,
+ *   exec?: (cmd: string, args: string[], opts: { cwd: string }) => void, today?: string, stdin?: string }} [io]
  *   Everything in io is injectable for tests.
  * @returns {Promise<number>} exit code
  */
@@ -113,9 +124,11 @@ export async function run(argv, io = {}) {
   // Real paths: git returns the resolved root, so a symlinked cwd (e.g. macOS /var -> /private/var)
   // would otherwise turn `--files` into wrong repo-relative paths.
   const cwd = realpathSync(io.cwd ?? process.cwd());
-  const confirm = io.confirm ?? (process.stdin.isTTY && process.stdout.isTTY ? terminalConfirm : undefined);
+  const terminal = process.stdin.isTTY && process.stdout.isTTY;
+  const confirm = io.confirm ?? (terminal ? terminalConfirm : undefined);
+  const choose = io.choose ?? (terminal ? terminalChoose : undefined);
   try {
-    return await cmd.run({ root: realpathSync(findRepoRoot(cwd)), cwd, values, positionals, stdin: io.stdin, out, err, env: io.env ?? process.env, fetch: io.fetch ?? globalThis.fetch, adapterSearchPaths: io.adapterSearchPaths, confirm, today: io.today });
+    return await cmd.run({ root: realpathSync(findRepoRoot(cwd)), cwd, values, positionals, stdin: io.stdin, out, err, env: io.env ?? process.env, fetch: io.fetch ?? globalThis.fetch, adapterSearchPaths: io.adapterSearchPaths, confirm, choose, today: io.today, exec: io.exec ?? runInherited });
   } catch (e) {
     if (e instanceof CliError) {
       err(e.message);

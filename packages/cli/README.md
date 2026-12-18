@@ -24,41 +24,33 @@ Made for teams on **Vite + React**, **Next** (app and pages router), **React Nat
 
 ## Install
 
-**Let your agent do it.** Paste this into your coding agent, from the root of your project; it runs every command and asks for your OK on each decision ([what it does](https://github.com/fredarcito/reins/blob/main/docs/install-with-an-agent.md)):
+**Ask your agent to install it.** Open Claude Code, Codex, Cursor or any coding agent in your project, and paste:
 
 ```text
 Install reins in this project. Follow https://raw.githubusercontent.com/fredarcito/reins/main/docs/install-with-an-agent.md
 ```
 
-**Or by hand:**
+The agent runs every command; you never type one. It stops four times to show you what it found and asks for your OK, with its recommendation:
 
-```bash
-npm install -D @agentreins/cli @agentreins/adapter-js
-# pnpm add -D @agentreins/cli @agentreins/adapter-js
-# yarn add -D @agentreins/cli @agentreins/adapter-js
-```
+1. **What to install:** the stack it found and what changes in the repo.
+2. **The architecture plan:** its proposed changes, each with its evidence.
+3. **The commit,** and the pull request if you want one.
+4. **GitHub settings:** the required check, and the optional AI review of pull requests.
 
-`@agentreins/cli` is the `reins` command; `@agentreins/adapter-js` teaches it to read JavaScript/TypeScript imports. For Ruby on Rails, install [`@agentreins/adapter-rails`](https://www.npmjs.com/package/@agentreins/adapter-rails); with Inertia + React, install both adapters. For Rust, install [`@agentreins/adapter-rust`](https://www.npmjs.com/package/@agentreins/adapter-rust); for a Tauri app, next to `adapter-js`.
+Nothing is committed until you say so. Every step it follows: [install with an agent](https://github.com/fredarcito/reins/blob/main/docs/install-with-an-agent.md).
 
-## Quick start
-
-In the root of your project:
+**Or by hand, in four steps,** from the root of your project:
 
 | Step | You do | What you get |
 | --- | --- | --- |
-| 1 · Install | `npm install -D @agentreins/cli @agentreins/adapter-js` | The CLI and the JavaScript/TypeScript adapter |
-| 2 · Wire | `npx reins install` | Git hook, CI job, `AGENTS.md`, `.reins/` |
-| 3 · Draft | `npx reins init` | Architecture plan, baseline, one note per domain |
-| 4 · Review the plan | `/reins-arch` | Your agent proposes changes; you approve each one |
-| 5 · Fill in the notes | `/reins-notes` | Each module explained for the next session |
-| 6 · Freeze | `npx reins check --update-baseline`, then `npx reins check` | Today's violations frozen; only new ones fail |
-| 7 · Commit | `git commit` | Only now: the pre-commit hook needs the plan |
+| 1 · Run the installer | `npx @agentreins/cli setup`, then press Enter to accept what it found (or the arrow keys to change it) | The CLI and the adapters, the check before each commit and on GitHub, the drafted architecture plan. Nothing overwritten, nothing committed |
+| 2 · Review the plan | Claude Code: `/reins-arch`. Other agents: *"Review .reins/init-report.md and propose changes to .reins/architecture.yml"* | Your agent proposes, you approve. Problems the code already has stay accepted; only new ones stop a commit |
+| 3 · Fill in the knowledge | Claude Code: `/reins-notes`. Other agents: *"Fill in the TODO lines of the notes in .reins/notes/"* | What each area is for, its decisions and traps, for every later session |
+| 4 · Commit | `git commit` on a branch; on GitHub, make the **reins** check required on `main` | The plan enforced on every commit and pull request |
 
-- Steps 4 and 5 are done by your agent; don't skip them. The draft only describes what exists, and the notes start as templates.
-- `/reins-arch` and `/reins-notes` are Claude Code commands. With other agents, ask: *"review .reins/init-report.md and propose changes to .reins/architecture.yml"*, then *"fill in the TODO lines of the notes in .reins/notes/"*.
-- For a provider-neutral setup, use `npx reins install --skip-claude`.
+The installer asks which languages, which package manager, a git hook tool if the repo has none, and whether to review pull requests with AI (off unless you pick a provider). `--dry-run` only shows what it would do.
 
-Nothing is overwritten: `install` and `init` only add files or ask first (`--dry-run` shows what they would do).
+`@agentreins/cli` is the `reins` command; the adapters teach it to read your code: [`adapter-js`](https://www.npmjs.com/package/@agentreins/adapter-js) for JavaScript/TypeScript, [`adapter-rails`](https://www.npmjs.com/package/@agentreins/adapter-rails) for Ruby on Rails, [`adapter-rust`](https://www.npmjs.com/package/@agentreins/adapter-rust) for Rust (a Tauri app gets both `adapter-js` and `adapter-rust`). `setup` picks them for you; to install by hand instead: `npm install -D @agentreins/cli @agentreins/core @agentreins/adapter-js`, then `npx reins install` and `npx reins init`.
 
 ## Common changes
 
@@ -141,7 +133,7 @@ What `install` sets up, in the order the agent hits it:
 
 | Command | What it does |
 | --- | --- |
-| `reins install` | Wires reins into the repo: pre-commit hook (Husky or lefthook), CI workflow, `.gitignore`, the reins rules and notes blocks in `AGENTS.md`, then `sync`. `--dry-run`, `--skip-claude` |
+| `reins install` | Wires reins into the repo: pre-commit hook (Husky, lefthook or overcommit), CI workflow, `.gitignore`, the reins rules and notes blocks in `AGENTS.md`, then `sync`. `--dry-run`, `--skip-claude` |
 | `reins init` | Drafts `architecture.yml`, the baseline, a review report and the module notes from the code. `--dry-run`, `--preset <name>` |
 | `reins check` | Checks the rules (git hook and CI). `--update-baseline`, `--coverage`, `--json`, `--files` |
 | `reins scope <paths>` | Domains, public APIs, notes to read and the minimum task level for some paths. `--json` |
