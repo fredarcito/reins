@@ -64,7 +64,13 @@ You write down which code may use which. A commit that breaks it is stopped with
 
 ## 🚀 Install
 
-From the root of your project, with **Node 22** or newer.
+**Let your agent do it.** Paste this into Claude Code, Codex, Cursor or any agent, from the root of your project. It runs every command for you, and stops to ask for your OK on each decision: what to install, the architecture plan, the commit and pull request ([what it does](docs/install-with-an-agent.md)):
+
+```text
+Install reins in this project. Follow https://raw.githubusercontent.com/fredarcito/reins/main/docs/install-with-an-agent.md
+```
+
+**Or by hand,** from the root of your project, with **Node 22** or newer.
 
 | Your stack | Language adapter |
 | --- | --- |

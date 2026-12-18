@@ -1,0 +1,13 @@
+# reins
+
+> Architecture checks and project memory for AI coding agents (Claude Code, Codex, Cursor or any other). A Node CLI on npm as `@agentreins/cli` plus one language adapter: `@agentreins/adapter-js` (Vite, Next, React Native, Expo, Node servers, Nest), `@agentreins/adapter-rails`, `@agentreins/adapter-rust`. There is no package named `reins` on npm.
+
+## Install it in a project
+
+- [Install with an agent](https://raw.githubusercontent.com/fredarcito/reins/main/docs/install-with-an-agent.md): the steps an agent follows to set up reins: it runs every command and asks the person for an OK at each decision. Follow it when a person asks you to install reins.
+
+## Docs
+
+- [README](https://raw.githubusercontent.com/fredarcito/reins/main/README.md): what reins is, install, day to day
+- [Commands](https://raw.githubusercontent.com/fredarcito/reins/main/docs/commands.md): every `reins` command and option
+- [architecture.yml](https://raw.githubusercontent.com/fredarcito/reins/main/docs/architecture-yml.md): the plan file reference

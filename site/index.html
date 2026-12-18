@@ -159,6 +159,9 @@ nav.top a.gh:hover { background: var(--ink); color: #fff; }
 /* Outlined, so the filled green stays on the install command, the main action. */
 .hero-links .btn-outline { border: 1px solid var(--green); padding: 7px 14px; font-size: 13px; line-height: 1.4; }
 .hero-links .btn-outline:hover { background: var(--green); color: #fff; text-decoration: none; }
+.agent-install { margin-top: 10px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 14px; color: var(--muted); }
+.agent-install button { border: 1px solid var(--line-strong); background: var(--paper); font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; padding: 4px 10px; cursor: pointer; color: var(--green); }
+.agent-install button:hover, .agent-install button.copied { background: var(--green); color: #fff; }
 .hero-meta { margin-top: 16px; font-family: var(--font-mono); font-size: 12px; color: var(--faint); }
 
 /* blocked-commit plate */
@@ -638,6 +641,7 @@ html.js [data-reveal].revealed {
         <code id="install-cmd">pnpm add -D <span class="pkg">@agentreins/cli</span> <span class="pkg" data-adapter>@agentreins/adapter-js</span></code>
         <button class="copy-btn" data-install-copy data-copy="pnpm add -D @agentreins/cli @agentreins/adapter-js" aria-label="Copy install command">Copy</button>
       </div>
+      <p class="agent-install">Or let your agent run the setup, with your OK at each decision: <button type="button" data-copy="Install reins in this project. Follow https://raw.githubusercontent.com/fredarcito/reins/main/docs/install-with-an-agent.md" aria-label="Copy the prompt for your agent">Copy the prompt</button></p>
       <p class="hero-meta">Works with Claude Code, Codex, Cursor, or any agent · plain markdown · no telemetry <img src="https://img.shields.io/npm/d18m/@agentreins/cli?style=flat-square&amp;labelColor=30363d&amp;label=downloads&amp;color=215e49" alt="npm downloads" height="18"></p>
       <p class="hero-links"><a class="btn-outline" href="#difference">See how it works ↓</a><a href="https://github.com/fredarcito/reins" target="_blank" rel="noreferrer">GitHub ↗</a></p>
     </div>

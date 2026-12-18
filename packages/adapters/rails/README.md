@@ -4,7 +4,13 @@ The Ruby on Rails adapter of [**reins**](https://www.npmjs.com/package/@agentrei
 
 ## Install
 
-Install it next to the CLI, in the root of your Rails app (Node.js 22 or newer; **Ruby is not needed** to run it). A Rails app without a `package.json` needs one first (`npm init -y`).
+**Let your agent do it.** Paste this into your coding agent (Claude Code, Codex, Cursor or any other), from the root of your project; it runs every command and asks for your OK on each decision ([what it does](https://github.com/fredarcito/reins/blob/main/docs/install-with-an-agent.md)):
+
+```text
+Install reins in this project. Follow https://raw.githubusercontent.com/fredarcito/reins/main/docs/install-with-an-agent.md
+```
+
+**Or by hand:** install it next to the CLI, in the root of your Rails app (Node.js 22 or newer; **Ruby is not needed** to run it). A Rails app without a `package.json` needs one first (`npm init -y`).
 
 ```bash
 npm install -D @agentreins/cli @agentreins/adapter-rails

@@ -86,7 +86,7 @@ Run the line for your project:
 
 | Your project | Command |
 | --- | --- |
-| Vite + React, or Next | `pnpm add -D @agentreins/cli @agentreins/adapter-js` |
+| Vite + React, Next, React Native, Expo, Node servers or Nest | `pnpm add -D @agentreins/cli @agentreins/adapter-js` |
 | Ruby on Rails | `pnpm add -D @agentreins/cli @agentreins/adapter-rails` |
 | Rails with Inertia + React | `pnpm add -D @agentreins/cli @agentreins/adapter-rails @agentreins/adapter-js` |
 | Rust | `pnpm add -D @agentreins/cli @agentreins/adapter-rust` |

@@ -14,7 +14,7 @@ reins fixes both:
 - **Each module gets a short note**: what it does, how it works, the decisions taken and why, its traps. The note reaches the agent as soon as it opens a file of that module, and after a compaction the task's notebook comes back on its own.
 - **Every pull request gets an AI review** (optional, `reins install --review`). One comment per push: what the change does, then bugs, security and performance problems first, each with the fix. It reads your plan and your notes, runs on the AI provider you choose (Anthropic, OpenAI, Google, DeepSeek…) and costs a few cents per push. [Step by step](https://github.com/fredarcito/reins/blob/main/docs/getting-started.md#part-2--turn-on-the-ai-review).
 
-Made for teams on **Vite + React**, **Next** (app and pages router, plain JS/JSX or TypeScript), **Ruby on Rails** or **Rust**, working with Claude Code, Codex, Cursor or any other agent. A Node CLI and plain markdown: no service, no telemetry. Only the optional AI review of pull requests needs an API key, from the provider you choose.
+Made for teams on **Vite + React**, **Next** (app and pages router), **React Native** and **Expo**, **Node servers** and **NestJS** (plain JS or TypeScript), **Ruby on Rails** or **Rust**, working with Claude Code, Codex, Cursor or any other agent. A Node CLI and plain markdown: no service, no telemetry. Only the optional AI review of pull requests needs an API key, from the provider you choose.
 
 ## Requirements
 
@@ -23,6 +23,14 @@ Made for teams on **Vite + React**, **Next** (app and pages router, plain JS/JSX
 - TypeScript projects: the `typescript` package already installed in the project
 
 ## Install
+
+**Let your agent do it.** Paste this into your coding agent, from the root of your project; it runs every command and asks for your OK on each decision ([what it does](https://github.com/fredarcito/reins/blob/main/docs/install-with-an-agent.md)):
+
+```text
+Install reins in this project. Follow https://raw.githubusercontent.com/fredarcito/reins/main/docs/install-with-an-agent.md
+```
+
+**Or by hand:**
 
 ```bash
 npm install -D @agentreins/cli @agentreins/adapter-js

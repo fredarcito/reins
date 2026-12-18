@@ -4,7 +4,13 @@ The Rust adapter of [**reins**](https://www.npmjs.com/package/@agentreins/cli): 
 
 ## Install
 
-Install it next to the CLI, in the root of your repo (Node.js 22 or newer; **Rust and Cargo are not needed** to run it). A Rust repo without a `package.json` needs one first (`npm init -y`).
+**Let your agent do it.** Paste this into your coding agent (Claude Code, Codex, Cursor or any other), from the root of your project; it runs every command and asks for your OK on each decision ([what it does](https://github.com/fredarcito/reins/blob/main/docs/install-with-an-agent.md)):
+
+```text
+Install reins in this project. Follow https://raw.githubusercontent.com/fredarcito/reins/main/docs/install-with-an-agent.md
+```
+
+**Or by hand:** install it next to the CLI, in the root of your repo (Node.js 22 or newer; **Rust and Cargo are not needed** to run it). A Rust repo without a `package.json` needs one first (`npm init -y`).
 
 ```bash
 npm install -D @agentreins/cli @agentreins/adapter-rust

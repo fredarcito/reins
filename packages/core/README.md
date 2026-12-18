@@ -4,7 +4,13 @@ The framework-agnostic engine of [**reins**](https://www.npmjs.com/package/@agen
 
 ## You don't install this package yourself
 
-It comes with the CLI. To use reins in a project (Node.js 22 or newer):
+It comes with the CLI. To use reins in a project, **let your agent do it**: paste this into your coding agent (Claude Code, Codex, Cursor or any other), from the root of your project; it runs every command and asks for your OK on each decision ([what it does](https://github.com/fredarcito/reins/blob/main/docs/install-with-an-agent.md)):
+
+```text
+Install reins in this project. Follow https://raw.githubusercontent.com/fredarcito/reins/main/docs/install-with-an-agent.md
+```
+
+**Or by hand** (Node.js 22 or newer):
 
 ```bash
 npm install -D @agentreins/cli @agentreins/adapter-js

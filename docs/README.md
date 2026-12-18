@@ -6,6 +6,7 @@ Start with the first row that fits you. You don't need the rest to use reins.
 
 | You want to | Read |
 | --- | --- |
+| Have your agent install reins for you, start to pull request | **[Install with an agent](install-with-an-agent.md)**: one prompt to paste |
 | Install reins in a repo, and turn on the AI review of pull requests | **[Getting started](getting-started.md)**: one guide, step by step |
 | Work in a repo that already uses reins | **[Team guide](team-guide.md)**: what is in the repo, how a task goes from start to PR, what to ask your agent |
 | Quick answers: task sizes, whose files, where a rule goes, the review checklist, skills and agents | **[reins in 10 questions](faq.md)** |
