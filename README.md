@@ -70,29 +70,28 @@ You write down which code may use which. A commit that breaks it is stopped with
 Install reins in this project. Follow https://raw.githubusercontent.com/fredarcito/reins/main/docs/install-with-an-agent.md
 ```
 
-**Or by hand,** from the root of your project, with **Node 22** or newer.
-
-| Your stack | Language adapter |
-| --- | --- |
-| Vite + React, Next, React Native, Expo, Node servers and Nest (JS / TS) | `@agentreins/adapter-js` |
-| Ruby on Rails | `@agentreins/adapter-rails` |
-| Rust (a Cargo crate or workspace) | `@agentreins/adapter-rust` |
+**Or by hand,** from the root of your project, with **Node 22** or newer. One command, which asks before each step:
 
 ```bash
-# 1 · Install the CLI and your stack's adapter
-pnpm add -D @agentreins/cli @agentreins/adapter-js
-
-# 2 · Connect it to the repo: a check before each commit, the same check on GitHub, a .reins/ folder
-#     (it only adds files, never overwrites yours)
-pnpm reins install
-
-# 3 · reins reads your code and drafts the plan (.reins/architecture.yml) and one note per area
-pnpm reins init
+npx @agentreins/cli setup
 ```
 
-**4 · Review the draft with your agent.** The draft describes the code as it is today; you decide what it should be. In Claude Code: `/reins-arch`, then `/reins-notes`. With another agent, ask: *"review .reins/init-report.md and propose changes to .reins/architecture.yml"*, then *"fill in the TODO lines of the notes in .reins/notes/"*.
+| Your stack | What it installs |
+| --- | --- |
+| Vite + React, Next, React Native, Expo, Node servers and Nest (JS / TS) | `@agentreins/adapter-js` |
+| Ruby on Rails (with or without a `package.json`; Ruby is not needed) | `@agentreins/adapter-rails`, plus `adapter-js` with a Vite frontend |
+| Rust, or a Tauri app | `@agentreins/adapter-rust`, plus `adapter-js` for Tauri |
 
-**5 · Accept the problems that already exist, and commit.**
+It asks like `create-next-app`, with what it found already selected, so you mostly press Enter: which languages, which package manager, a git hook tool when the repo has none (Husky when the repo has JavaScript code, lefthook for Rails or Rust alone), and whether to review every pull request with AI (off unless you pick a provider; it then offers to add the key with `gh secret set`, which asks for it hidden). Then it installs the CLI and the adapters, connects reins to the repo (a check before each commit, the same check on GitHub, a `.reins/` folder; it never overwrites your files) and drafts the plan (`.reins/architecture.yml`) and one note per area. `--dry-run` shows the plan without changing anything. Each step by hand: [Getting started](docs/getting-started.md).
+
+**Then open your agent and ask, one step at a time.** The draft describes the code as it is today; you decide what it should be. Your agent proposes, you approve. `setup` ends by printing these same steps.
+
+| Step | In Claude Code | With any other agent, ask |
+| --- | --- | --- |
+| 1 · Review the architecture plan: which areas the code has and which may import which | `/reins-arch` | *"Review .reins/init-report.md and propose changes to .reins/architecture.yml"* |
+| 2 · Fill in the knowledge of each area: what it is for, its decisions and traps | `/reins-notes` | *"Fill in the TODO lines of the notes in .reins/notes/"* |
+
+**Accept the problems that already exist, and commit.**
 
 ```bash
 pnpm reins check --update-baseline
@@ -138,7 +137,7 @@ It reads the change together with your notes, your plan and your team's checklis
 
 | 💸 Cost | 🔌 Providers | 🎛️ Control |
 | --- | --- | --- |
-| A few cents per push, on your own AI provider: not a seat per developer | Anthropic (default), OpenAI, Google, Groq, DeepSeek, Qwen… | Skip one pull request with a label; pause it for a few days with one repository variable |
+| A few cents per push, on your own AI provider: not a seat per developer | Anthropic (default), OpenRouter, OpenAI, Google, Groq, DeepSeek, Qwen… | Skip one pull request with a label; pause it for a few days with one repository variable |
 
 ```bash
 pnpm reins install --review    # then save the provider's key as a GitHub secret and open a pull request

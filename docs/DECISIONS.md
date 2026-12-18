@@ -50,6 +50,7 @@ Source of truth for the design: [`DESIGN.md`](DESIGN.md). One file per decision 
 | 2026-12-02 | [Precision over noise in triage and integrity (2026-12-02)](decisions/2026-12-02-precision-over-noise.md) |  |
 | 2026-12-07 | [AI review through opencode, in two passes, incremental](decisions/2026-12-07-ai-review-through-opencode.md) |  |
 | 2026-12-07 | [Commit and push ask the person instead of being denied](decisions/2026-12-07-commit-asks-permission.md) |  |
+| 2026-12-18 | [An installer that installs packages: `reins setup` (2026-12-18)](decisions/2026-12-18-setup-installs-packages.md) | Partly supersedes "the CLI never installs packages" (phase 4) |
 
 ## Dependencies
 

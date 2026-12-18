@@ -30,7 +30,13 @@ Made for teams on **Vite + React**, **Next** (app and pages router), **React Nat
 Install reins in this project. Follow https://raw.githubusercontent.com/fredarcito/reins/main/docs/install-with-an-agent.md
 ```
 
-**Or by hand:**
+**Or by hand,** with one command that asks like `create-next-app`, with what it found already selected: it finds your stack and package manager, installs the CLI and the adapters, offers a git hook tool when the repo has none, then wires reins in and drafts the plan:
+
+```bash
+npx @agentreins/cli setup
+```
+
+Or each package yourself:
 
 ```bash
 npm install -D @agentreins/cli @agentreins/adapter-js
@@ -46,16 +52,13 @@ In the root of your project:
 
 | Step | You do | What you get |
 | --- | --- | --- |
-| 1 · Install | `npm install -D @agentreins/cli @agentreins/adapter-js` | The CLI and the JavaScript/TypeScript adapter |
-| 2 · Wire | `npx reins install` | Git hook, CI job, `AGENTS.md`, `.reins/` |
-| 3 · Draft | `npx reins init` | Architecture plan, baseline, one note per domain |
-| 4 · Review the plan | `/reins-arch` | Your agent proposes changes; you approve each one |
-| 5 · Fill in the notes | `/reins-notes` | Each module explained for the next session |
+| 1–3 · Install, wire, draft | `npx @agentreins/cli setup` (asks with what it found already selected) | The CLI and the adapters; git hook, CI job, `AGENTS.md`, `.reins/`; architecture plan, baseline, one note per domain |
+| 4 · Review the plan | Claude Code: `/reins-arch`. Other agents: *"Review .reins/init-report.md and propose changes to .reins/architecture.yml"* | Your agent proposes changes; you approve each one |
+| 5 · Fill in the notes | Claude Code: `/reins-notes`. Other agents: *"Fill in the TODO lines of the notes in .reins/notes/"* | Each module explained for the next session |
 | 6 · Freeze | `npx reins check --update-baseline`, then `npx reins check` | Today's violations frozen; only new ones fail |
 | 7 · Commit | `git commit` | Only now: the pre-commit hook needs the plan |
 
 - Steps 4 and 5 are done by your agent; don't skip them. The draft only describes what exists, and the notes start as templates.
-- `/reins-arch` and `/reins-notes` are Claude Code commands. With other agents, ask: *"review .reins/init-report.md and propose changes to .reins/architecture.yml"*, then *"fill in the TODO lines of the notes in .reins/notes/"*.
 - For a provider-neutral setup, use `npx reins install --skip-claude`.
 
 Nothing is overwritten: `install` and `init` only add files or ask first (`--dry-run` shows what they would do).
@@ -141,7 +144,7 @@ What `install` sets up, in the order the agent hits it:
 
 | Command | What it does |
 | --- | --- |
-| `reins install` | Wires reins into the repo: pre-commit hook (Husky or lefthook), CI workflow, `.gitignore`, the reins rules and notes blocks in `AGENTS.md`, then `sync`. `--dry-run`, `--skip-claude` |
+| `reins install` | Wires reins into the repo: pre-commit hook (Husky, lefthook or overcommit), CI workflow, `.gitignore`, the reins rules and notes blocks in `AGENTS.md`, then `sync`. `--dry-run`, `--skip-claude` |
 | `reins init` | Drafts `architecture.yml`, the baseline, a review report and the module notes from the code. `--dry-run`, `--preset <name>` |
 | `reins check` | Checks the rules (git hook and CI). `--update-baseline`, `--coverage`, `--json`, `--files` |
 | `reins scope <paths>` | Domains, public APIs, notes to read and the minimum task level for some paths. `--json` |

@@ -82,6 +82,9 @@ git checkout -b add-reins
 
 ### Step 2 · Install the packages
 
+> [!TIP]
+> **Shortcut for steps 2 to 5:** `npx @agentreins/cli setup` finds your stack and package manager, asks a few questions with what it found already selected, like `create-next-app` (Enter accepts, the arrow keys change it): it installs the packages, offers a git hook tool when the repo has none, then runs `reins install` and `reins init`. Then go on with step 6. The steps below are the same thing by hand.
+
 Run the line for your project:
 
 | Your project | Command |
@@ -155,7 +158,7 @@ This only **adds** files; it never changes or deletes yours:
 
 | The Next line says | Do this |
 | --- | --- |
-| `No Husky or lefthook found` | Go back to step 3, then run `pnpm reins install` again |
+| `No Husky, lefthook or overcommit found` | Go back to step 3, then run `pnpm reins install` again |
 | `@agentreins/cli is not in package.json` | Go back to step 2 |
 | `In GitHub, protect the main branch` | That's step 9: leave it for now |
 

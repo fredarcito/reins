@@ -1,6 +1,6 @@
 // Finds and loads the language adapter named in architecture.yml.
 // Resolution starts at the consumer repo (not at the CLI's own folder): with pnpm, the CLI can't see packages
-// it doesn't declare, and adapters are installed separately. The CLI never installs anything.
+// it doesn't declare, and adapters are installed separately. Only `setup` (and `update`) install packages.
 import { createRequire } from 'node:module';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -90,5 +90,21 @@ const LANGUAGE_MARKERS = [
  */
 export function guessAdapterNames(repoRoot) {
   const found = LANGUAGE_MARKERS.filter((marker) => marker.files.every((file) => existsSync(path.join(repoRoot, file))));
-  return [...new Set(found.map((marker) => marker.name))];
+  const names = [...new Set(found.map((marker) => marker.name))];
+  // `reins setup` gives a Rails or Rust repo a package.json only to run reins: that is no JavaScript code
+  return names.length > 1 && onlyReinsTooling(repoRoot) ? names.filter((name) => name !== 'js') : names;
+}
+
+/** Packages a package.json may hold only to run reins and its git hook. */
+const REINS_TOOLING = /^(@agentreins\/|husky$|lefthook$)/;
+
+/** True when package.json declares reins and nothing else but a hook manager (an empty one is a JavaScript project). */
+function onlyReinsTooling(repoRoot) {
+  try {
+    const manifest = JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
+    const names = Object.keys({ ...manifest.dependencies, ...manifest.devDependencies });
+    return names.some((name) => name.startsWith('@agentreins/')) && names.every((name) => REINS_TOOLING.test(name));
+  } catch {
+    return false;
+  }
 }

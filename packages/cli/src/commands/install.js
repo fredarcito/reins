@@ -4,7 +4,7 @@
 //   1. .reins/ starter sources (hook, doctor.yml); reins sync manages the shared core
 //   2. .gitignore entries for local state
 //   3. a package.json script
-//   4. the pre-commit hook through the hook manager the repo already uses (Husky or lefthook)
+//   4. the pre-commit hook through the hook manager the repo already uses (Husky, lefthook or overcommit)
 //   5. .github/workflows/reins.yml running only `reins check`
 //   6. the notes index block at the end of an existing AGENTS.md that has none
 //   7. reins sync (shared core and AGENTS.md; optional Claude Code adapter)
@@ -12,7 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseDocument } from 'yaml';
-import { ARCHITECTURE_FILE, CliError } from '../context.js';
+import { ARCHITECTURE_FILE, CliError, packageManager } from '../context.js';
 import { readText } from '../project.js';
 import { templatesDir, readTemplate } from '../templates.js';
 import { pkg as cliPkg } from '../scope.js';
@@ -32,13 +32,14 @@ export const options = {
 };
 
 export const help = `Usage: reins install [--dry-run] [--force] [--skip-hook] [--skip-ci] [--claude | --skip-claude]
-       reins install --review [--provider anthropic|openai|google|groq | --model <provider>/<model>] [--dry-run]
+       reins install --review [--provider anthropic|openrouter|openai|google|groq | --model <provider>/<model>] [--dry-run]
 
 Wires reins into this repo without overwriting user-owned files:
   - .reins/ starter sources (pre-commit script, doctor.yml)
   - .gitignore entries for .reins/backlog/, .reins/progress/ and .reins/init-report.md
   - a "reins:check" script in package.json
-  - the pre-commit hook in Husky (.husky/pre-commit) or lefthook (lefthook.yml), whichever the repo uses
+  - the pre-commit hook in Husky (.husky/pre-commit), lefthook (lefthook.yml) or overcommit (.overcommit.yml),
+    whichever the repo uses
   - .github/workflows/reins.yml running only \`reins check\` (--force overwrites it)
   - the reins rules and module notes blocks at the end of an existing AGENTS.md that has none
   - reins sync (.reins/core/, AGENTS.md; Claude Code files by default, disabled with --skip-claude and re-enabled with --claude)
@@ -53,6 +54,14 @@ models.dev's catalog (${MODELS_CATALOG_URL}, so it needs the network), suggests 
 there, and maps the provider's key variable from the catalog.`;
 
 export const HOOK_LINE = 'sh .reins/hooks/pre-commit.sh';
+export const OVERCOMMIT_FILE = '.overcommit.yml';
+/** overcommit signs the changed configuration and, separately, each new ad-hoc hook: both, or it blocks the commit. */
+export const OVERCOMMIT_SIGN = 'overcommit --sign && overcommit --sign pre-commit';
+
+/** True when this clone runs overcommit's git hooks (`overcommit --install` was run here). */
+export function overcommitActive(root) {
+  return (readText(root, '.git/hooks/pre-commit') ?? '').includes('overcommit');
+}
 export const GITIGNORE_LINES = ['.reins/backlog/', '.reins/progress/', '.reins/tmp/', '.reins/init-report.md']; // tmp: the PR map's base worktree
 export const WORKFLOW_FILE = '.github/workflows/reins.yml';
 export const SCRIPT = { name: 'reins:check', command: 'reins check' };
@@ -74,13 +83,6 @@ function reinsSources() {
   };
   walk('.reins');
   return out;
-}
-
-function packageManager(root) {
-  if (existsSync(path.join(root, 'pnpm-lock.yaml'))) return 'pnpm';
-  if (existsSync(path.join(root, 'yarn.lock'))) return 'yarn';
-  if (existsSync(path.join(root, 'bun.lockb')) || existsSync(path.join(root, 'bun.lock'))) return 'bun';
-  return 'npm';
 }
 
 /** CI steps to set up the package manager and install dependencies. */
@@ -199,9 +201,25 @@ export function installInto(root, opts = {}) {
         actions.push(`pre-commit hook: ${current === null ? 'created' : 'appended to'} ${file} (Husky)`);
         if (!declared.husky) notes.push('.husky/ exists but husky is not in package.json: hooks only run once Husky is installed (`npx husky init`).');
       }
+    } else if (existsSync(path.join(root, OVERCOMMIT_FILE))) {
+      const doc = parseDocument(readText(root, OVERCOMMIT_FILE) ?? '');
+      if (doc.errors.length) notes.push(`${OVERCOMMIT_FILE} is not valid YAML; add the hook by hand: PreCommit → Reins → enabled: true, command: ['sh', '.reins/hooks/pre-commit.sh']`);
+      else if (doc.getIn(['PreCommit', 'Reins'])) actions.push(`pre-commit hook: ${OVERCOMMIT_FILE} already runs reins`);
+      else {
+        if (!doc.contents) doc.contents = doc.createNode({});
+        const command = doc.createNode(['sh', '.reins/hooks/pre-commit.sh']);
+        command.flow = true;
+        doc.setIn(['PreCommit', 'Reins'], doc.createNode({ enabled: true, command }));
+        write(OVERCOMMIT_FILE, String(doc));
+        actions.push(`pre-commit hook: added "Reins" to ${OVERCOMMIT_FILE} (overcommit)`);
+        // overcommit stops running a changed configuration until someone trusts it again
+        notes.push(
+          `overcommit blocks commits after a change to ${OVERCOMMIT_FILE} until it is signed: run \`${OVERCOMMIT_SIGN}\` once${overcommitActive(root) ? ' here' : ' after `overcommit --install`'}, and each teammate runs it once after pulling this change (say so in the pull request).`,
+        );
+      }
     } else {
       notes.push(
-        `No Husky or lefthook found, so no git hook was added (reins doesn't install packages). Install one, e.g. \`npx husky init\`, then re-run \`reins install\`; or call \`${HOOK_LINE}\` from your own pre-commit hook. CI still enforces the check.`,
+        `No Husky, lefthook or overcommit found, so no git hook was added (reins doesn't install packages). Install one, e.g. \`npx husky init\`, then re-run \`reins install\`; or call \`${HOOK_LINE}\` from your own pre-commit hook. CI still enforces the check.`,
       );
     }
   }

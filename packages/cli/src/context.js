@@ -1,6 +1,6 @@
 // Where things live in a consumer repo, and small path helpers.
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 export const REINS_DIR = '.reins';
@@ -21,6 +21,67 @@ export const isGitRepo = (root) => existsSync(path.join(root, '.git'));
 
 /** Repo-relative POSIX path. */
 export const toRepoPath = (root, cwd, file) => path.relative(root, path.resolve(cwd, file)).split(path.sep).join('/');
+
+export const PACKAGE_MANAGERS = ['npm', 'pnpm', 'yarn', 'bun'];
+
+/** Each package manager's lockfiles, in the order they win when a repo has several. */
+export const LOCKFILES = [
+  ['pnpm', 'pnpm-lock.yaml'],
+  ['yarn', 'yarn.lock'],
+  ['bun', 'bun.lock'],
+  ['bun', 'bun.lockb'],
+  ['npm', 'package-lock.json'],
+];
+
+/**
+ * The package manager the repo uses and why: package.json's `packageManager` field (Corepack) first, then the
+ * lockfile; npm when there is neither. `conflicts` lists the lockfiles of other package managers, so setup can warn.
+ * @param {string} root
+ * @returns {{ name: 'pnpm' | 'yarn' | 'bun' | 'npm', source: string, conflicts: string[] }}
+ */
+export function detectPackageManager(root) {
+  const lockfiles = LOCKFILES.filter(([, file]) => existsSync(path.join(root, file)));
+  let declared = null;
+  try {
+    declared = /^(npm|pnpm|yarn|bun)@/.exec(JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).packageManager ?? '')?.[1] ?? null;
+  } catch {
+    // no package.json, or not valid JSON: the lockfile decides
+  }
+  const name = declared ?? lockfiles[0]?.[0] ?? 'npm';
+  const source = declared ? 'package.json "packageManager"' : (lockfiles[0]?.[1] ?? 'no lockfile');
+  return { name, source, conflicts: lockfiles.filter(([manager]) => manager !== name).map(([, file]) => file) };
+}
+
+/**
+ * The package manager the repo uses (see detectPackageManager).
+ * @returns {'pnpm' | 'yarn' | 'bun' | 'npm'}
+ */
+export const packageManager = (root) => detectPackageManager(root).name;
+
+/**
+ * The command that adds dev dependencies with `pm`, as [command, args]. At a pnpm workspace root, `pnpm add` refuses
+ * to run without -w.
+ * @param {string} root @param {string} pm @param {string[]} packages
+ * @returns {[string, string[]]}
+ */
+export function addDevCommand(root, pm, packages) {
+  if (pm === 'pnpm') return ['pnpm', ['add', '-D', ...(existsSync(path.join(root, 'pnpm-workspace.yaml')) ? ['-w'] : []), ...packages]];
+  if (pm === 'yarn') return ['yarn', ['add', '-D', ...packages]];
+  if (pm === 'bun') return ['bun', ['add', '-d', ...packages]];
+  return ['npm', ['install', '-D', ...packages]];
+}
+
+/**
+ * The command that runs a binary installed in the repo (`reins`, `husky`, `lefthook`), as [command, args].
+ * @param {string} pm @param {string[]} args the binary and its arguments
+ * @returns {[string, string[]]}
+ */
+export function execBinCommand(pm, args) {
+  if (pm === 'pnpm') return ['pnpm', ['exec', ...args]];
+  if (pm === 'yarn') return ['yarn', ['run', ...args]];
+  if (pm === 'bun') return ['bun', ['run', ...args]];
+  return ['npm', ['exec', '--', ...args]];
+}
 
 /** Install command for the package manager the repo uses. */
 export function installCommand(root, pkg) {

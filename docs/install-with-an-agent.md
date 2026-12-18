@@ -19,42 +19,27 @@ The agent runs every command. You don't type any, but you make the decisions: it
 
 ## 2 · Find the stack
 
-Read the root `package.json` and the files at the root. Every adapter that applies goes in the install:
+```bash
+npx @agentreins/cli@latest setup --dry-run
+```
 
-| The project has | Adapter |
-| --- | --- |
-| `package.json` with JavaScript or TypeScript code (Vite, Next, React Native, Expo, Express, Fastify, Nest…) | `@agentreins/adapter-js` |
-| `Gemfile` and `config/application.rb` (Ruby on Rails) | `@agentreins/adapter-rails` |
-| `Cargo.toml` (Rust), or `src-tauri/Cargo.toml` (Tauri) | `@agentreins/adapter-rust` |
+reins finds the stack itself (JavaScript/TypeScript, Rails, Rust, Tauri) and the package manager, and prints which files it found them in and what it would install and change: the packages, a `package.json` when a Rails or Rust repo has none, and a git hook tool when the repo has none (Husky when the repo has JavaScript code, lefthook for Rails or Rust alone). It changes nothing. It says no supported language → stop and tell the person.
 
-A Rails app with a Vite/Inertia frontend gets `adapter-rails` and `adapter-js`; a Tauri app gets `adapter-js` and `adapter-rust`. None of them applies → stop and tell the person reins doesn't read this language yet.
-
-The package manager comes from the lockfile:
-
-| Lockfile | Command |
-| --- | --- |
-| `pnpm-lock.yaml` | `pnpm add -D @agentreins/cli <adapters>` (add `-w` when there is a `pnpm-workspace.yaml`) |
-| `yarn.lock` | `yarn add -D @agentreins/cli <adapters>` |
-| `bun.lock` or `bun.lockb` | `bun add -d @agentreins/cli <adapters>` |
-| `package-lock.json`, or none | `npm install -D @agentreins/cli <adapters>` |
-
-TypeScript files and no `typescript` package → add `typescript` to the same command. A Rails or Rust project without a `package.json` needs one first (`npm init -y`): reins is a Node tool.
-
-**Ask 1 · What to install.** Tell the person the stack you found, the packages and the command, and that everything goes on a new branch `reins-setup` (dev dependencies, a pre-commit hook, a GitHub workflow, `AGENTS.md` and a `.reins/` folder; nothing of theirs is overwritten). Ask for the OK.
+**Ask 1 · What to install.** Show the person that plan, and add that everything goes on a new branch `reins-setup` and nothing of theirs is overwritten. Ask for the OK, and whether they want the git hook tool when the plan offers one (without it only CI runs the check). The person says the stack or the package manager is wrong, or the plan warns that the repo has lockfiles of two package managers → run the dry run again naming the right ones, `--adapters js,rust` (`js`, `rails`, `rust`) and `--package-manager pnpm` (`npm`, `pnpm`, `yarn`, `bun`), show the new plan, and pass the same options to `setup --yes`. Leave the AI review out here (`setup --yes` keeps it off): Ask 4 offers it at the end, with its cost and key.
 
 ## 3 · Install and draft the plan
 
-With the OK, run these one after the other:
+With the OK:
 
 ```bash
 git switch -c reins-setup
-<the install command of step 2>
-npx reins install                 # hook, CI workflow, AGENTS.md, .reins/, agent files; never overwrites
-npx reins triage "set up reins"   # logs the task (gitignored); doctor asks for it at the end
-npx reins init                    # drafts .reins/architecture.yml, baseline, init-report.md, one note per domain
+npx @agentreins/cli@latest setup --yes    # installs, then runs reins install and reins init
+npx reins triage "set up reins"           # logs the task (gitignored); doctor asks for it at the end
 ```
 
-None of them asks questions. `triage` may measure the setup as a large task (it touches `architecture.yml`): the decisions are the Asks of this page. If `init` says the adapter did not recognize the repo, go on: the draft uses a default preset, and the plan review fixes what it can.
+`setup --yes` accepts every step, the hook tool included: add `--skip-hook-tool` if the person declined it. A step that fails stops setup and says what it was doing: fix it and run setup again.
+
+`triage` may measure the setup as a large task (it touches `architecture.yml`): the decisions are the Asks of this page. If `init` says the adapter did not recognize the repo, go on: the draft uses a default preset, and the plan review fixes what it can.
 
 ## 4 · Review the plan with the person
 
