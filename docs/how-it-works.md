@@ -175,7 +175,7 @@ flowchart TB
     files[".js .jsx .ts .tsx"] --> dc
     dc --> edges["edges<br/>static · dynamic · type"]
     dc --> unresolved["unresolved local imports<br/>→ warning"]
-    preset["preset<br/>vite-react · next-app · next-pages · react-native · expo-router"] --> entries["entry points<br/>(Next page/layout/route, main.jsx…)"]
+    preset["preset<br/>vite-react · next-app · next-pages · react-native · expo-router"] --> entries["entry points<br/>(Next page/layout/route, main.jsx, index.js…)"]
 ```
 
 | Project | Works | Notes |
@@ -184,6 +184,10 @@ flowchart TB
 | Vite + React, TypeScript | ✅ | Needs `typescript` in the repo (it already is). Reads `tsconfig.app.json` through `references` |
 | Next app router (JS or TS) | ✅ | `page`, `layout`, `route`… are entry points, not orphans |
 | Next pages router (JS or TS) | ✅ | Every file under `pages/` is an entry point |
+| React Native or Expo, React Navigation (JS or TS) | ✅ | Preset `react-native`. `Button.ios.tsx`, `Button.android.tsx`… are all reached by `import './Button'`; `ios/` and `android/` are skipped |
+| Expo Router (JS or TS) | ✅ | Preset `expo-router`. Every file under `app/` is an entry point. Platform files as above |
+
+Aliases declared only in `babel-plugin-module-resolver` (common in React Native) are not read: declare them in `tsconfig.json`/`jsconfig.json` `paths` too, as most apps already do for the editor. Until then the adapter warns about the imports it could not resolve.
 
 TypeScript repos use the `typescript` package they already have. If it's missing, the adapter says so clearly instead of skipping `.ts` files, so a green `check` always means the whole repo was checked.
 
@@ -192,7 +196,7 @@ TypeScript repos use the `typescript` package they already have. If it's missing
 ```mermaid
 flowchart LR
     cli["@agentreins/cli<br/>reins command"] --> core["@agentreins/core<br/>rules · config · report"]
-    cli -. "loads at runtime<br/>from your project" .-> adapter["@agentreins/adapter-js<br/>Vite · Next"]
+    cli -. "loads at runtime<br/>from your project" .-> adapter["@agentreins/adapter-js<br/>Vite · Next · React Native"]
     adapter -- "peerDependency<br/>imports only /contract" --> core
 ```
 

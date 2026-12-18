@@ -1,6 +1,6 @@
 # @agentreins/adapter-js
 
-The JavaScript/TypeScript adapter of [**reins**](https://www.npmjs.com/package/@agentreins/cli): it reads the import graph of Vite + React and Next projects so `reins check` can enforce your architecture.
+The JavaScript/TypeScript adapter of [**reins**](https://www.npmjs.com/package/@agentreins/cli): it reads the import graph of Vite + React, Next, React Native and Expo projects so `reins check` can enforce your architecture.
 
 ## Install
 
@@ -25,6 +25,8 @@ You never import this package yourself: the `reins` command finds it from `adapt
 | `next-app` | Next.js, app router | `next.config.*` and an `app/` folder |
 | `next-pages` | Next.js, pages router | `next.config.*` and a `pages/` folder |
 | `inertia-react` | Vite frontend inside a Rails app ([Inertia](https://inertia-rails.dev)), code in `app/frontend` or `app/javascript` | `vite.config.*` next to a `Gemfile` and `config/application.rb`. Use it with [`@agentreins/adapter-rails`](https://www.npmjs.com/package/@agentreins/adapter-rails) |
+| `react-native` | React Native app (React Native CLI, or Expo with React Navigation) | `react-native` or `expo` in `package.json` |
+| `expo-router` | Expo app with Expo Router: every file under `app/` is a route | `expo-router` in `package.json` |
 
 Plain JS/JSX or TypeScript, with or without `src/`, single package or monorepo workspaces. `reins init` detects the preset; force one with `reins init --preset <name>`.
 
@@ -34,7 +36,8 @@ Plain JS/JSX or TypeScript, with or without `src/`, single package or monorepo w
 - **Resolves aliases** such as `@/` from `jsconfig.json`/`tsconfig.json` (`paths`, `baseUrl`, following `extends` and `references`) and from `vite.config` `resolve.alias`. Config files are read as text, never executed.
 - **Reads re-export barrels** (`components/index.js`) and reports what each importer really uses through them, so `reins init` can tell which domain owns a folder and `reins impact` can count importers behind a barrel as consumers of the real file. The import graph alone would make every importer use everything behind a barrel.
 - **Warns about local imports it can't resolve**, so a broken alias never turns into a silently green check.
-- **Knows framework entry points** (Next's `page`, `layout`, `route`..., Vite's `main`), so they are never reported as orphans.
+- **Knows framework entry points** (Next's `page`, `layout`, `route`..., Vite's `main`, React Native's `index.js` and `App`, every Expo Router route), so they are never reported as orphans.
+- **React Native platform files**: `import Button from './Button'` reaches `Button.ios.tsx`, `Button.android.tsx`, `Button.native.tsx`, `Button.web.tsx` and `Button.tsx`, whichever exist, so every platform's code is checked and none looks like an orphan. The native projects in `ios/` and `android/` are skipped. Aliases declared only in `babel-plugin-module-resolver` are not read: declare them in `tsconfig.json`/`jsconfig.json` `paths` too.
 - **Monorepos**: workspace packages resolve, including packages that only declare `exports` and symlinked workspaces.
 - **Base version for the pull request map** (`prepareCheckout`): links `node_modules` into a temporary checkout of the merge base entry by entry, so workspace packages resolve to their base code and nothing is installed (pnpm, npm and yarn `node_modules` layouts; Yarn PnP gets a warning).
 - **Scans the whole repo** except `node_modules`, `.git`, `.next`, `.reins` and build output (`dist`, `build`, `out`, `coverage`, `.turbo`, `.vercel`, `.cache`, `storybook-static`); layers decide what matters.
