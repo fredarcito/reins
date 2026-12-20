@@ -129,7 +129,7 @@ function configFor(adapter, config) {
  * @param {import('@agentreins/core').Config} config
  */
 async function analyzeWith(root, loaded, config) {
-  const graph = { edges: [], files: [], entries: [], warnings: [], barrels: [], uses: [] };
+  const graph = { edges: [], files: [], entries: [], warnings: [], barrels: [], uses: [], names: [], dynamicLoads: [] };
   const extra = [];
   /** @type {{ name: string, files: string[] }[]} which adapter read which files (the PR map keeps languages apart) */
   const byAdapter = [];

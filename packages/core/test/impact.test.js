@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { impactOf } from '@agentreins/core';
+import { impactOf, indirectConsumers } from '@agentreins/core';
 
 // A small but representative graph: two domains (orders, billing), a shared folder, app pages.
 const e = (from, to, kind = 'static') => ({ from, to, kind });
@@ -109,4 +109,68 @@ test('no domains configured: consumers still work, nothing is a crossing', () =>
   assert.deepEqual(r.consumers.map((c) => c.file), ['src/features/billing/Invoice.tsx', 'src/features/orders/queries.ts', 'src/lib/time.ts']);
   assert.deepEqual(r.crossings, []);
   assert.equal(r.owner, null);
+});
+
+test('exportName: keeps the importers that use the export, drops the others, keeps unknown ones marked', () => {
+  const graphEdges = [
+    e('src/app/post/page.tsx', 'src/lib/dates.ts'),
+    e('src/app/api/events/route.ts', 'src/lib/dates.ts'),
+    e('src/app/all/page.tsx', 'src/lib/dates.ts'),
+    e('src/app/other/page.tsx', 'src/lib/dates.ts'),
+  ];
+  const names = [
+    { from: 'src/app/post/page.tsx', to: 'src/lib/dates.ts', names: ['formatDate'] },
+    { from: 'src/app/api/events/route.ts', to: 'src/lib/dates.ts', names: ['parseDate'] },
+    { from: 'src/app/all/page.tsx', to: 'src/lib/dates.ts', names: null },
+    // src/app/other/page.tsx not listed: unknown too
+  ];
+  const r = impactOf('src/lib/dates.ts', graphEdges, domains, [], { names, exportName: 'formatDate' });
+  assert.deepEqual(r.consumers.map((c) => [c.file, c.export]), [
+    ['src/app/all/page.tsx', 'unknown'],
+    ['src/app/other/page.tsx', 'unknown'],
+    ['src/app/post/page.tsx', 'uses'],
+  ]);
+  assert.deepEqual(r.dropped, ['src/app/api/events/route.ts']);
+  assert.equal(impactOf('src/lib/dates.ts', graphEdges, domains, [], { names }).dropped, undefined, 'no export, no filter');
+  assert.equal(impactOf('src/lib/dates.ts', graphEdges, domains, [], { names }).consumers[0].export, undefined);
+});
+
+test('possible: files that build a path at run time under the target count as maybe, never as consumers', () => {
+  const loads = [{ from: 'src/lib/i18n.ts', prefix: 'src/locales/' }, { from: 'src/lib/other.ts', prefix: 'src/plugins/' }];
+  const r = impactOf('src/locales/es.ts', [], domains, [], { dynamicLoads: loads });
+  assert.deepEqual(r.possible, [{ file: 'src/lib/i18n.ts', domain: null, prefix: 'src/locales/' }]);
+  assert.deepEqual(r.consumers, []);
+  assert.deepEqual(impactOf('src/locales', [], domains, [], { dynamicLoads: loads }).possible.map((p) => p.file), ['src/lib/i18n.ts'], 'folder target');
+});
+
+test('indirectConsumers: the second hop follows only the exports that carry the change', () => {
+  const graph = {
+    edges: [
+      e('src/lib/price.ts', 'src/lib/currency.ts'),
+      e('src/app/pricing/page.tsx', 'src/lib/price.ts'),
+      e('src/app/about/page.tsx', 'src/lib/price.ts'),
+      e('src/app/all/page.tsx', 'src/lib/price.ts'),
+      e('src/lib/index.ts', 'src/lib/price.ts'),
+      e('src/x.ts', 'src/lib/legacy.ts'),
+    ],
+    uses: [{ from: 'src/app/shop/page.tsx', to: 'src/lib/price.ts' }],
+    names: [
+      { from: 'src/app/pricing/page.tsx', to: 'src/lib/price.ts', names: ['formatPrice'] },
+      { from: 'src/app/about/page.tsx', to: 'src/lib/price.ts', names: ['label'] },
+      { from: 'src/app/all/page.tsx', to: 'src/lib/price.ts', names: null },
+      { from: 'src/app/shop/page.tsx', to: 'src/lib/price.ts', names: ['formatPrice'] },
+    ],
+    barrels: ['src/lib/index.ts'],
+  };
+  const carried = new Map([['src/lib/price.ts', ['formatPrice']]]);
+  const r = indirectConsumers('src/lib/currency.ts', ['src/lib/price.ts', 'src/lib/legacy.ts'], carried, graph, domains);
+  assert.deepEqual(r.indirect.map((x) => [x.file, x.exports, x.export]), [
+    ['src/app/all/page.tsx', [], 'unknown'],
+    ['src/app/pricing/page.tsx', ['formatPrice'], 'uses'],
+    ['src/app/shop/page.tsx', ['formatPrice'], 'uses'],
+  ]);
+  assert.deepEqual(r.notFollowed, ['src/lib/legacy.ts'], 'no answer from the adapter: not followed, not guessed');
+  const unknown = indirectConsumers('src/lib/currency.ts', ['src/lib/price.ts'], new Map([['src/lib/price.ts', null]]), graph, domains);
+  assert.equal(unknown.indirect.length, 4, 'null: every importer but the barrel, marked unknown');
+  assert.ok(unknown.indirect.every((x) => x.export === 'unknown'));
 });

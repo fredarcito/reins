@@ -14,6 +14,7 @@
     "rename-scope": "node scripts/rename-scope.mjs",
     "pack:all": "node scripts/pack.mjs",
     "self-check": "node scripts/self-check.mjs",
+    "bench:impact": "node scripts/bench-impact.mjs",
     "prepare": "husky",
     "reins:check": "reins check"
   },

@@ -4,6 +4,7 @@
 import { CONTRACT_VERSION } from '@agentreins/core/contract';
 import { detect, detectFramework } from './detect.js';
 import { graph } from './graph.js';
+import { exportsCarrying } from './exports.js';
 import { prepareCheckout } from './checkout.js';
 import { loadPreset, PRESETS } from './presets.js';
 import * as nextServerClient from '../rules/next-server-client.js';
@@ -22,10 +23,11 @@ const adapter = {
   suggestPreset: (repoPath) => detectFramework(repoPath)?.suggestedPreset ?? null,
   loadPreset,
   prepareCheckout,
+  exportsCarrying,
 };
 
 export default adapter;
 export { detectFramework };
 export { readAliases, parseJsonc } from './aliases.js';
 export { loadPreset, PRESETS };
-export { graph, prepareCheckout };
+export { graph, prepareCheckout, exportsCarrying };

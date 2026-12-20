@@ -86,6 +86,42 @@ test('impact: importers through a barrel count as consumers of the file behind i
   assert.equal(j.level, 'large'); // two domains break, though only the barrel imports the file directly
 });
 
+test('impact --export: only the importers that use that export (experimental)', async () => {
+  const dir = repo();
+  write(dir, 'src/lib/dates.ts', 'export const formatDate = (d: Date) => d.toISOString();\nexport const parseDate = (s: string) => new Date(s);\n');
+  write(dir, 'src/app/post/page.tsx', "import { formatDate } from '@/lib/dates';\n\nexport default () => formatDate(new Date());\n");
+  write(dir, 'src/app/api/events/route.ts', "import { parseDate } from '@/lib/dates';\n\nexport const POST = () => parseDate('x');\n");
+  const j = JSON.parse((await cli(dir, ['impact', 'src/lib/dates.ts', '--export', 'formatDate', '--json'])).stdout);
+  assert.deepEqual(j.consumers.map((c) => [c.file, c.export]), [['src/app/post/page.tsx', 'uses']]);
+  assert.deepEqual(j.export, { name: 'formatDate', experimental: true, dropped: ['src/app/api/events/route.ts'], indirect: [], notFollowed: [] });
+  const text = await cli(dir, ['impact', 'src/lib/dates.ts', '--export', 'formatDate']);
+  assert.match(text.stdout, /Export: formatDate \(experimental\) — 1 importer\(s\) left out because they use other exports \(src\/app\/api\/events\/route\.ts\)/);
+  const plain = JSON.parse((await cli(dir, ['impact', 'src/lib/dates.ts', '--json'])).stdout);
+  assert.equal(plain.export, undefined, 'without --export the output does not change');
+  assert.equal(plain.consumers.length, 2);
+  const folder = await cli(dir, ['impact', 'src/lib', '--export', 'formatDate']);
+  assert.equal(folder.code, 2);
+  assert.match(folder.stderr, /--export needs a file/);
+});
+
+test('impact --export: one more hop through the exports that carry the change; run-time paths as maybe', async () => {
+  const dir = repo();
+  write(dir, 'src/lib/currency.ts', 'export const toCents = (n: number) => Math.round(n * 100);\n');
+  write(dir, 'src/lib/price.ts', "import { toCents } from './currency';\n\nexport const formatPrice = (n: number) => `$${toCents(n) / 100}`;\nexport const currencyName = 'USD';\n");
+  write(dir, 'src/app/pricing/page.tsx', "import { formatPrice } from '@/lib/price';\n\nexport default () => formatPrice(1);\n");
+  write(dir, 'src/app/about/page.tsx', "import { currencyName } from '@/lib/price';\n\nexport default () => currencyName;\n");
+  write(dir, 'src/locales/es.ts', 'export default { hi: "hola" };\n');
+  write(dir, 'src/lib/i18n.ts', 'export const load = (locale: string) => import(`../locales/${locale}`);\n');
+  const j = JSON.parse((await cli(dir, ['impact', 'src/lib/currency.ts', '--export', 'toCents', '--json'])).stdout);
+  assert.deepEqual(j.consumers.map((c) => c.file), ['src/lib/price.ts']);
+  assert.deepEqual(j.export.indirect, [{ file: 'src/app/pricing/page.tsx', domain: null, via: ['src/lib/price.ts'], exports: ['formatPrice'], export: 'uses' }]);
+  const text = await cli(dir, ['impact', 'src/lib/currency.ts', '--export', 'toCents']);
+  assert.match(text.stdout, /Through its importers: src\/app\/pricing\/page\.tsx \(via src\/lib\/price\.ts: formatPrice\)/);
+  const locale = JSON.parse((await cli(dir, ['impact', 'src/locales/es.ts', '--json'])).stdout);
+  assert.deepEqual(locale.possible, [{ file: 'src/lib/i18n.ts', domain: null, prefix: 'src/locales/' }]);
+  assert.match((await cli(dir, ['impact', 'src/locales/es.ts'])).stdout, /Maybe loaded by: src\/lib\/i18n\.ts \(builds a path under src\/locales\/ at run time\)/);
+});
+
 test('impact: a file nobody imports, and usage errors', async () => {
   const dir = repo();
   const orphan = await cli(dir, ['impact', 'src/lib/unused.ts']);
