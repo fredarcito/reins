@@ -42,6 +42,9 @@ test('namesUsed: import and re-export clauses, default as `default`; null when i
   assert.equal(namesUsed("import './styles';", './styles'), null, 'side effect');
   assert.equal(namesUsed("const Chart = dynamic(() => import('./Chart'));", './Chart'), null);
   assert.equal(namesUsed("import { A } from './a';\nconst lazy = () => import('./a');", './a'), null);
+  assert.equal(namesUsed("import { A } from './a';\nconst lazy = () => import(`./a`);", './a'), null, 'template without substitutions');
+  assert.equal(namesUsed("import * as ui from '@/ui';\nconst a = ui.Card;\nexport const all = { ...ui };", '@/ui'), null, 'namespace spread: every member');
+  assert.deepEqual(namesUsed("import * as ui from '@/ui';\nconst a = ui.Card;\nconst b = theme.ui;", '@/ui'), ['Card'], 'a property named like the binding is not the binding');
 });
 
 test('declaredExports: declarations, export lists and default', () => {
@@ -136,5 +139,28 @@ test('exportsCarrying: which exports of a consumer depend on the changed export,
     'src/lib/effect.js': null,
     'src/lib/again.js': ['toCents'],
     'src/lib/mixed.js': ['toCents'], // `export *` of a barrel that doesn't reach the name: no crash, not carried
+  });
+});
+
+test('exportsCarrying: unknown or carried when a consumer passes the change on in ways it cannot list', async () => {
+  const dir = repo({
+    'package.json': '{"name":"t","type":"module"}',
+    'vite.config.js': 'export default {}\n',
+    'src/lib/currency.js': 'export const toCents = (n) => n * 100;\nexport const rate = 1;\n',
+    'src/lib/index.js': "export { toCents as cents } from './currency';\nexport * as currency from './currency';\n",
+    'src/lib/star.js': "export * from './index';\n",
+    'src/lib/required.cjs': "const { toCents } = require('./currency.js');\nexports.f = () => toCents(1);\n",
+    'src/lib/namespace.js': "import * as api from './currency';\nexport { api };\nexport const unrelated = 1;\n",
+    'src/lib/throughNs.js': "import { currency } from './index';\nexport const f = () => currency.toCents(1);\nexport const g = 1;\n",
+    'src/main.js': "import { cents } from './lib/star';\nimport r from './lib/required.cjs';\nimport { api } from './lib/namespace';\nimport { f } from './lib/throughNs';\nexport default [cents, r, api, f];\n",
+  });
+  await graph(dir, { preset: 'vite-react' });
+  const files = ['src/lib/star.js', 'src/lib/required.cjs', 'src/lib/namespace.js', 'src/lib/throughNs.js'];
+  const answers = await exportsCarrying(dir, files.map((file) => ({ file, target: 'src/lib/currency.js', names: ['toCents'] })));
+  assert.deepEqual(Object.fromEntries(answers.map((answer) => [answer.file, answer.exports])), {
+    'src/lib/star.js': null, // `export *` of a barrel that renames the change: the names aren't listed here
+    'src/lib/required.cjs': null, // require() then module-level `exports.f =`: every export
+    'src/lib/namespace.js': ['api'], // a re-exported namespace carries its changed members
+    'src/lib/throughNs.js': ['f'], // `export * as currency` in the barrel holds the change
   });
 });

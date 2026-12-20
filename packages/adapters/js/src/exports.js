@@ -25,14 +25,18 @@ function loadTypeScript() {
  * @param {(spec: string) => ((name: string) => boolean) | null} reaches for an import specifier, a test "is this
  *   export of that module one of the changed exports of the target", or null when the module doesn't reach it
  * @param {string[]} names the changed exports of the target
+ * @param {(spec: string) => 'target' | 'barrel' | 'other'} moduleKind what the specifier names: the target, a barrel that
+ *   re-exports from it (maybe renamed), or anything else
  */
-function bindingsFromTarget(ts, sourceFile, reaches, names) {
+function bindingsFromTarget(ts, sourceFile, reaches, names, moduleKind) {
   /** @type {Set<string>} local names bound to a changed export */
   const affected = new Set();
   /** @type {Map<string, (member: string) => boolean>} namespace bindings: which members are changed exports */
   const namespaces = new Map();
   /** @type {Set<string>} names this file re-exports from the target (`export *` passes the changed names through) */
   const reexported = new Set();
+  /** `export * from` a barrel in front of the target: the names it passes on, renamed or not, aren't listed here */
+  let unknown = false;
   for (const statement of sourceFile.statements) {
     const spec = statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier) ? statement.moduleSpecifier.text : null;
     const isChanged = spec ? reaches(spec) : null;
@@ -49,7 +53,9 @@ function bindingsFromTarget(ts, sourceFile, reaches, names) {
     } else if (ts.isExportDeclaration(statement)) {
       const clause = statement.exportClause;
       if (!clause) {
-        for (const name of names) if (name !== 'default' && isChanged(name)) reexported.add(name);
+        const kind = moduleKind(/** @type {string} */ (spec));
+        if (kind === 'barrel') unknown = true;
+        else if (kind === 'target') for (const name of names) if (name !== 'default') reexported.add(name);
       } else if (ts.isNamespaceExport(clause)) {
         reexported.add(clause.name.text);
       } else {
@@ -57,7 +63,7 @@ function bindingsFromTarget(ts, sourceFile, reaches, names) {
       }
     }
   }
-  return { affected, namespaces, reexported };
+  return { affected, namespaces, reexported, unknown };
 }
 
 /** Names a top-level statement declares (functions, classes, variables, types, enums); `default` for an anonymous
@@ -84,13 +90,15 @@ const hasModifier = (ts, statement, kind) => Boolean(statement.modifiers?.some((
  * @param {any} sourceFile
  * @param {(spec: string) => ((name: string) => boolean) | null} reaches
  * @param {string[]} names the changed exports of the target (for `export *` pass-through)
+ * @param {(spec: string) => 'target' | 'barrel' | 'other'} moduleKind
  * @returns {string[] | null}
  */
-function carriedExports(ts, sourceFile, reaches, names) {
-  const { affected, namespaces, reexported } = bindingsFromTarget(ts, sourceFile, reaches, names);
+function carriedExports(ts, sourceFile, reaches, names, moduleKind) {
+  const { affected, namespaces, reexported, unknown } = bindingsFromTarget(ts, sourceFile, reaches, names, moduleKind);
+  if (unknown) return null;
   const carried = new Set(reexported);
 
-  /** Does `node` mention an affected binding, a changed member of a namespace, or load the target dynamically? */
+  /** Does `node` mention an affected binding, a changed member of a namespace, or load the target with `import()` or `require()`? */
   const mentions = (node) => {
     let found = false;
     const visit = (child) => {
@@ -104,7 +112,9 @@ function carriedExports(ts, sourceFile, reaches, names) {
         }
         return;
       }
-      if (ts.isCallExpression(child) && child.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      const isLoader = ts.isCallExpression(child) &&
+        (child.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(child.expression) && child.expression.text === 'require'));
+      if (isLoader) {
         const argument = child.arguments[0];
         if (argument && ts.isStringLiteralLike(argument) && reaches(argument.text)) {
           found = true;
@@ -139,7 +149,10 @@ function carriedExports(ts, sourceFile, reaches, names) {
     if (ts.isExportAssignment(statement)) {
       if (tainted.has(statement)) carried.add('default');
     } else if (ts.isExportDeclaration(statement) && statement.exportClause && ts.isNamedExports(statement.exportClause)) {
-      for (const element of statement.exportClause.elements) if (affected.has((element.propertyName ?? element.name).text)) carried.add(element.name.text);
+      for (const element of statement.exportClause.elements) {
+        const local = (element.propertyName ?? element.name).text;
+        if (affected.has(local) || namespaces.has(local)) carried.add(element.name.text); // a namespace carries its changed members
+      }
     } else if (tainted.has(statement) && hasModifier(ts, statement, ts.SyntaxKind.ExportKeyword)) {
       if (hasModifier(ts, statement, ts.SyntaxKind.DefaultKeyword)) carried.add('default');
       else for (const name of declaredNames(ts, statement)) carried.add(name);
@@ -177,10 +190,17 @@ export async function exportsCarrying(repoPath, requests) {
       if (!analysis.barrels.has(module)) return null;
       return (name) => {
         const reached = analysis.resolveName(module, name);
-        return Boolean(reached && reached.file === request.target && request.names.includes(reached.name));
+        if (reached) return reached.file === request.target && request.names.includes(reached.name);
+        return analysis.namespaceName(module, name); // `export * as ns`: ns holds the whole target, change included
       };
     };
+    /** @type {(spec: string) => 'target' | 'barrel' | 'other'} */
+    const moduleKind = (spec) => {
+      const module = specs.get(spec);
+      if (module === request.target) return 'target';
+      return module && analysis.barrels.has(module) && analysis.reachesFile(module, request.target) ? 'barrel' : 'other';
+    };
     const sourceFile = ts.createSourceFile(request.file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind[kind]);
-    return { ...request, exports: carriedExports(ts, sourceFile, reaches, request.names) };
+    return { ...request, exports: carriedExports(ts, sourceFile, reaches, request.names, moduleKind) };
   });
 }

@@ -68,7 +68,7 @@ export function importedNames(source, spec) {
 
 /**
  * The members a file reads from a namespace binding (`ui.Card`, `<ui.Card />`, `ui?.Card`), or null when the binding
- * is used any other way (passed around, spread, `ui[name]`): then any member may be used.
+ * is used any other way (passed around, spread with `...ui`, `ui[name]`): then any member may be used.
  * @param {string} code source without comments, and without the import that declares the binding
  * @param {string} binding
  * @returns {string[] | null}
@@ -76,7 +76,10 @@ export function importedNames(source, spec) {
 export function namespaceMembers(code, binding) {
   const esc = binding.replace(/[$]/g, '\\$&');
   const members = new Set();
-  for (const match of code.matchAll(new RegExp(`(?<![\\w$.])${esc}(?![\\w$])`, 'g'))) {
+  for (const match of code.matchAll(new RegExp(`(?<![\\w$])${esc}(?![\\w$])`, 'g'))) {
+    const before = code.slice(0, /** @type {number} */ (match.index));
+    if (/\.\.\.\s*$/.test(before)) return null; // `{...ui}`, `[...ui]`: every member
+    if (/\.\s*$/.test(before)) continue; // `other.ui`: a property of something else
     const member = /^\s*\??\.\s*([\w$]+)/.exec(code.slice(/** @type {number} */ (match.index) + binding.length));
     if (!member) return null;
     members.add(member[1]);
@@ -106,7 +109,7 @@ export function namesUsed(source, spec) {
  */
 export function namesUsedInCode(code, spec) {
   const esc = spec.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  if (new RegExp(`(?:import|require)\\s*\\(\\s*(['"])${esc}\\1`).test(code)) return null;
+  if (new RegExp(`(?:import|require)\\s*\\(\\s*(['"\`])${esc}\\1`).test(code)) return null;
   // a side-effect import (`import './dates'`) uses the module as a whole, whatever a string elsewhere looks like
   if (new RegExp(`\\bimport\\s*(['"])${esc}\\1`).test(code)) return null;
   const names = new Set();
@@ -172,7 +175,7 @@ export function textReader(root) {
  * @param {{ from: string, to: string }[]} edges local edges
  * @param {Map<string, Map<string, string>>} specs per file: import specifier -> resolved local file
  * @param {(file: string) => string} [readText] reads a repo file, '' when it can't (graph() shares one cache)
- * @returns {{ barrels: string[], uses: { from: string, to: string }[], names: { from: string, to: string, names: string[] | null }[], resolveName: (barrel: string, name: string) => { file: string, name: string } | null }}
+ * @returns {{ barrels: string[], uses: { from: string, to: string }[], names: { from: string, to: string, names: string[] | null }[], resolveName: (barrel: string, name: string) => { file: string, name: string } | null, namespaceName: (barrel: string, name: string) => boolean, reachesFile: (barrel: string, file: string) => boolean }}
  *   `uses`: `from` uses `to` through one or more barrels (a direct edge to `to` is not repeated)
  *   `names`: per importer and imported file (direct or behind barrels), the exports it uses; null when it can't tell
  */
@@ -222,6 +225,15 @@ export function resolveBarrels(root, edges, specs, readText = textReader(root)) 
       } else if (declaredExports(read(entry.target)).has(name)) return { file: entry.target, name };
     }
     return null;
+  };
+  /** Does `barrel` export `name` as a namespace (`export * as name`), directly or through nested `export *`? */
+  const namespaceName = (barrel, name, depth = 0) => {
+    if (depth > MAX_DEPTH) return false;
+    for (const entry of barrels.get(barrel) ?? []) {
+      if (entry.names.some(([exported, original]) => exported === name && original === '*')) return true;
+      if (entry.star && entry.target && barrels.has(entry.target) && namespaceName(entry.target, name, depth + 1)) return true;
+    }
+    return false;
   };
 
   /** "from\nto" -> the exports of `to` that `from` uses, or null when it can't tell (for `reins impact --export`). */
@@ -278,6 +290,8 @@ export function resolveBarrels(root, edges, specs, readText = textReader(root)) 
       return { from, to };
     }),
     resolveName: (barrel, name) => resolveName(barrel, name),
+    namespaceName: (barrel, name) => namespaceName(barrel, name),
+    reachesFile: (barrel, file) => allTargets(barrel).has(file),
     names: [...namesByPair.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, names]) => {
       const [from, to] = key.split('\n');
       return { from, to, names: names ? [...names].sort() : null };

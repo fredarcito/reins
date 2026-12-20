@@ -17,7 +17,7 @@ const TS_FILE = /\.(ts|tsx|mts|cts)$/;
 /**
  * The last graph built for each repo root, for `exportsCarrying` (exports.js), which runs in the same process right
  * after it: how each file's import specifiers resolve, the barrels, and how a barrel's export resolves to a file.
- * @type {Map<string, { specs: Map<string, Map<string, string>>, barrels: Set<string>, resolveName: (barrel: string, name: string) => { file: string, name: string } | null }>}
+ * @type {Map<string, { specs: Map<string, Map<string, string>>, barrels: Set<string>, resolveName: (barrel: string, name: string) => { file: string, name: string } | null, namespaceName: (barrel: string, name: string) => boolean, reachesFile: (barrel: string, file: string) => boolean }>}
  */
 export const lastAnalysis = new Map();
 
@@ -254,7 +254,7 @@ export async function graph(repoPath, config = {}) {
   const entries = files.filter((file) => matchesAny(file, entryGlobs));
   // what each importer really uses through re-export files, for reins init and impact (the rules keep the real edges),
   // and which exports of each file it uses, for `reins impact --export`
-  const { barrels, uses, names, resolveName } = resolveBarrels(root, edges, specs, read);
+  const { barrels, uses, names, resolveName, namespaceName, reachesFile } = resolveBarrels(root, edges, specs, read);
   if (read.failed.size) {
     const unreadable = [...read.failed].sort();
     warnings.push(
@@ -262,6 +262,6 @@ export async function graph(repoPath, config = {}) {
         `${unreadable.slice(0, 5).join(', ')}${unreadable.length > 5 ? `, and ${unreadable.length - 5} more` : ''}.`,
     );
   }
-  lastAnalysis.set(root, { specs, barrels: new Set(barrels), resolveName });
+  lastAnalysis.set(root, { specs, barrels: new Set(barrels), resolveName, namespaceName, reachesFile });
   return { edges, files, entries, warnings, barrels, uses, names, dynamicLoads };
 }
