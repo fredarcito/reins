@@ -144,12 +144,14 @@ test('dynamicLoads: an alias to the repo root resolves; a computed path at the r
     'locales/es.js': 'export default {};\n',
     'i18n.js': 'export const load = (locale) => import(`@/locales/${locale}`);\n',
     'any.js': 'export const load = (name) => import(`./${name}`);\n',
+    '.themes/dark.js': 'export default {};\n',
+    'theme.js': 'export const load = (name) => import(`./.themes/${name}`);\n',
   };
   for (const [file, content] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
     writeFileSync(path.join(dir, file), content);
   }
   const result = await graph(dir, { preset: 'vite-react' });
-  assert.deepEqual(result.dynamicLoads, [{ from: 'i18n.js', prefix: 'locales/' }]);
-  assert.match(result.warnings.join('\n'), /2 dynamic import\(s\)/, 'both still warned about');
+  assert.deepEqual(result.dynamicLoads, [{ from: 'i18n.js', prefix: 'locales/' }, { from: 'theme.js', prefix: '.themes/' }], 'a dot-folder keeps its dot');
+  assert.match(result.warnings.join('\n'), /3 dynamic import\(s\)/, 'all still warned about');
 });

@@ -23,6 +23,7 @@ test('importedNames: named imports only; anything else means "uses everything"',
   assert.deepEqual(importedNames(src, '@/components'), ['A', 'B', 'T'], 'no semicolons: one import never swallows the next');
   assert.equal(importedNames("import UI from '@/components';", '@/components'), null);
   assert.equal(importedNames("import * as UI from '@/components';", '@/components'), null);
+  assert.equal(importedNames("import { A } from '@/components';\nconst lazy = () => import(`@/components`);", '@/components'), null, 'template import() loads it all');
   assert.equal(importedNames("import X, { A } from '@/components';", '@/components'), null);
   assert.equal(importedNames("import { A } from '@/components';\nconst B = await import('@/components');", '@/components'), null);
   assert.equal(importedNames("// import { A } from '@/components'\n", '@/components'), null, 'commented out');
@@ -152,15 +153,18 @@ test('exportsCarrying: unknown or carried when a consumer passes the change on i
     'src/lib/required.cjs': "const { toCents } = require('./currency.js');\nexports.f = () => toCents(1);\n",
     'src/lib/namespace.js': "import * as api from './currency';\nexport { api };\nexport const unrelated = 1;\n",
     'src/lib/throughNs.js': "import { currency } from './index';\nexport const f = () => currency.toCents(1);\nexport const g = 1;\n",
-    'src/main.js': "import { cents } from './lib/star';\nimport r from './lib/required.cjs';\nimport { api } from './lib/namespace';\nimport { f } from './lib/throughNs';\nexport default [cents, r, api, f];\n",
+    'src/lib/outer/index.js': "export { currency as money } from '../index';\n",
+    'src/lib/twoLevels.js': "import { money } from './outer';\nexport const h = () => money.toCents(1);\n",
+    'src/main.js': "import { cents } from './lib/star';\nimport r from './lib/required.cjs';\nimport { api } from './lib/namespace';\nimport { f } from './lib/throughNs';\nimport { h } from './lib/twoLevels';\nexport default [cents, r, api, f, h];\n",
   });
   await graph(dir, { preset: 'vite-react' });
-  const files = ['src/lib/star.js', 'src/lib/required.cjs', 'src/lib/namespace.js', 'src/lib/throughNs.js'];
+  const files = ['src/lib/star.js', 'src/lib/required.cjs', 'src/lib/namespace.js', 'src/lib/throughNs.js', 'src/lib/twoLevels.js'];
   const answers = await exportsCarrying(dir, files.map((file) => ({ file, target: 'src/lib/currency.js', names: ['toCents'] })));
   assert.deepEqual(Object.fromEntries(answers.map((answer) => [answer.file, answer.exports])), {
     'src/lib/star.js': null, // `export *` of a barrel that renames the change: the names aren't listed here
     'src/lib/required.cjs': null, // require() then module-level `exports.f =`: every export
     'src/lib/namespace.js': ['api'], // a re-exported namespace carries its changed members
     'src/lib/throughNs.js': ['f'], // `export * as currency` in the barrel holds the change
+    'src/lib/twoLevels.js': ['h'], // the same namespace, renamed by a second barrel
   });
 });

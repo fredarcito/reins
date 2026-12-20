@@ -158,8 +158,9 @@ function repoPrefix(root, from, written, alias) {
  * @param {string} joined
  */
 function insideRepo(joined) {
-  const prefix = path.posix.normalize(joined).replace(/^\.\/?/, '');
-  return !prefix || prefix === '/' || prefix.startsWith('..') ? null : prefix;
+  const prefix = path.posix.normalize(joined);
+  const outside = prefix === '..' || prefix.startsWith('../') || prefix.startsWith('/');
+  return outside || prefix === '.' || prefix === './' ? null : prefix;
 }
 
 /** @param {string[]} dependencyTypes */

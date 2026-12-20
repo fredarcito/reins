@@ -62,7 +62,7 @@ export function importedNames(source, spec) {
     if (!braces) return null;
     names.push(...clauseNames(braces[1]).map(([, original]) => original));
   }
-  if (!found || new RegExp(`(?:import|require)\\s*\\(\\s*(['"])${esc}\\1`).test(code)) return null;
+  if (!found || new RegExp(`(?:import|require)\\s*\\(\\s*(['"\`])${esc}\\1`).test(code)) return null;
   return names;
 }
 
@@ -226,11 +226,14 @@ export function resolveBarrels(root, edges, specs, readText = textReader(root)) 
     }
     return null;
   };
-  /** Does `barrel` export `name` as a namespace (`export * as name`), directly or through nested `export *`? */
+  /** Does `barrel` export `name` as a namespace (`export * as name`), directly, through nested `export *` or through
+   * named re-exports of another barrel (`export { currency } from './index'`)? */
   const namespaceName = (barrel, name, depth = 0) => {
     if (depth > MAX_DEPTH) return false;
     for (const entry of barrels.get(barrel) ?? []) {
-      if (entry.names.some(([exported, original]) => exported === name && original === '*')) return true;
+      const pair = entry.names.find(([exported]) => exported === name);
+      if (pair && pair[1] === '*') return true;
+      if (pair && entry.target && barrels.has(entry.target) && namespaceName(entry.target, pair[1], depth + 1)) return true;
       if (entry.star && entry.target && barrels.has(entry.target) && namespaceName(entry.target, name, depth + 1)) return true;
     }
     return false;
