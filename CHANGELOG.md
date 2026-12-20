@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.30.0 · 2026-12-20
+
+`reins impact` can now answer "who uses this export?", not only "who imports this file?": `--export <name>` keeps the importers that use that export, follows the change one more hop, and lists files that may load the target through a path built at run time. In a JavaScript/TypeScript repo, a dynamic import with a computed path now gets a warning instead of a silent gap in the graph.
+
+```bash
+npx reins update
+```
 
 - `reins impact <file> --export <name>` (experimental): only the importers that use that export of the file, from the names in their import clauses, through barrels, renamed re-exports and namespace members (`ui.Card`) too. Importers it can't read by name stay, marked `unknown`. Then one more hop: who uses an export of those importers that depends on the changed one (`toCents` changes, `formatPrice` uses it, the pricing page uses `formatPrice`). Without `--export` the importers listed don't change. Adapters may return the new optional `names` and implement the optional `exportsCarrying` (contract 1 unchanged); `adapter-js` does both, parsing only the files asked about.
 - `reins impact` lists files that build an import path at run time under the target as "Maybe loaded by" (new optional `dynamicLoads` in the graph; adapter-js fills it), so a locale or plugin file no longer looks unused.
