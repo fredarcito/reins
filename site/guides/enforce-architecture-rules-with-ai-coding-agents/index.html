@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to stop AI coding agents from breaking your architecture | reins</title>
+<meta name="description" content="Write down which code may import which, and check it on every commit and pull request. The agent gets the reason and the fix, and old violations are tolerated while new ones fail.">
+<link rel="canonical" href="https://fredarcito.github.io/reins/guides/enforce-architecture-rules-with-ai-coding-agents/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="reins">
+<meta property="og:title" content="How to stop AI coding agents from breaking your architecture">
+<meta property="og:description" content="Write down which code may import which and check it on every commit. The agent gets the reason and the fix; only new violations fail.">
+<meta property="og:url" content="https://fredarcito.github.io/reins/guides/enforce-architecture-rules-with-ai-coding-agents/">
+<meta name="twitter:card" content="summary">
+<link rel="icon" type="image/svg+xml" href="../../favicon.svg">
+<link rel="stylesheet" href="../../guide.css">
+</head>
+<body>
+
+<header class="site">
+  <div class="wrap site-inner">
+    <a class="brand" href="../../" aria-label="reins home">
+      <img src="../../reins-mascot.svg" alt="" width="48" height="36">
+      <span>
+        <span class="brand-name">reins</span><br>
+        <span class="brand-tag">project knowledge for AI coding agents</span>
+      </span>
+    </a>
+    <nav class="top" aria-label="Main">
+      <a href="../../#quickstart">Quick start</a>
+      <a href="../persistent-project-memory-for-ai-coding-agents/">Memory guide</a>
+      <a class="gh" href="https://github.com/fredarcito/reins" target="_blank" rel="noreferrer">GitHub ↗</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<article>
+  <p class="eyebrow">Guide · Architecture</p>
+  <h1>How to stop AI coding agents from breaking your architecture</h1>
+  <p class="lede">An agent asked for a quick change takes the shortest path: a shared helper imports from a feature, one area reaches into another's internals, two modules end up importing each other. Someone spots it in review, or nobody does.</p>
+
+  <div class="answer">
+    <p><strong>Short answer:</strong> write the architecture down as rules about which code may import which, and check them automatically before every commit and again as a required check on pull requests. When a change breaks a rule, the agent gets the reason and the fix, and corrects it itself. Problems the code already has are recorded and tolerated, so only <em>new</em> ones fail. <a href="https://github.com/fredarcito/reins">reins</a> is an open-source CLI that does this for JavaScript/TypeScript, Rails and Rust.</p>
+  </div>
+
+  <h2>Why instructions alone don't hold</h2>
+  <p>"Shared code must not import features" in <code>CLAUDE.md</code> or <code>AGENTS.md</code> is guidance: the agent follows it most of the time. Under a long task, a compacted chat or a different model, it slips. A rule that matters needs a tool that checks it no matter who or what wrote the code.</p>
+
+  <h2>Write the plan down</h2>
+  <p>The plan lives in <code>.reins/architecture.yml</code>: layers from top to bottom, and areas (domains) with their public entry file. <code>reins init</code> drafts it from your code as it is today; you decide what it should be.</p>
+<pre><code>version: 1
+adapters: [js]
+layers:               # top to bottom
+  - { name: pages,      paths: ["src/app/**"] }
+  - { name: features,   paths: ["src/features/**"] }
+  - { name: components, paths: ["src/components/**"] }
+  - { name: shared,     paths: ["src/lib/**", "src/utils/**"] }
+domains:
+  billing: { paths: ["src/features/billing/**"], public_api: ["src/features/billing/index.js"] }
+rules:
+  - { id: layer-direction, severity: error }
+  - { id: domain-boundary, severity: error }
+  - { id: no-cycles,       severity: error }</code></pre>
+
+  <table>
+    <thead><tr><th>Rule</th><th>What it stops</th></tr></thead>
+    <tbody>
+      <tr><td><code>layer-direction</code></td><td>A lower layer importing an upper one (shared code importing a feature)</td></tr>
+      <tr><td><code>domain-boundary</code></td><td>One area importing another's internals instead of its public entry file</td></tr>
+      <tr><td><code>no-cycles</code></td><td>Imports in a loop</td></tr>
+      <tr><td><code>next-server-client</code></td><td>Next.js server and client code mixed the wrong way</td></tr>
+    </tbody>
+  </table>
+
+  <h2>What the agent sees when it breaks a rule</h2>
+  <p>Say an agent writes <code>import { CartSummary } from '@/features/cart'</code> in <code>src/lib/money.js</code>. The commit is stopped with:</p>
+<pre><code><span class="err">✖ error layer-direction</span>  src/lib/money.js → src/features/cart/index.js
+    <span class="dim">Why:</span> src/lib/money.js (shared) imports src/features/cart/index.js (features), but features is above shared.
+    <span class="dim">Fix:</span> Move what src/lib/money.js needs from features down to shared or a lower layer, or invert the dependency (pass it in as props or callbacks).</code></pre>
+  <p>The agent reads the <strong>Why</strong> and the <strong>Fix</strong>, corrects the code and commits again. No person had to notice.</p>
+
+  <h2>Adopt it without fixing everything first</h2>
+  <p>A real repo already breaks some rules. reins records those in <code>.reins/baseline.json</code>: they are tolerated, and the check fails only on violations that are new. When an old one is fixed, the check suggests removing it, so the baseline only shrinks. A pull request that makes the baseline grow, or changes the plan, gets a warning so a person looks at it.</p>
+
+  <h2>Make it impossible to skip</h2>
+  <ul>
+    <li><strong>Before each commit:</strong> a git hook runs <code>reins check</code>. It is fast, but it can be skipped on a computer.</li>
+    <li><strong>On every pull request:</strong> the same check runs on GitHub. Make it a required check on <code>main</code>, and a change that breaks the plan can't be merged.</li>
+    <li><strong>Before changing shared code:</strong> <code>reins impact &lt;file&gt;</code> shows the agent which areas use it, so it plans the change instead of discovering the breakage later.</li>
+  </ul>
+
+  <h2>Frequently asked questions</h2>
+  <h3>Is this a replacement for ESLint import rules or dependency-cruiser?</h3>
+  <p>It covers the same ground for architecture (layers, boundaries, cycles), with output written for an agent to act on (the why and the fix), a baseline for existing problems, and one plan that also works for Rails and Rust. It does not replace your linter.</p>
+  <h3>Which stacks are supported?</h3>
+  <p>Vite + React, Next (app and pages router), React Native, Expo, Node servers and Nest; Ruby on Rails, with or without an Inertia frontend; Rust workspaces and Tauri apps.</p>
+  <h3>Does it work with any agent?</h3>
+  <p>Yes. The check runs in git and CI, so it holds for Claude Code, Codex, Cursor, any other agent, and people.</p>
+
+  <div class="cta">
+    <h2>Try it in your project</h2>
+    <p>Open your coding agent in the project and paste:</p>
+<pre><code>Install reins in this project. Follow https://raw.githubusercontent.com/fredarcito/reins/main/docs/install-with-an-agent.md</code></pre>
+    <p>Or run <code>npx @agentreins/cli setup</code> yourself (Node 22 or newer). Nothing is committed until you say so.</p>
+  </div>
+
+  <p class="related">Related: <a href="../persistent-project-memory-for-ai-coding-agents/">How to give AI coding agents persistent project memory</a> · <a href="https://github.com/fredarcito/reins/blob/main/docs/architecture-yml.md">architecture.yml reference</a></p>
+</article>
+</main>
+
+<footer class="site">
+  <div class="wrap foot-inner">
+    <p><b style="color:var(--ink)">reins</b> · MIT License © 2026 fredarcito · no lock-in, no service, no telemetry</p>
+    <nav class="foot-links" aria-label="Footer">
+      <a href="../../">Home</a>
+      <a href="https://github.com/fredarcito/reins" target="_blank" rel="noreferrer">GitHub ↗</a>
+      <a href="https://github.com/fredarcito/reins/blob/main/docs/architecture-yml.md" target="_blank" rel="noreferrer">architecture.yml reference</a>
+    </nav>
+  </div>
+</footer>
+
+</body>
+</html>

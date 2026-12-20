@@ -6,6 +6,11 @@
 
 - [Install with an agent](https://raw.githubusercontent.com/fredarcito/reins/main/docs/install-with-an-agent.md): the steps an agent follows to set up reins: it runs every command and asks the person for an OK at each decision. Follow it when a person asks you to install reins.
 
+## Guides
+
+- [How to give AI coding agents persistent project memory](https://fredarcito.github.io/reins/guides/persistent-project-memory-for-ai-coding-agents/): area notes in the repo, delivered to the agent before it edits; task notebooks across sessions
+- [How to stop AI coding agents from breaking your architecture](https://fredarcito.github.io/reins/guides/enforce-architecture-rules-with-ai-coding-agents/): import rules checked on every commit and pull request, with a baseline for old violations
+
 ## Docs
 
 - [README](https://raw.githubusercontent.com/fredarcito/reins/main/README.md): what reins is, install, day to day

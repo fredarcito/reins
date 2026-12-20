@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to give AI coding agents persistent project memory | reins</title>
+<meta name="description" content="Claude Code, Codex and Cursor forget your project between sessions. Keep its knowledge in short Markdown notes in the repo, delivered to the agent before it edits each area, with reins.">
+<link rel="canonical" href="https://fredarcito.github.io/reins/guides/persistent-project-memory-for-ai-coding-agents/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="reins">
+<meta property="og:title" content="How to give AI coding agents persistent project memory">
+<meta property="og:description" content="Keep your project's knowledge in Markdown notes in the repo, delivered to Claude Code, Codex or Cursor before it edits each area.">
+<meta property="og:url" content="https://fredarcito.github.io/reins/guides/persistent-project-memory-for-ai-coding-agents/">
+<meta name="twitter:card" content="summary">
+<link rel="icon" type="image/svg+xml" href="../../favicon.svg">
+<link rel="stylesheet" href="../../guide.css">
+</head>
+<body>
+
+<header class="site">
+  <div class="wrap site-inner">
+    <a class="brand" href="../../" aria-label="reins home">
+      <img src="../../reins-mascot.svg" alt="" width="48" height="36">
+      <span>
+        <span class="brand-name">reins</span><br>
+        <span class="brand-tag">project knowledge for AI coding agents</span>
+      </span>
+    </a>
+    <nav class="top" aria-label="Main">
+      <a href="../../#quickstart">Quick start</a>
+      <a href="../enforce-architecture-rules-with-ai-coding-agents/">Architecture guide</a>
+      <a class="gh" href="https://github.com/fredarcito/reins" target="_blank" rel="noreferrer">GitHub ↗</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<article>
+  <p class="eyebrow">Guide · Project knowledge</p>
+  <h1>How to give AI coding agents persistent project memory</h1>
+  <p class="lede">Every new session of Claude Code, Codex or Cursor starts without knowing your project. You explain the same conventions again, or the agent reads a whole module to rediscover what it does and why.</p>
+
+  <div class="answer">
+    <p><strong>Short answer:</strong> write the project's knowledge down in the repo, one short Markdown note per area of the code (what it is for, the decisions made and why, the traps), and have it delivered to the agent <em>before</em> it edits that area. Keep each task's progress in a file too, so a new or compacted session picks up where the last one stopped. <a href="https://github.com/fredarcito/reins">reins</a> is an open-source CLI that sets this up and keeps the notes current.</p>
+  </div>
+
+  <h2>Why one big instructions file is not enough</h2>
+  <p><code>CLAUDE.md</code>, <code>AGENTS.md</code> or Cursor rules help, but a single file has limits:</p>
+  <ul>
+    <li><strong>It grows until nobody reads it.</strong> Every area's details end up in one place, and the agent gets all of it on every task, relevant or not.</li>
+    <li><strong>It arrives at the wrong moment.</strong> What matters is what the agent knows when it opens the cart code, not what it read at the start of the session.</li>
+    <li><strong>It falls behind.</strong> Nothing tells you that a paragraph describes code that changed three months ago.</li>
+    <li><strong>Long chats lose decisions.</strong> When a conversation is summarized to save space, what was decided earlier in the task can be lost.</li>
+  </ul>
+
+  <h2>Notes per area, delivered when the agent needs them</h2>
+  <p>With reins, each area of the code has a note in <code>.reins/notes/</code>, in git. When the agent opens or searches a file of the cart, it receives the cart's note first:</p>
+<pre><code>## Purpose
+Cart state and totals for the checkout.
+
+## Decisions
+- 2026-10-28: totals are integer cents. Why: float rounding broke the invoices.
+
+## Traps
+- `clear()` keeps the coupon on purpose: the coupon belongs to the session, not to the cart.</code></pre>
+  <p>A decision answers "why is it like this?", so the next session does not "fix" something that was done on purpose. A trap warns that something looks wrong but isn't.</p>
+
+  <table>
+    <thead><tr><th>Memory</th><th>Lives in</th><th>Holds</th></tr></thead>
+    <tbody>
+      <tr><td>Area note</td><td><code>.reins/notes/&lt;area&gt;.md</code>, in git</td><td>Purpose, map, how it works, decisions with their why, traps</td></tr>
+      <tr><td>Task notebook</td><td><code>.reins/progress/&lt;branch&gt;/&lt;task&gt;/</code>, local</td><td>Goal, done criteria, steps, next step</td></tr>
+    </tbody>
+  </table>
+
+  <h2>How the knowledge reaches the agent</h2>
+  <ul>
+    <li><strong>Starting a task:</strong> the agent runs <code>reins triage "&lt;the request&gt;"</code>, which matches the request against the notes and prints the likely areas with their notes, before it explores the code.</li>
+    <li><strong>Opening a file (Claude Code):</strong> a hook hands over the note of that file's area before the edit.</li>
+    <li><strong>New session, <code>/clear</code> or compaction (Claude Code):</strong> the task's notebook, the files it changed and their notes come back by themselves.</li>
+    <li><strong>Any other agent (Codex, Cursor…):</strong> <code>AGENTS.md</code> lists the notes by path, and <code>reins resume</code> prints the same context as the hook.</li>
+  </ul>
+
+  <h2>Keeping the notes true</h2>
+  <p>An outdated note is worse than none, so reins checks them:</p>
+  <ul>
+    <li><code>reins init</code> drafts a note per area from your code; the agent fills it in with you and writes only decisions it can back up, leaving open questions for you.</li>
+    <li>Closing a task updates the notes of the areas it touched; reins does not close the task until they are updated.</li>
+    <li><code>reins doctor</code> warns when a note points to files that no longer exist, and <code>reins notes stale</code> ranks notes by how many commits their code had since they last changed.</li>
+  </ul>
+
+  <h2>Frequently asked questions</h2>
+  <h3>Does it work with agents other than Claude Code?</h3>
+  <p>Yes. The notes are plain Markdown and <code>AGENTS.md</code> indexes them, so Codex, Cursor or any agent that reads the repo can use them. Claude Code also gets automatic delivery through hooks.</p>
+  <h3>Is my code sent anywhere?</h3>
+  <p>No. reins is a Node CLI and files in your repo: no service, no account, no telemetry. The optional AI review of pull requests uses your own provider key.</p>
+  <h3>Which stacks are supported?</h3>
+  <p>JavaScript and TypeScript (Vite + React, Next, React Native, Expo, Node servers, Nest), Ruby on Rails, and Rust or Tauri apps. Notes work in any folder; the architecture check needs one of those adapters.</p>
+
+  <div class="cta">
+    <h2>Try it in your project</h2>
+    <p>Open your coding agent in the project and paste:</p>
+<pre><code>Install reins in this project. Follow https://raw.githubusercontent.com/fredarcito/reins/main/docs/install-with-an-agent.md</code></pre>
+    <p>Or run <code>npx @agentreins/cli setup</code> yourself (Node 22 or newer). Nothing is committed until you say so.</p>
+  </div>
+
+  <p class="related">Related: <a href="../enforce-architecture-rules-with-ai-coding-agents/">How to stop AI coding agents from breaking your architecture</a> · <a href="https://github.com/fredarcito/reins/blob/main/docs/context-between-sessions.md">Notes and notebooks in depth</a></p>
+</article>
+</main>
+
+<footer class="site">
+  <div class="wrap foot-inner">
+    <p><b style="color:var(--ink)">reins</b> · MIT License © 2026 fredarcito · no lock-in, no service, no telemetry</p>
+    <nav class="foot-links" aria-label="Footer">
+      <a href="../../">Home</a>
+      <a href="https://github.com/fredarcito/reins" target="_blank" rel="noreferrer">GitHub ↗</a>
+      <a href="https://github.com/fredarcito/reins/blob/main/docs/getting-started.md" target="_blank" rel="noreferrer">Getting started</a>
+    </nav>
+  </div>
+</footer>
+
+</body>
+</html>
