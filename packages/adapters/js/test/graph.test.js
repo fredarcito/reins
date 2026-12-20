@@ -134,3 +134,22 @@ test('dynamic imports with a computed local path are reported; literal or non-lo
   assert.match(result.warnings[0], /^1 dynamic import\(s\) build their path at run time.+src\/i18n\.js \(`\.\/locales\/…`\)/);
   assert.deepEqual(result.dynamicLoads, [{ from: 'src/i18n.js', prefix: 'src/locales/' }]);
 });
+
+test('dynamicLoads: an alias to the repo root resolves; a computed path at the root is not a repo-wide prefix', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'reins-prefix-'));
+  const files = {
+    'package.json': '{"name":"t","type":"module"}',
+    'vite.config.js': 'export default {}\n',
+    'jsconfig.json': '{"compilerOptions":{"baseUrl":".","paths":{"@/*":["./*"]}}}',
+    'locales/es.js': 'export default {};\n',
+    'i18n.js': 'export const load = (locale) => import(`@/locales/${locale}`);\n',
+    'any.js': 'export const load = (name) => import(`./${name}`);\n',
+  };
+  for (const [file, content] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    writeFileSync(path.join(dir, file), content);
+  }
+  const result = await graph(dir, { preset: 'vite-react' });
+  assert.deepEqual(result.dynamicLoads, [{ from: 'i18n.js', prefix: 'locales/' }]);
+  assert.match(result.warnings.join('\n'), /2 dynamic import\(s\)/, 'both still warned about');
+});

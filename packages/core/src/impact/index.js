@@ -33,16 +33,14 @@ const domainOf = (file, domains) => domains.find((d) => matchesAny(file, d.paths
  * @param {string} file target file or folder, repo-relative
  * @param {Edge[]} edges the adapter's graph
  * @param {Domain[]} domains from architecture.yml
- * Experimental, `exportName` (a file target only): keep the consumers that use that export of the target. With the
- * adapter's `names`, a consumer whose imports name other exports only is dropped (listed in `dropped`); one the adapter
- * can't tell (namespace or dynamic import, an adapter without `names`) stays, marked `export: 'unknown'`.
- *
  * @param {{ from: string, to: string }[]} [uses] the adapter's `uses`: what importers reach through barrels
- * Possible consumers: the adapter's `dynamicLoads` whose prefix covers the target (a file that builds a path at run
- * time, like `` import(`../locales/${locale}`) ``). The graph can't have that edge; listing them keeps the gap visible.
- *
  * @param {{ names?: { from: string, to: string, names: string[] | null }[], exportName?: string,
  *   dynamicLoads?: { from: string, prefix: string }[] }} [options]
+ *   `exportName` (experimental, a file target only): keep the consumers that use that export of the target. With the
+ *   adapter's `names`, a consumer whose imports name other exports only is dropped (listed in `dropped`); one the
+ *   adapter can't tell (namespace or dynamic import, an adapter without `names`) stays, marked `export: 'unknown'`.
+ *   `dynamicLoads`: files that build a path at run time (`` import(`../locales/${locale}`) ``); those whose prefix
+ *   covers the target are returned as `possible`. The graph can't have that edge; listing them keeps the gap visible.
  * @returns {{
  *   file: string, owner: string | null, targets: string[],
  *   consumers: { file: string, domain: string | null, kinds: string[], export?: 'uses' | 'unknown' }[],

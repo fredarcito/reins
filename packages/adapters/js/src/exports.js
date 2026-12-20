@@ -48,9 +48,13 @@ function bindingsFromTarget(ts, sourceFile, reaches, names) {
       }
     } else if (ts.isExportDeclaration(statement)) {
       const clause = statement.exportClause;
-      if (!clause) for (const name of names) if (name !== 'default' && isChanged(name)) reexported.add(name);
-      else if (ts.isNamespaceExport(clause)) reexported.add(clause.name.text);
-      else for (const element of clause.elements) if (isChanged((element.propertyName ?? element.name).text)) reexported.add(element.name.text);
+      if (!clause) {
+        for (const name of names) if (name !== 'default' && isChanged(name)) reexported.add(name);
+      } else if (ts.isNamespaceExport(clause)) {
+        reexported.add(clause.name.text);
+      } else {
+        for (const element of clause.elements) if (isChanged((element.propertyName ?? element.name).text)) reexported.add(element.name.text);
+      }
     }
   }
   return { affected, namespaces, reexported };

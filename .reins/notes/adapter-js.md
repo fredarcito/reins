@@ -40,6 +40,7 @@ Language adapter for JavaScript/TypeScript repos (Vite + React, Next app and pag
 - Import nothing from core except `@agentreins/core/contract`.
 - Only `prefix/*` and exact `paths` keys are supported; others warn. Vite `/src` means `<root>/src`.
 - `next-server-client` and `barrels.js` read source text: always match on `stripComments(source)`, never the raw text, or commented-out imports count. Clause regexes must not cross quotes, or one import swallows the next in code without semicolons.
+- `stripComments` has no regex literals: a `//` inside one hides the rest of its line, so an import on that line loses its names for `--export` (accepted, rare; a parser would be needed).
 - `uses` must stay conservative: when an import through a barrel can't be resolved to names, it counts as using every file behind the barrel.
 - Overriding `extensions` for React Native replaces dependency-cruiser's default list: keep every JS/TS extension in `REACT_NATIVE_EXTENSIONS`, or those files stop resolving silently.
 - Edge paths must be repo-relative POSIX (`validateEdges` rejects anything else).

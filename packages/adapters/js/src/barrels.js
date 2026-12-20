@@ -95,12 +95,26 @@ export function namespaceMembers(code, binding) {
  * @returns {string[] | null}
  */
 export function namesUsed(source, spec) {
-  const code = stripComments(source);
+  return namesUsedInCode(stripComments(source), spec);
+}
+
+/**
+ * `namesUsed` on a source already stripped of comments (resolveBarrels strips each file once, not once per import).
+ * @param {string} code
+ * @param {string} spec
+ * @returns {string[] | null}
+ */
+export function namesUsedInCode(code, spec) {
   const esc = spec.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   if (new RegExp(`(?:import|require)\\s*\\(\\s*(['"])${esc}\\1`).test(code)) return null;
+  // a side-effect import (`import './dates'`) uses the module as a whole, whatever a string elsewhere looks like
+  if (new RegExp(`\\bimport\\s*(['"])${esc}\\1`).test(code)) return null;
   const names = new Set();
   let found = false;
-  for (const match of code.matchAll(new RegExp(`(import|export)\\s+(?:type\\s+)?([^;'"\`]*?)\\s+from\\s*(['"])${esc}\\3`, 'g'))) {
+  // the clause never crosses another `import`/`export`: in code without semicolons, `export const x = 1` would
+  // otherwise swallow the next line's import
+  const clauseText = `((?:(?!\\b(?:import|export)\\b)[^;'"\`])*?)`;
+  for (const match of code.matchAll(new RegExp(`(import|export)\\s+(?:type\\s+)?${clauseText}\\s+from\\s*(['"])${esc}\\3`, 'g'))) {
     found = true;
     const clauseText = match[2].trim();
     const namespace = /^(?:([\w$]+)\s*,\s*)?\*\s+as\s+([\w$]+)$/.exec(clauseText);
@@ -130,26 +144,45 @@ export function declaredExports(source) {
 }
 
 /**
- * Barrels of the repo and what each importer uses through them.
- * @param {string} root real path of the repo
- * @param {{ from: string, to: string }[]} edges local edges
- * @param {Map<string, Map<string, string>>} specs per file: import specifier -> resolved local file
- * @returns {{ barrels: string[], uses: { from: string, to: string }[], names: { from: string, to: string, names: string[] | null }[], resolveName: (barrel: string, name: string) => { file: string, name: string } | null }}
- *   `uses`: `from` uses `to` through one or more barrels (a direct edge to `to` is not repeated)
- *   `names`: per importer and imported file (direct or behind barrels), the exports it uses; null when it can't tell
+ * A cached reader of repo files: each file is read once, '' when it can't be read.
+ * @param {string} root
+ * @returns {((file: string) => string) & { failed: Set<string> }} `failed`: files that could not be read
  */
-export function resolveBarrels(root, edges, specs) {
+export function textReader(root) {
   /** @type {Map<string, string>} */
   const text = new Map();
+  const failed = new Set();
   const read = (file) => {
     if (!text.has(file)) {
       try {
         text.set(file, readFileSync(path.join(root, file), 'utf8'));
       } catch {
         text.set(file, '');
+        failed.add(file);
       }
     }
     return /** @type {string} */ (text.get(file));
+  };
+  return Object.assign(read, { failed });
+}
+
+/**
+ * Barrels of the repo and what each importer uses through them.
+ * @param {string} root real path of the repo
+ * @param {{ from: string, to: string }[]} edges local edges
+ * @param {Map<string, Map<string, string>>} specs per file: import specifier -> resolved local file
+ * @param {(file: string) => string} [readText] reads a repo file, '' when it can't (graph() shares one cache)
+ * @returns {{ barrels: string[], uses: { from: string, to: string }[], names: { from: string, to: string, names: string[] | null }[], resolveName: (barrel: string, name: string) => { file: string, name: string } | null }}
+ *   `uses`: `from` uses `to` through one or more barrels (a direct edge to `to` is not repeated)
+ *   `names`: per importer and imported file (direct or behind barrels), the exports it uses; null when it can't tell
+ */
+export function resolveBarrels(root, edges, specs, readText = textReader(root)) {
+  const read = readText;
+  /** @type {Map<string, string>} */
+  const stripped = new Map();
+  const strippedOf = (file) => {
+    if (!stripped.has(file)) stripped.set(file, stripComments(read(file)));
+    return /** @type {string} */ (stripped.get(file));
   };
   /** @type {Map<string, { star: boolean, names: [string, string][], target: string | null }[]>} */
   const barrels = new Map();
@@ -203,7 +236,7 @@ export function resolveBarrels(root, edges, specs) {
   for (const edge of edges) {
     const viaSpecs = [...(specs.get(edge.from) ?? [])].filter(([, target]) => target === edge.to).map(([spec]) => spec);
     if (!viaSpecs.length) addNames(edge.from, edge.to, null);
-    for (const spec of viaSpecs) addNames(edge.from, edge.to, namesUsed(read(edge.from), spec));
+    for (const spec of viaSpecs) addNames(edge.from, edge.to, namesUsedInCode(strippedOf(edge.from), spec));
   }
 
   const uses = new Set();
@@ -217,7 +250,7 @@ export function resolveBarrels(root, edges, specs) {
       if (!targets || targets.some((target) => !target)) {
         // `uses` stays conservative (every file behind the barrel); `names` can still be exact for a namespace
         // import whose members are all read by name (`ui.Card`): the other files get no name at all
-        const members = namesUsed(read(edge.from), spec)?.map((name) => resolveName(edge.to, name));
+        const members = namesUsedInCode(strippedOf(edge.from), spec)?.map((name) => resolveName(edge.to, name));
         const exact = members && members.every(Boolean) ? /** @type {{ file: string, name: string }[]} */ (members) : null;
         for (const target of allTargets(edge.to)) {
           used.add(target);

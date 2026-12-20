@@ -36,6 +36,8 @@ test('namesUsed: import and re-export clauses, default as `default`; null when i
   assert.deepEqual(namesUsed("import * as ui from '@/ui';\nexport const A = () => <ui.Card />;\nconst b = ui?.Badge;", '@/ui'), ['Badge', 'Card'], 'namespace members');
   assert.equal(namesUsed("import * as ui from '@/ui';\nconsole.log(ui);", '@/ui'), null, 'namespace used whole');
   assert.equal(namesUsed("import * as ui from '@/ui';\nconst c = ui[name];", '@/ui'), null);
+  assert.deepEqual(namesUsed("export const x = 1\nimport { formatDate } from './dates'\n", './dates'), ['formatDate'], 'no semicolons: an export never swallows the next import');
+  assert.equal(namesUsed("import './dates';\nconst code = \"import { a } from './dates'\";", './dates'), null, 'side-effect import: unknown, whatever a string says');
   assert.equal(namesUsed("export * from './Badge';", './Badge'), null);
   assert.equal(namesUsed("import './styles';", './styles'), null, 'side effect');
   assert.equal(namesUsed("const Chart = dynamic(() => import('./Chart'));", './Chart'), null);
@@ -120,15 +122,19 @@ test('exportsCarrying: which exports of a consumer depend on the changed export,
     'src/lib/viaBarrel.jsx': "import * as lib from '@/lib';\nexport default function () { return lib.cents(1); }\nexport const other = 1;\n",
     'src/lib/effect.js': "import { toCents } from './currency';\nconsole.log(toCents(1));\nexport const x = 1;\n",
     'src/lib/again.js': "export * from './currency';\n",
-    'src/main.js': "import { formatPrice } from './lib/price';\nimport run from './lib/viaBarrel';\nimport { x } from './lib/effect';\nimport { toCents } from './lib/again';\nexport default [formatPrice, run, x, toCents];\n",
+    'src/lib/other.js': 'export const other = 1;\n',
+    'src/lib/more/index.js': "export * from '../other';\n",
+    'src/lib/mixed.js': "export * from './more';\nexport { toCents } from './currency';\n",
+    'src/main.js': "import { formatPrice } from './lib/price';\nimport run from './lib/viaBarrel';\nimport { x } from './lib/effect';\nimport { toCents } from './lib/again';\nimport { other } from './lib/mixed';\nexport default [formatPrice, run, x, toCents, other];\n",
   });
   await graph(dir, { preset: 'vite-react' });
-  const files = ['src/lib/price.js', 'src/lib/viaBarrel.jsx', 'src/lib/effect.js', 'src/lib/again.js'];
+  const files = ['src/lib/price.js', 'src/lib/viaBarrel.jsx', 'src/lib/effect.js', 'src/lib/again.js', 'src/lib/mixed.js'];
   const answers = await exportsCarrying(dir, files.map((file) => ({ file, target: 'src/lib/currency.js', names: ['toCents'] })));
   assert.deepEqual(Object.fromEntries(answers.map((answer) => [answer.file, answer.exports])), {
     'src/lib/price.js': ['formatPrice'],
     'src/lib/viaBarrel.jsx': ['default'],
     'src/lib/effect.js': null,
     'src/lib/again.js': ['toCents'],
+    'src/lib/mixed.js': ['toCents'], // `export *` of a barrel that doesn't reach the name: no crash, not carried
   });
 });

@@ -33,6 +33,9 @@ target are listed as "maybe loaded by": the graph can't have that dependency.
 Code session hook builds it in the background; the notes hook uses it to warn when a shared file is touched
 under a lower declared task level.`;
 
+/** Direct consumers the second hop of `--export` asks the adapter about, at most (a widely used utility has hundreds). */
+export const SECOND_HOP_LIMIT = 200;
+
 /** "no domain" group of consumers, for the text output. */
 const group = (g) => `${g.domain ?? 'no domain'} (${g.files.length})`;
 
@@ -171,7 +174,8 @@ export async function impact(ctx) {
 async function secondHop(root, loaded, file, exportName, direct, graph, domains) {
   /** @type {Map<string, string[] | null>} */
   const carried = new Map();
-  const requests = direct.map((consumer) => ({ file: consumer, target: file, names: [exportName] }));
+  // each request is a parse: past the cap the rest is reported as not followed, never guessed
+  const requests = direct.slice(0, SECOND_HOP_LIMIT).map((consumer) => ({ file: consumer, target: file, names: [exportName] }));
   for (const { adapter } of loaded) {
     if (!adapter.exportsCarrying || !requests.length) continue;
     for (const answer of await adapter.exportsCarrying(root, requests)) {

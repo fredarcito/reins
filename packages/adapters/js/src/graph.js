@@ -1,10 +1,10 @@
 // Computes the dependency graph with dependency-cruiser and returns it in the contract's format.
-import { readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { readdirSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { cruise, getAvailableTranspilers } from 'dependency-cruiser';
 import { matchesAny } from '@agentreins/core/contract';
 import { readAliases } from './aliases.js';
-import { resolveBarrels } from './barrels.js';
+import { resolveBarrels, textReader } from './barrels.js';
 import { detectFramework } from './detect.js';
 import { loadPreset } from './presets.js';
 import { computedImportPrefixes } from './source.js';
@@ -116,21 +116,16 @@ const SCRIPT_FILE = /\.(?:[cm]?[jt]sx?)$/;
  * Files that load a local-looking path computed at run time (`` import(`../locales/${locale}`) ``): the import graph
  * can't follow them, so the files they load look unimported. Only paths that start like a local import count;
  * `import(url)` or `require(name)` say nothing about repo files.
- * @param {string} root
+ * @param {(file: string) => string} read the graph's shared reader ('' for a file it can't read; it records those)
  * @param {string[]} files
  * @param {string[]} aliasNames
  * @returns {{ from: string, written: string }[]} the file and the fixed start of the path as written
  */
-function computedLocalImports(root, files, aliasNames) {
+function computedLocalImports(read, files, aliasNames) {
   const found = [];
   for (const file of files) {
     if (!SCRIPT_FILE.test(file)) continue;
-    let source = '';
-    try {
-      source = readFileSync(path.join(root, file), 'utf8');
-    } catch {
-      continue;
-    }
+    const source = read(file);
     if (!/(?:import|require)\s*\(/.test(source)) continue;
     for (const written of computedImportPrefixes(source)) if (looksLocal(written, aliasNames)) found.push({ from: file, written });
   }
@@ -146,18 +141,25 @@ function computedLocalImports(root, files, aliasNames) {
  * @param {Record<string, string[]>} alias dependency-cruiser aliases (absolute targets)
  */
 function repoPrefix(root, from, written, alias) {
-  if (written.startsWith('.')) {
-    const joined = path.posix.normalize(path.posix.join(path.posix.dirname(from), written));
-    return joined.startsWith('..') ? null : joined.replace(/^\.\//, '');
-  }
+  if (written.startsWith('.')) return insideRepo(path.posix.join(path.posix.dirname(from), written));
   for (const [name, targets] of Object.entries(alias)) {
     const key = name.replace(/\$$/, '');
     if (written !== key && !written.startsWith(`${key}/`)) continue;
-    const target = targets[0] && toPosix(path.relative(root, targets[0]));
-    if (target === undefined || target.startsWith('..')) return null;
-    return path.posix.normalize(`${target}${written.slice(key.length)}`).replace(/^\.\//, '');
+    if (targets[0] === undefined) return null;
+    // an alias to the repo root (`"@/*": ["./*"]`) is '' here: join, never concatenate, or the prefix starts with '/'
+    return insideRepo(path.posix.join(toPosix(path.relative(root, targets[0])) || '.', written.slice(key.length)));
   }
   return null;
+}
+
+/**
+ * A joined path as a repo-relative prefix, or null when it leaves the repo or is the whole repo (`./${name}` in a
+ * root file): a prefix that matches every file would list that loader for every change.
+ * @param {string} joined
+ */
+function insideRepo(joined) {
+  const prefix = path.posix.normalize(joined).replace(/^\.\/?/, '');
+  return !prefix || prefix === '/' || prefix.startsWith('..') ? null : prefix;
 }
 
 /** @param {string[]} dependencyTypes */
@@ -231,7 +233,8 @@ export async function graph(repoPath, config = {}) {
     );
   }
 
-  const computed = computedLocalImports(root, files, aliasNames);
+  const read = textReader(root);
+  const computed = computedLocalImports(read, files, aliasNames);
   /** @type {{ from: string, prefix: string }[]} for `reins impact`: files under `prefix` may be loaded by `from` */
   const dynamicLoads = [];
   for (const load of computed) {
@@ -251,7 +254,14 @@ export async function graph(repoPath, config = {}) {
   const entries = files.filter((file) => matchesAny(file, entryGlobs));
   // what each importer really uses through re-export files, for reins init and impact (the rules keep the real edges),
   // and which exports of each file it uses, for `reins impact --export`
-  const { barrels, uses, names, resolveName } = resolveBarrels(root, edges, specs);
+  const { barrels, uses, names, resolveName } = resolveBarrels(root, edges, specs, read);
+  if (read.failed.size) {
+    const unreadable = [...read.failed].sort();
+    warnings.push(
+      `${unreadable.length} file(s) could not be read, so their dynamic imports and import names are not known: ` +
+        `${unreadable.slice(0, 5).join(', ')}${unreadable.length > 5 ? `, and ${unreadable.length - 5} more` : ''}.`,
+    );
+  }
   lastAnalysis.set(root, { specs, barrels: new Set(barrels), resolveName });
   return { edges, files, entries, warnings, barrels, uses, names, dynamicLoads };
 }
