@@ -1,5 +1,5 @@
 // Computes the dependency graph with dependency-cruiser and returns it in the contract's format.
-import { readdirSync, realpathSync } from 'node:fs';
+import { readdirSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { cruise, getAvailableTranspilers } from 'dependency-cruiser';
 import { matchesAny } from '@agentreins/core/contract';
@@ -7,11 +7,19 @@ import { readAliases } from './aliases.js';
 import { resolveBarrels } from './barrels.js';
 import { detectFramework } from './detect.js';
 import { loadPreset } from './presets.js';
+import { computedImportPrefixes } from './source.js';
 
 /** Folders never scanned. */
 export const IGNORED_DIRS = ['node_modules', '.git', '.next', '.reins', 'dist', 'build', 'out', 'coverage', '.turbo', '.vercel', '.cache', 'storybook-static'];
 const EXCLUDE = `(^|/)(${IGNORED_DIRS.map((dirName) => dirName.replace(/\./g, '\\.')).join('|')})(/|$)`;
 const TS_FILE = /\.(ts|tsx|mts|cts)$/;
+
+/**
+ * The last graph built for each repo root, for `exportsCarrying` (exports.js), which runs in the same process right
+ * after it: how each file's import specifiers resolve, the barrels, and how a barrel's export resolves to a file.
+ * @type {Map<string, { specs: Map<string, Map<string, string>>, barrels: Set<string>, resolveName: (barrel: string, name: string) => { file: string, name: string } | null }>}
+ */
+export const lastAnalysis = new Map();
 
 /** Presets of React Native apps: Metro resolves platform files, and the native projects are not JavaScript. */
 const REACT_NATIVE_PRESETS = ['react-native', 'expo-router'];
@@ -102,6 +110,56 @@ function linkPlatformVariants(edges, files) {
   }
 }
 
+const SCRIPT_FILE = /\.(?:[cm]?[jt]sx?)$/;
+
+/**
+ * Files that load a local-looking path computed at run time (`` import(`../locales/${locale}`) ``): the import graph
+ * can't follow them, so the files they load look unimported. Only paths that start like a local import count;
+ * `import(url)` or `require(name)` say nothing about repo files.
+ * @param {string} root
+ * @param {string[]} files
+ * @param {string[]} aliasNames
+ * @returns {{ from: string, written: string }[]} the file and the fixed start of the path as written
+ */
+function computedLocalImports(root, files, aliasNames) {
+  const found = [];
+  for (const file of files) {
+    if (!SCRIPT_FILE.test(file)) continue;
+    let source = '';
+    try {
+      source = readFileSync(path.join(root, file), 'utf8');
+    } catch {
+      continue;
+    }
+    if (!/(?:import|require)\s*\(/.test(source)) continue;
+    for (const written of computedImportPrefixes(source)) if (looksLocal(written, aliasNames)) found.push({ from: file, written });
+  }
+  return found;
+}
+
+/**
+ * Where a computed path's fixed start points in the repo, as a repo-relative prefix (`src/locales/`), or null when
+ * it can't tell (an alias that isn't declared, a path outside the repo).
+ * @param {string} root
+ * @param {string} from the file that loads it
+ * @param {string} written e.g. `../locales/` or `@/locales/`
+ * @param {Record<string, string[]>} alias dependency-cruiser aliases (absolute targets)
+ */
+function repoPrefix(root, from, written, alias) {
+  if (written.startsWith('.')) {
+    const joined = path.posix.normalize(path.posix.join(path.posix.dirname(from), written));
+    return joined.startsWith('..') ? null : joined.replace(/^\.\//, '');
+  }
+  for (const [name, targets] of Object.entries(alias)) {
+    const key = name.replace(/\$$/, '');
+    if (written !== key && !written.startsWith(`${key}/`)) continue;
+    const target = targets[0] && toPosix(path.relative(root, targets[0]));
+    if (target === undefined || target.startsWith('..')) return null;
+    return path.posix.normalize(`${target}${written.slice(key.length)}`).replace(/^\.\//, '');
+  }
+  return null;
+}
+
 /** @param {string[]} dependencyTypes */
 function kindOf(dependencyTypes) {
   if (dependencyTypes.includes('type-only') || dependencyTypes.includes('type-import')) return 'type';
@@ -112,7 +170,7 @@ function kindOf(dependencyTypes) {
 /**
  * @param {string} repoPath
  * @param {{ preset?: string, ignore?: string[] }} [config] the parsed architecture.yml (uses `preset` and `ignore`)
- * @returns {Promise<{ edges: import('@agentreins/core/contract').Edge[], files: string[], entries: string[], warnings: string[], barrels: string[], uses: { from: string, to: string }[] }>}
+ * @returns {Promise<{ edges: import('@agentreins/core/contract').Edge[], files: string[], entries: string[], warnings: string[], barrels: string[], uses: { from: string, to: string }[], names: { from: string, to: string, names: string[] | null }[], dynamicLoads: { from: string, prefix: string }[] }>}
  */
 export async function graph(repoPath, config = {}) {
   // Real path: symlinked workspaces resolve to real paths, which must stay inside the root (macOS /var -> /private/var).
@@ -173,9 +231,27 @@ export async function graph(repoPath, config = {}) {
     );
   }
 
+  const computed = computedLocalImports(root, files, aliasNames);
+  /** @type {{ from: string, prefix: string }[]} for `reins impact`: files under `prefix` may be loaded by `from` */
+  const dynamicLoads = [];
+  for (const load of computed) {
+    const prefix = repoPrefix(root, load.from, load.written, aliases.alias);
+    if (prefix) dynamicLoads.push({ from: load.from, prefix });
+  }
+  if (computed.length) {
+    const listed = computed.map((load) => `${load.from} (\`${load.written}…\`)`);
+    const shown = listed.slice(0, 5).join(', ') + (listed.length > 5 ? `, and ${listed.length - 5} more` : '');
+    warnings.push(
+      `${computed.length} dynamic import(s) build their path at run time, so the files they load don't show as imported ` +
+        `(impact and the rules don't see those dependencies): ${shown}.`,
+    );
+  }
+
   const entryGlobs = presetName ? loadPreset(presetName).entries : [];
   const entries = files.filter((file) => matchesAny(file, entryGlobs));
-  // what each importer really uses through re-export files, for reins init and impact (the rules keep the real edges)
-  const { barrels, uses } = resolveBarrels(root, edges, specs);
-  return { edges, files, entries, warnings, barrels, uses };
+  // what each importer really uses through re-export files, for reins init and impact (the rules keep the real edges),
+  // and which exports of each file it uses, for `reins impact --export`
+  const { barrels, uses, names, resolveName } = resolveBarrels(root, edges, specs);
+  lastAnalysis.set(root, { specs, barrels: new Set(barrels), resolveName });
+  return { edges, files, entries, warnings, barrels, uses, names, dynamicLoads };
 }

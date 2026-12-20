@@ -35,7 +35,18 @@ export const EDGE_KINDS = Object.freeze(['static', 'dynamic', 'type']);
  * - uses:     what an importer really uses through barrels ({ from: importer, to: file behind the barrel }).
  *             `reins init` reads `barrels` and `uses` (which domain uses a folder), `reins impact` reads `uses`
  *             (importers behind a barrel); rules check `edges`.
- * @typedef {Edge[] | { edges: Edge[], files?: string[], entries?: string[], warnings?: string[], barrels?: string[], uses?: { from: string, to: string }[] }} GraphResult
+ * - names:    experimental, for `reins impact --export`: per importer and imported file (a direct edge or a `uses`
+ *             pair), the exports of `to` that `from` uses ({ from, to, names }), `default` for a default export;
+ *             names: null when the adapter can't tell (namespace import, dynamic import). A pair that isn't listed
+ *             counts as unknown too, so an adapter without it loses nothing.
+ * - dynamicLoads: files that load a path built at run time ({ from, prefix }): any file whose repo-relative path
+ *             starts with `prefix` may be loaded by `from`, an edge the graph can't have. `reins impact` lists them
+ *             as possible consumers, so the gap is visible instead of silent.
+ * @typedef {Edge[] | { edges: Edge[], files?: string[], entries?: string[], warnings?: string[], barrels?: string[], uses?: { from: string, to: string }[], names?: ImportedNames[], dynamicLoads?: { from: string, prefix: string }[] }} GraphResult
+ */
+
+/**
+ * @typedef {{ from: string, to: string, names: string[] | null }} ImportedNames
  */
 
 /**
@@ -58,6 +69,10 @@ export const EDGE_KINDS = Object.freeze(['static', 'dynamic', 'type']);
  * @property {(checkoutDir: string, repoRoot: string) => { warnings: string[] } | Promise<{ warnings: string[] }>} [prepareCheckout]
  *   makes a fresh checkout of another commit (a git worktree) analyzable, e.g. by linking installed dependencies;
  *   the CLI calls it before `graph` on that checkout. Warnings say what could not be prepared.
+ * @property {(repoPath: string, requests: { file: string, target: string, names: string[] }[]) => ({ file: string, target: string, exports: string[] | null })[] | Promise<({ file: string, target: string, exports: string[] | null })[]>} [exportsCarrying]
+ *   experimental, for `reins impact --export`: for each request, the exports of `file` that carry a change to the
+ *   exports `names` of `target` it imports (directly or through re-export files), so impact can follow the change one
+ *   more hop. `exports: null` when the adapter can't tell. Called right after `graph` on the same repo.
  */
 
 /**
@@ -87,12 +102,12 @@ export const EDGE_KINDS = Object.freeze(['static', 'dynamic', 'type']);
 /**
  * Normalizes a GraphResult into one shape.
  * @param {GraphResult} result
- * @returns {{ edges: Edge[], files: string[], entries: string[], warnings: string[], barrels: string[], uses: { from: string, to: string }[] }}
+ * @returns {{ edges: Edge[], files: string[], entries: string[], warnings: string[], barrels: string[], uses: { from: string, to: string }[], names: ImportedNames[], dynamicLoads: { from: string, prefix: string }[] }}
  */
 export function normalizeGraph(result) {
-  if (Array.isArray(result)) return { edges: result, files: [], entries: [], warnings: [], barrels: [], uses: [] };
+  if (Array.isArray(result)) return { edges: result, files: [], entries: [], warnings: [], barrels: [], uses: [], names: [], dynamicLoads: [] };
   const r = /** @type {any} */ (result ?? {});
-  return { edges: r.edges, files: r.files ?? [], entries: r.entries ?? [], warnings: r.warnings ?? [], barrels: r.barrels ?? [], uses: r.uses ?? [] };
+  return { edges: r.edges, files: r.files ?? [], entries: r.entries ?? [], warnings: r.warnings ?? [], barrels: r.barrels ?? [], uses: r.uses ?? [], names: r.names ?? [], dynamicLoads: r.dynamicLoads ?? [] };
 }
 
 /**
@@ -115,7 +130,7 @@ export function validateAdapter(adapter) {
     problems.push('"rules" must be a list of rule ids');
   }
   if (a.evaluate !== undefined && typeof a.evaluate !== 'function') problems.push('"evaluate" must be a function');
-  for (const fn of ['suggestPreset', 'loadPreset', 'prepareCheckout']) {
+  for (const fn of ['suggestPreset', 'loadPreset', 'prepareCheckout', 'exportsCarrying']) {
     if (a[fn] !== undefined && typeof a[fn] !== 'function') problems.push(`"${fn}" must be a function`);
   }
   if (a.presets !== undefined && !(Array.isArray(a.presets) && a.presets.every((p) => typeof p === 'string'))) {

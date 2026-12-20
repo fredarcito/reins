@@ -31,3 +31,29 @@ export function stripComments(source) {
   }
   return out;
 }
+
+const LOADER_CALL = /(?<![.\w$])(?:import|require)\s*\(\s*/g;
+
+/**
+ * The fixed start of every `import()`/`require()` whose path is computed from a string: a template with `${…}`
+ * (`` import(`../locales/${locale}`) `` → `../locales/`) or a string followed by `+` (`require('./plugins/' + name)`
+ * → `./plugins/`). dependency-cruiser drops these calls without a trace, so the files they load lose their edges.
+ * A call whose argument doesn't start with a string (`import(url)`) is left out: nothing says it loads a repo file.
+ * @param {string} source
+ * @returns {string[]}
+ */
+export function computedImportPrefixes(source) {
+  const code = stripComments(source);
+  const prefixes = [];
+  for (const match of code.matchAll(LOADER_CALL)) {
+    const start = /** @type {number} */ (match.index) + match[0].length;
+    const quote = code[start];
+    if (quote !== '`' && quote !== '"' && quote !== "'") continue;
+    let end = start + 1;
+    while (end < code.length && code[end] !== quote) end += code[end] === '\\' ? 2 : 1;
+    const body = code.slice(start + 1, end);
+    if (quote === '`' && body.includes('${')) prefixes.push(body.slice(0, body.indexOf('${')));
+    else if (/^\s*\+/.test(code.slice(end + 1))) prefixes.push(body);
+  }
+  return prefixes;
+}

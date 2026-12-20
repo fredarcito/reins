@@ -1,7 +1,8 @@
 // Re-export files ("barrels", e.g. components/index.js with `export * from './Button'`). The import graph only
 // says that a page imports the barrel, not which component it uses through it, so every page seems to use every
 // component. This reads the barrels and their importers to find what each importer really uses.
-// Only for inference (reins init): the rules keep checking the real edges.
+// For inference (reins init) and for `reins impact` (importers behind barrels, and with --export the names each
+// importer uses): the rules keep checking the real edges.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { stripComments } from './source.js';
@@ -65,6 +66,59 @@ export function importedNames(source, spec) {
   return names;
 }
 
+/**
+ * The members a file reads from a namespace binding (`ui.Card`, `<ui.Card />`, `ui?.Card`), or null when the binding
+ * is used any other way (passed around, spread, `ui[name]`): then any member may be used.
+ * @param {string} code source without comments, and without the import that declares the binding
+ * @param {string} binding
+ * @returns {string[] | null}
+ */
+export function namespaceMembers(code, binding) {
+  const esc = binding.replace(/[$]/g, '\\$&');
+  const members = new Set();
+  for (const match of code.matchAll(new RegExp(`(?<![\\w$.])${esc}(?![\\w$])`, 'g'))) {
+    const member = /^\s*\??\.\s*([\w$]+)/.exec(code.slice(/** @type {number} */ (match.index) + binding.length));
+    if (!member) return null;
+    members.add(member[1]);
+  }
+  return [...members].sort();
+}
+
+/**
+ * The exports of the module at `spec` that a file uses, for `reins impact --export`: the names in its import and
+ * re-export clauses, `default` for a default import, and for a namespace import (`import * as ui`) the members it
+ * reads (`ui.Card`). Null when it can't tell: a namespace used as a whole, `export *` or `export * as ns`, a
+ * side-effect import, a dynamic `import()` or `require`. Unlike `importedNames`, a default import counts as the name
+ * `default`.
+ * @param {string} source
+ * @param {string} spec
+ * @returns {string[] | null}
+ */
+export function namesUsed(source, spec) {
+  const code = stripComments(source);
+  const esc = spec.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (new RegExp(`(?:import|require)\\s*\\(\\s*(['"])${esc}\\1`).test(code)) return null;
+  const names = new Set();
+  let found = false;
+  for (const match of code.matchAll(new RegExp(`(import|export)\\s+(?:type\\s+)?([^;'"\`]*?)\\s+from\\s*(['"])${esc}\\3`, 'g'))) {
+    found = true;
+    const clauseText = match[2].trim();
+    const namespace = /^(?:([\w$]+)\s*,\s*)?\*\s+as\s+([\w$]+)$/.exec(clauseText);
+    if (namespace && match[1] === 'import') {
+      const members = namespaceMembers(code.replace(match[0], ''), namespace[2]);
+      if (!members) return null;
+      if (namespace[1]) names.add('default');
+      for (const member of members) names.add(member);
+      continue;
+    }
+    const clause = /^(?:([\w$]+)\s*,?\s*)?(\{[^}]*\})?$/.exec(clauseText);
+    if (!clause || (!clause[1] && !clause[2])) return null; // `export *`, `export * as ns`
+    if (clause[1]) names.add('default');
+    if (clause[2]) for (const [, original] of clauseNames(clause[2].slice(1, -1))) names.add(original);
+  }
+  return found ? [...names].sort() : null;
+}
+
 /** Names a module declares as exports (`export const A`, `export function B`, `export { C }`, `export default`). */
 export function declaredExports(source) {
   const code = stripComments(source);
@@ -80,8 +134,9 @@ export function declaredExports(source) {
  * @param {string} root real path of the repo
  * @param {{ from: string, to: string }[]} edges local edges
  * @param {Map<string, Map<string, string>>} specs per file: import specifier -> resolved local file
- * @returns {{ barrels: string[], uses: { from: string, to: string }[] }}
+ * @returns {{ barrels: string[], uses: { from: string, to: string }[], names: { from: string, to: string, names: string[] | null }[], resolveName: (barrel: string, name: string) => { file: string, name: string } | null }}
  *   `uses`: `from` uses `to` through one or more barrels (a direct edge to `to` is not repeated)
+ *   `names`: per importer and imported file (direct or behind barrels), the exports it uses; null when it can't tell
  */
 export function resolveBarrels(root, edges, specs) {
   /** @type {Map<string, string>} */
@@ -114,24 +169,42 @@ export function resolveBarrels(root, edges, specs) {
     }
     return out;
   };
-  /** The file that defines `name` exported by barrel `barrel`, or null. */
+  /**
+   * The file that defines `name` exported by barrel `barrel`, and the name it has there (`export { a as b }`), or null.
+   * @returns {{ file: string, name: string } | null}
+   */
   const resolveName = (barrel, name, depth = 0) => {
     if (depth > MAX_DEPTH) return null;
     for (const entry of barrels.get(barrel) ?? []) {
       const pair = entry.names.find(([exported]) => exported === name);
       if (!pair || !entry.target) continue;
       if (pair[1] === '*') return null; // `export * as ns`: the namespace stands for the whole target
-      return barrels.has(entry.target) ? resolveName(entry.target, pair[1], depth + 1) : entry.target;
+      return barrels.has(entry.target) ? resolveName(entry.target, pair[1], depth + 1) : { file: entry.target, name: pair[1] };
     }
     for (const entry of barrels.get(barrel) ?? []) {
       if (!entry.star || !entry.target) continue;
       if (barrels.has(entry.target)) {
         const reached = resolveName(entry.target, name, depth + 1);
         if (reached) return reached;
-      } else if (declaredExports(read(entry.target)).has(name)) return entry.target;
+      } else if (declaredExports(read(entry.target)).has(name)) return { file: entry.target, name };
     }
     return null;
   };
+
+  /** "from\nto" -> the exports of `to` that `from` uses, or null when it can't tell (for `reins impact --export`). */
+  /** @type {Map<string, Set<string> | null>} */
+  const namesByPair = new Map();
+  const addNames = (from, to, names) => {
+    const key = `${from}\n${to}`;
+    const known = namesByPair.has(key) ? namesByPair.get(key) : new Set();
+    if (!known || !names) namesByPair.set(key, null);
+    else namesByPair.set(key, new Set([...known, ...names]));
+  };
+  for (const edge of edges) {
+    const viaSpecs = [...(specs.get(edge.from) ?? [])].filter(([, target]) => target === edge.to).map(([spec]) => spec);
+    if (!viaSpecs.length) addNames(edge.from, edge.to, null);
+    for (const spec of viaSpecs) addNames(edge.from, edge.to, namesUsed(read(edge.from), spec));
+  }
 
   const uses = new Set();
   for (const edge of edges) {
@@ -142,10 +215,27 @@ export function resolveBarrels(root, edges, specs) {
       const names = importedNames(read(edge.from), spec);
       const targets = names?.map((name) => resolveName(edge.to, name));
       if (!targets || targets.some((target) => !target)) {
-        for (const target of allTargets(edge.to)) used.add(target);
-      } else for (const target of targets) used.add(/** @type {string} */ (target));
+        // `uses` stays conservative (every file behind the barrel); `names` can still be exact for a namespace
+        // import whose members are all read by name (`ui.Card`): the other files get no name at all
+        const members = namesUsed(read(edge.from), spec)?.map((name) => resolveName(edge.to, name));
+        const exact = members && members.every(Boolean) ? /** @type {{ file: string, name: string }[]} */ (members) : null;
+        for (const target of allTargets(edge.to)) {
+          used.add(target);
+          addNames(edge.from, target, exact ? exact.filter((member) => member.file === target).map((member) => member.name) : null);
+        }
+      } else {
+        for (const target of /** @type {{ file: string, name: string }[]} */ (targets)) {
+          used.add(target.file);
+          addNames(edge.from, target.file, [target.name]);
+        }
+      }
     }
-    if (!viaSpecs.length) for (const target of allTargets(edge.to)) used.add(target);
+    if (!viaSpecs.length) {
+      for (const target of allTargets(edge.to)) {
+        used.add(target);
+        addNames(edge.from, target, null);
+      }
+    }
     for (const target of used) uses.add(`${edge.from}\n${target}`);
   }
   return {
@@ -153,6 +243,11 @@ export function resolveBarrels(root, edges, specs) {
     uses: [...uses].sort().map((key) => {
       const [from, to] = key.split('\n');
       return { from, to };
+    }),
+    resolveName: (barrel, name) => resolveName(barrel, name),
+    names: [...namesByPair.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, names]) => {
+      const [from, to] = key.split('\n');
+      return { from, to, names: names ? [...names].sort() : null };
     }),
   };
 }

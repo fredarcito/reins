@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `reins impact <file> --export <name>` (experimental): only the importers that use that export of the file, from the names in their import clauses, through barrels, renamed re-exports and namespace members (`ui.Card`) too. Importers it can't read by name stay, marked `unknown`. Then one more hop: who uses an export of those importers that depends on the changed one (`toCents` changes, `formatPrice` uses it, the pricing page uses `formatPrice`). Without `--export` the importers listed don't change. Adapters may return the new optional `names` and implement the optional `exportsCarrying` (contract 1 unchanged); `adapter-js` does both, parsing only the files asked about.
+- `reins impact` lists files that build an import path at run time under the target as "Maybe loaded by" (new optional `dynamicLoads` in the graph; adapter-js fills it), so a locale or plugin file no longer looks unused.
+- adapter-js warns when a dynamic import builds a local path at run time (`` import(`../locales/${locale}`) ``, `require('./plugins/' + name)`): the import graph can't follow it, so the files it loads looked unimported in `check` and `impact` without any sign. Calls whose path doesn't start like a local import (`import(url)`) stay quiet.
+- `pnpm bench:impact` (this repo only): a benchmark of `reins impact` on ten small Next.js/TypeScript cases with known answers (`packages/cli/test/fixtures/impact-bench/`). On it, `--export` finds 12 of 12 affected files with no false positives (before: 10 of 12 and 5). Results and the comparison with SpannerCG: `docs/proposals/2026-12-20-symbol-level-impact.md`.
+
 ## 0.29.0 · 2026-12-18
 
 Installing reins is now one command: `npx @agentreins/cli setup` finds your stack and package manager, asks a few questions with its guess already selected, and leaves the repo ready for your agent to review the plan and fill in the notes. Or paste one line into your agent and it does the whole setup, asking for your OK at each decision. Also: Node servers and NestJS, OpenRouter for the AI review, and overcommit for Rails.

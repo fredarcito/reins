@@ -30,6 +30,7 @@ export default {
   suggestPreset(repoPath) {},    // optional: best preset name, or null
   loadPreset(name) {},           // optional: the preset, see "Presets" below
   prepareCheckout(dir, repoRoot) {}, // optional: make a checkout of another commit analyzable → { warnings }
+  exportsCarrying(repoPath, requests) {}, // optional, experimental: which exports of a file carry a change → impact's second hop
 };
 ```
 
@@ -83,6 +84,8 @@ Either an array of edges, or an object:
 | `warnings` | no | Problems the user must see, e.g. imports that could not be resolved |
 | `barrels` | no | Files that only re-export other modules (e.g. `components/index.js`) |
 | `uses` | no | `[{ from, to }]`: what an importer really uses through barrels (`to` is the file behind the barrel). `reins init` reads it to see which domain uses a folder, and `reins impact` to count importers behind a barrel as consumers of the real file; the rules keep checking `edges` |
+| `names` | no | Experimental. `[{ from, to, names }]`: the exports of `to` that `from` uses, for a direct edge or a `uses` pair, by their name in `to` (`default` for a default export); `names: null` when the adapter can't tell (namespace import, dynamic import). Only `reins impact --export` reads it; a pair that isn't listed counts as unknown, so an adapter without it keeps working |
+| `dynamicLoads` | no | `[{ from, prefix }]`: `from` loads a path built at run time, and any file whose repo-relative path starts with `prefix` may be what it loads (an edge the graph can't have). `reins impact` lists those files' loaders as "maybe loaded by" |
 
 `normalizeGraph()` turns either form into the object form.
 
@@ -109,6 +112,12 @@ Rules that need more than edges (file contents, directives) live in the adapter.
 - The rule ids must be listed in `rules`, so `architecture.yml` validation accepts them.
 - `severity` comes from the rule's entry in `architecture.yml`; a rule that isn't listed is off.
 - `key` must be stable across runs: it is what the baseline stores.
+
+## The second hop of `impact --export`: `exportsCarrying()`
+
+`exportsCarrying(repoPath, requests)` is optional and experimental. Each request is `{ file, target, names }`: `file` imports the exports `names` of `target` (directly or through re-export files). The answer, one per request, adds `exports`: the exports of `file` that depend on them, or `null` when the adapter can't tell. `reins impact --export` calls it right after `graph()` on the same repo, for the direct consumers it kept, and then lists who uses those exports. An adapter without it leaves the second hop "not followed": impact never guesses it.
+
+adapter-js parses each requested file with the TypeScript parser (no type checking): a top-level declaration that mentions an affected binding is affected, and so is any declaration that mentions it, until nothing changes. Shadowing is not tracked, so the answer can be broader than needed, not narrower. Top-level code that is not a declaration and mentions an affected binding answers `null`.
 
 ## Checkout of another commit: `prepareCheckout()`
 
@@ -146,7 +155,7 @@ Heavy dependencies (dependency-cruiser…) belong to the adapter, never to the c
 
 The CLI refuses an adapter whose `contract` differs from the core's `CONTRACT_VERSION`, and says which version to install. Package managers only **warn** on an incompatible peer dependency ([VERIFIED.md, P7](VERIFIED.md#p7-peerdependencies-with-pnpm--pass)), so this check is the real one.
 
-Version 1 grew without breaking: in phase 3 `graph()` may return an object instead of an array, and `rules` + `evaluate` were added; in phase 4, `presets`, `suggestPreset` and `loadPreset`; for the PR map, `prepareCheckout`; on 2026-11-10, the preset fields that tell `init` about the language. All optional. The second adapter (`@agentreins/adapter-rails`, 2026-11-10) fit in contract 1 unchanged: constant references are edges like any other.
+Version 1 grew without breaking: in phase 3 `graph()` may return an object instead of an array, and `rules` + `evaluate` were added; in phase 4, `presets`, `suggestPreset` and `loadPreset`; for the PR map, `prepareCheckout`; on 2026-12-20, `names`, `dynamicLoads` and `exportsCarrying` for `impact`; on 2026-11-10, the preset fields that tell `init` about the language. All optional. The second adapter (`@agentreins/adapter-rails`, 2026-11-10) fit in contract 1 unchanged: constant references are edges like any other.
 
 ## A language without imports: `@agentreins/adapter-rails`
 

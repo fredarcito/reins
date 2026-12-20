@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { graph } from '@agentreins/adapter-js';
 import { typeScriptProblem } from '../src/graph.js';
+import { computedImportPrefixes } from '../src/source.js';
 import { validateEdges } from '@agentreins/core/contract';
 
 const fixtures = fileURLToPath(new URL('./fixtures/', import.meta.url));
@@ -99,4 +100,37 @@ test('React Native: platform files resolve and every variant is linked; ios/ and
 test('platform files are not special outside React Native presets', async () => {
   const result = await graph(path.join(fixtures, 'react-native'), { preset: 'vite-react' });
   assert.ok(result.warnings.some((warning) => warning.includes("'../components/Button' in src/screens/Home.jsx")));
+});
+
+test('computedImportPrefixes: the fixed start of import()/require() paths built at run time', () => {
+  const source = [
+    'const messages = await import(`../locales/${locale}`);',
+    "const plugin = require('./plugins/' + name);",
+    "const chart = import('./Chart');",
+    'const page = import(`./pages/home`);',
+    'const mod = await import(pathToFileURL(entry).href);',
+    'loader.import(`./x/${y}`);',
+    '// import(`./commented/${z}`)',
+  ].join('\n');
+  assert.deepEqual(computedImportPrefixes(source), ['../locales/', './plugins/']);
+});
+
+test('dynamic imports with a computed local path are reported; literal or non-local ones are not', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'reins-computed-'));
+  const files = {
+    'package.json': '{"name":"t","type":"module"}',
+    'vite.config.js': 'export default {}\n',
+    'src/locales/es.js': 'export default { hi: "hola" };\n',
+    'src/i18n.js': 'export const load = (locale) => import(`./locales/${locale}`);\n',
+    'src/lazy.js': "export const chart = () => import('./locales/es.js');\n",
+    'src/plugins.js': 'export const load = (url) => import(url);\n',
+  };
+  for (const [file, content] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    writeFileSync(path.join(dir, file), content);
+  }
+  const result = await graph(dir, { preset: 'vite-react' });
+  assert.equal(result.warnings.length, 1, result.warnings.join('\n'));
+  assert.match(result.warnings[0], /^1 dynamic import\(s\) build their path at run time.+src\/i18n\.js \(`\.\/locales\/…`\)/);
+  assert.deepEqual(result.dynamicLoads, [{ from: 'src/i18n.js', prefix: 'src/locales/' }]);
 });

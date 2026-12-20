@@ -3,16 +3,17 @@
 // task level if the change breaks its importers (same thresholds as `reins scope`).
 import { existsSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { emptyBaseline, impactOf, notesFor, runCheck, scopeSignals, suggestLevel } from '@agentreins/core';
+import { emptyBaseline, impactOf, indirectConsumers, notesFor, runCheck, scopeSignals, suggestLevel } from '@agentreins/core';
 import { ARCHITECTURE_FILE, CliError, toRepoPath } from '../context.js';
 import { loadNotes, readDoctorConfig } from '../project.js';
 import { analyze, readBaseline } from './check.js';
 import { IMPACT_MAP, impactMap, importersOf, writeImpactMap } from '../impact-map.js';
 
-export const options = { json: { type: 'boolean' }, map: { type: 'boolean' } };
+export const options = { json: { type: 'boolean' }, map: { type: 'boolean' }, export: { type: 'string' } };
 export const positionals = true;
 
 export const help = `Usage: reins impact <file-or-folder> [--json]
+       reins impact <file> --export <name> [--json]
        reins impact --map
 
 What a change to one file (or everything under a folder) would reach, from the import graph:
@@ -20,8 +21,13 @@ the domains that consume it, which imports bypass a domain's public_api, which v
 involve it, the notes to read first, and the minimum task level if the change breaks its importers
 (same thresholds as \`reins scope\`).
 
-Fine-grained questions (who calls one symbol inside a domain) stay with grep: run it inside the
-domains listed here.
+--export <name> (experimental): only the importers that use that export of the file (\`default\` for
+the default export), from the names in their import clauses, through barrels and namespace members
+(\`ui.Card\`) too. Importers reins can't tell stay, marked as unknown. Then one more hop: the files that
+use an export of those importers that depends on the changed one (when the adapter can tell).
+
+Files that build an import path at run time, like import(\`../locales/\${x}\`), whose path covers the
+target are listed as "maybe loaded by": the graph can't have that dependency.
 
 --map writes ${IMPACT_MAP}: the importers count and minimum level of every imported file. The Claude
 Code session hook builds it in the background; the notes hook uses it to warn when a shared file is touched
@@ -52,13 +58,21 @@ export async function impact(ctx) {
   const abs = path.join(root, file);
   if (!existsSync(abs)) throw new CliError(`"${file}" does not exist in the repo.`);
   const isFolder = statSync(abs).isDirectory();
+  const exportName = values.export;
+  if (exportName !== undefined && (isFolder || !exportName)) throw new CliError('--export needs a file and an export name, e.g. `reins impact src/lib/dates.ts --export formatDate`.');
 
-  const { config, graph, extra } = await analyze(root, { searchPaths: ctx.adapterSearchPaths });
-  const result = impactOf(file, graph.edges, config.domains, graph.uses);
+  const { config, graph, extra, loaded } = await analyze(root, { searchPaths: ctx.adapterSearchPaths });
+  const result = impactOf(file, graph.edges, config.domains, graph.uses, {
+    dynamicLoads: graph.dynamicLoads,
+    ...(exportName ? { names: graph.names, exportName } : {}),
+  });
   const warnings = [...graph.warnings];
+  const second = exportName ? await secondHop(root, loaded, file, exportName, result.consumers.map((consumer) => consumer.file), graph, config.domains) : null;
 
-  // The files a breaking change would touch: the target plus everyone who imports it.
-  const files = result.targets.length ? [...new Set([...result.targets, ...result.consumers.map((c) => c.file)])] : [file];
+  // The files a breaking change would touch: the target, everyone who imports it, the second hop and the files that
+  // may load it at run time.
+  const reached = [...result.consumers, ...(second?.indirect ?? []), ...result.possible].map((consumer) => consumer.file);
+  const files = result.targets.length ? [...new Set([...result.targets, ...reached])] : [file, ...reached];
   const thresholds = readDoctorConfig(root).triage;
   const signals = scopeSignals(files, config.domains, ARCHITECTURE_FILE, [], importersOf(graph));
   const suggestion = suggestLevel(signals, thresholds);
@@ -81,6 +95,10 @@ export async function impact(ctx) {
       owner: result.owner,
       targets: result.targets,
       consumers: result.consumers,
+      ...(exportName
+        ? { export: { name: exportName, experimental: true, dropped: result.dropped ?? [], indirect: second?.indirect ?? [], notFollowed: second?.notFollowed ?? [] } }
+        : {}),
+      possible: result.possible,
       domains: result.domains,
       publicApi: result.publicApi,
       crossings: result.crossings,
@@ -98,7 +116,22 @@ export async function impact(ctx) {
   const checkArgs = !isFolder ? file : result.targets.length <= 3 ? result.targets.join(',') : null;
   const importedBy = result.consumers.length
     ? `${result.consumers.length} file${result.consumers.length === 1 ? '' : 's'} — ${result.domains.map(group).join(', ')}`
-    : 'nobody (no importers in the graph)';
+    : exportName ? `nobody uses ${exportName}` : 'nobody (no importers in the graph)';
+  const unknown = result.consumers.filter((consumer) => consumer.export === 'unknown').map((consumer) => consumer.file);
+  const exportLine = exportName
+    ? `Export: ${exportName} (experimental) — ${(result.dropped ?? []).length} importer(s) left out because they use other exports` +
+      `${(result.dropped ?? []).length ? ` (${(result.dropped ?? []).join(', ')})` : ''}` +
+      `${unknown.length ? `; ${unknown.length} kept because their imports can't be read by name (${unknown.join(', ')})` : ''}`
+    : null;
+  const indirect = second?.indirect ?? [];
+  const indirectLine = exportName
+    ? `Through its importers: ${indirect.length
+      ? indirect.map((entry) => `${entry.file} (via ${entry.via.join(', ')}${entry.exports.length ? `: ${entry.exports.join(', ')}` : ', unknown'})`).join('; ')
+      : 'nobody else'}${second?.notFollowed.length ? ` (not followed: ${second.notFollowed.join(', ')})` : ''}`
+    : null;
+  const possibleLine = result.possible.length
+    ? `Maybe loaded by: ${result.possible.map((entry) => `${entry.file} (builds a path under ${entry.prefix} at run time)`).join('; ')}`
+    : null;
   const crossings = result.crossings.length
     ? `${result.crossings.length} — ${result.crossings.map((x) => `${x.from} imports ${x.to} (bypasses ${x.domain}'s public API)`).join('; ')}`
     : 'none';
@@ -111,6 +144,9 @@ export async function impact(ctx) {
     [
       `${isFolder ? 'Folder' : 'File'}: ${file}${result.owner ? ` (domain: ${result.owner})` : ' (no domain)'}`,
       `Imported by: ${importedBy}`,
+      ...(exportLine ? [exportLine] : []),
+      ...(indirectLine ? [indirectLine] : []),
+      ...(possibleLine ? [possibleLine] : []),
       `Public API: ${result.publicApi.length ? `yes (${result.publicApi.join(', ')})` : 'no'}`,
       `Boundary crossings: ${crossings}`,
       `Existing violations: ${existing}`,
@@ -119,4 +155,29 @@ export async function impact(ctx) {
     ].join('\n'),
   );
   return 0;
+}
+
+/**
+ * The second hop of `--export`: asks each adapter that can tell (`exportsCarrying`) which exports of the direct
+ * consumers carry the change, then finds who uses those exports. Adapters without it leave the hop not followed.
+ * @param {string} root
+ * @param {{ adapter: import('@agentreins/core/contract').Adapter }[]} loaded
+ * @param {string} file
+ * @param {string} exportName
+ * @param {string[]} direct
+ * @param {Parameters<typeof indirectConsumers>[3]} graph
+ * @param {Parameters<typeof indirectConsumers>[4]} domains
+ */
+async function secondHop(root, loaded, file, exportName, direct, graph, domains) {
+  /** @type {Map<string, string[] | null>} */
+  const carried = new Map();
+  const requests = direct.map((consumer) => ({ file: consumer, target: file, names: [exportName] }));
+  for (const { adapter } of loaded) {
+    if (!adapter.exportsCarrying || !requests.length) continue;
+    for (const answer of await adapter.exportsCarrying(root, requests)) {
+      // several adapters: a definite answer wins over "can't tell"
+      if (!carried.has(answer.file) || carried.get(answer.file) === null) carried.set(answer.file, answer.exports);
+    }
+  }
+  return indirectConsumers(file, direct, carried, graph, domains);
 }

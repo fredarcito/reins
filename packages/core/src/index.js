@@ -6,7 +6,7 @@ export { BASELINE_VERSION, createBaseline, serializeBaseline, parseBaseline, emp
 export { compareIntegrity, checkIntegrity } from './check/integrity.js';
 export { REPORT_SCHEMA, formatText, formatJson } from './report/index.js';
 export { globToRegExp, matchesAny } from './glob.js';
-export { impactOf } from './impact/index.js';
+export { impactOf, indirectConsumers } from './impact/index.js';
 export {
   DOCTOR_RULES, runDoctor, parseDoctorConfig, DOCTOR_DEFAULTS, LEVELS, parseTriageLog, formatTriageLine, taskAnchor, taskState, scopeSignals, suggestLevel,
   uncoveredFolders, describeUncovered, UNCOVERED_FIX,

@@ -1,0 +1,154 @@
+{
+  "about": "Benchmark of `reins impact` on app/. Expectations were written before running it. affected: files whose type check or runtime behavior changes (impact: runtime, type or both). passThrough: re-export files on the path; they need no edit, so reporting them or not is fine. notAffected: files a reader might suspect; sharesFile: true means they import the target file (directly or through a barrel) but not the changed symbol, so only a symbol-level answer can leave them out.",
+  "cases": [
+    {
+      "id": "C01",
+      "title": "Direct relative import",
+      "target": "src/lib/slugify.ts",
+      "change": "slugify(title) gets a required second parameter `separator`.",
+      "changedSymbols": ["slugify"],
+      "affected": [
+        { "file": "src/app/blog/page.tsx", "impact": "runtime+type", "symbols": ["slugify"], "why": "calls slugify through '../../lib/slugify'" }
+      ],
+      "passThrough": [],
+      "notAffected": [
+        { "file": "src/app/blog/[slug]/page.tsx", "sharesFile": false, "why": "same route folder, but it uses dates, not slugify" }
+      ]
+    },
+    {
+      "id": "C02",
+      "title": "Transitive import (two hops)",
+      "target": "src/lib/currency.ts",
+      "change": "toCents rounds down (Math.floor) instead of to the nearest cent; the signature does not change.",
+      "changedSymbols": ["toCents"],
+      "affected": [
+        { "file": "src/lib/price.ts", "impact": "runtime", "symbols": ["toCents"], "why": "formatPrice calls toCents" },
+        { "file": "src/app/pricing/page.tsx", "impact": "runtime", "symbols": ["formatPrice"], "why": "renders formatPrice(19.995): $20.00 becomes $19.99. Two hops away, no type change" }
+      ],
+      "passThrough": [],
+      "notAffected": []
+    },
+    {
+      "id": "C03",
+      "title": "tsconfig aliases (@/ and a second alias)",
+      "target": "src/lib/auth/session.ts",
+      "change": "getSession returns { user: { id } } instead of { userId }; the Session type changes with it.",
+      "changedSymbols": ["getSession", "Session"],
+      "affected": [
+        { "file": "src/app/account/page.tsx", "impact": "runtime+type", "symbols": ["getSession"], "why": "imports '@/lib/auth/session' and reads session.userId" },
+        { "file": "src/app/api/me/route.ts", "impact": "runtime", "symbols": ["getSession"], "why": "imports '@auth/session'; it reads no field, so it still type-checks, but the JSON it returns changes shape" }
+      ],
+      "passThrough": [],
+      "notAffected": []
+    },
+    {
+      "id": "C04",
+      "title": "Barrel with named re-exports",
+      "target": "src/components/ui/Button.tsx",
+      "change": "Button's prop `label` is renamed to `children`.",
+      "changedSymbols": ["Button"],
+      "affected": [
+        { "file": "src/app/page.tsx", "impact": "runtime+type", "symbols": ["Button"], "why": "imports { Button } from '@/components/ui'" }
+      ],
+      "passThrough": [
+        { "file": "src/components/ui/index.ts", "why": "re-exports Button unchanged" }
+      ],
+      "notAffected": [
+        { "file": "src/app/about/page.tsx", "sharesFile": true, "why": "imports only { Card } from the same barrel" },
+        { "file": "src/app/status/page.tsx", "sharesFile": true, "why": "imports only { Badge } from the same barrel" },
+        { "file": "src/app/dashboard/page.tsx", "sharesFile": true, "why": "namespace import of the barrel; uses only ui.Card" }
+      ]
+    },
+    {
+      "id": "C05",
+      "title": "export * re-export and a namespace import",
+      "target": "src/components/ui/Badge.tsx",
+      "change": "Badge's prop `tone` is renamed to `status`.",
+      "changedSymbols": ["Badge"],
+      "affected": [
+        { "file": "src/app/status/page.tsx", "impact": "runtime+type", "symbols": ["Badge"], "why": "imports { Badge }, which the barrel re-exports with `export *`" }
+      ],
+      "passThrough": [
+        { "file": "src/components/ui/index.ts", "why": "`export * from './Badge'`" }
+      ],
+      "notAffected": [
+        { "file": "src/app/dashboard/page.tsx", "sharesFile": true, "why": "`import * as ui` but uses only ui.Card" },
+        { "file": "src/app/page.tsx", "sharesFile": true, "why": "imports only { Button }" },
+        { "file": "src/app/about/page.tsx", "sharesFile": true, "why": "imports only { Card }" }
+      ]
+    },
+    {
+      "id": "C06",
+      "title": "Dynamic import with a literal path (next/dynamic)",
+      "target": "src/components/Chart.tsx",
+      "change": "Chart's prop `points` is renamed to `series`.",
+      "changedSymbols": ["default"],
+      "affected": [
+        { "file": "src/app/reports/page.tsx", "impact": "runtime+type", "symbols": ["default"], "why": "dynamic(() => import('@/components/Chart')); the break shows only when the chunk loads" }
+      ],
+      "passThrough": [],
+      "notAffected": []
+    },
+    {
+      "id": "C07",
+      "title": "Dynamic import with a computed path",
+      "target": "src/locales/es.ts",
+      "change": "The message key `greeting` is renamed to `hello`.",
+      "changedSymbols": ["default"],
+      "affected": [
+        { "file": "src/lib/i18n.ts", "impact": "runtime", "symbols": ["default"], "why": "import(`../locales/${locale}`) loads it at run time; TypeScript types the module as any, so only runtime breaks" }
+      ],
+      "passThrough": [],
+      "notAffected": [
+        { "file": "src/locales/en.ts", "sharesFile": false, "why": "sibling locale, not changed" }
+      ]
+    },
+    {
+      "id": "C08",
+      "title": "Type-only imports next to a runtime import of the same file",
+      "target": "src/features/orders/types.ts",
+      "change": "Order's field `total` is renamed to `amount` (a type change; no runtime code in types.ts changes).",
+      "changedSymbols": ["Order"],
+      "affected": [
+        { "file": "src/features/orders/OrderTable.tsx", "impact": "type", "symbols": ["Order"], "why": "`import type { Order }` and reads order.total; erased at runtime" }
+      ],
+      "passThrough": [
+        { "file": "src/features/orders/index.ts", "why": "re-exports OrderTable, whose props type changes. Added on 2026-12-20, after the first runs, when impact gained a second hop: the original expectations only looked at direct importers" }
+      ],
+      "notAffected": [
+        { "file": "src/features/orders/OrderLineRow.tsx", "sharesFile": true, "why": "`import { type OrderLine }`: another type of the same file" },
+        { "file": "src/features/orders/StatusFilter.tsx", "sharesFile": true, "why": "imports only the runtime value ORDER_STATUSES" }
+      ]
+    },
+    {
+      "id": "C09",
+      "title": "Two exports of one file, different consumers",
+      "target": "src/lib/dates.ts",
+      "change": "formatDate gets a required second parameter `locale`.",
+      "changedSymbols": ["formatDate"],
+      "affected": [
+        { "file": "src/app/blog/[slug]/page.tsx", "impact": "runtime+type", "symbols": ["formatDate"], "why": "calls formatDate" }
+      ],
+      "passThrough": [],
+      "notAffected": [
+        { "file": "src/app/api/events/route.ts", "sharesFile": true, "why": "imports only parseDate from the same file" }
+      ]
+    },
+    {
+      "id": "C10",
+      "title": "Renamed and default re-exports through a domain's public API",
+      "target": "src/features/billing/tax.ts",
+      "change": "computeTax(subtotal) becomes computeTax(subtotal, rate).",
+      "changedSymbols": ["computeTax"],
+      "affected": [
+        { "file": "src/app/checkout/page.tsx", "impact": "runtime+type", "symbols": ["tax"], "why": "imports { tax }, which the barrel re-exports as `computeTax as tax`" }
+      ],
+      "passThrough": [
+        { "file": "src/features/billing/index.ts", "why": "re-exports computeTax as tax" }
+      ],
+      "notAffected": [
+        { "file": "src/app/invoices/page.tsx", "sharesFile": true, "why": "imports only { InvoiceCard } (a default re-export) from the same barrel" }
+      ]
+    }
+  ]
+}
