@@ -1,7 +1,7 @@
-// prepareCheckout: makes a bare checkout of another commit (a git worktree) resolvable, without installing anything.
-// It mirrors every node_modules of the main checkout entry by entry. Workspace links (a symlink whose target is
-// a package inside the repo) are recreated relative to the checkout, so they resolve to its own copy (the other
-// commit's code). Everything else points by absolute path at the main checkout's install.
+// prepareCheckout: makes a copy of the repo without its packages resolvable, without installing anything: a checkout of
+// another commit (a git worktree), or what is staged. It mirrors every node_modules of the main checkout entry by entry.
+// Workspace links (a symlink whose target is a package inside the repo) are recreated relative to the copy, so they
+// resolve to its own code. Everything else points by absolute path at the main checkout's install.
 import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, statSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 
@@ -18,7 +18,7 @@ export function prepareCheckout(checkoutDir, repoRoot) {
   const root = realpathSync(repoRoot);
   const checkout = realpathSync(checkoutDir);
   if (existsSync(path.join(root, '.pnp.cjs')) || existsSync(path.join(root, '.pnp.js'))) {
-    warnings.push('Yarn Plug\'n\'Play (no node_modules): the base graph is unsupported, imports between packages may look new.');
+    warnings.push('Yarn Plug\'n\'Play has no node_modules, so in a copy of the repo (the base of a pull request, what is staged) imports between its packages are not followed.');
     return { warnings };
   }
   let failed = 0;
@@ -27,7 +27,7 @@ export function prepareCheckout(checkoutDir, repoRoot) {
     if (!existsSync(parent)) continue; // the package does not exist at that commit
     mirror(path.join(root, relativeDir), path.join(checkout, relativeDir), root, checkout, () => failed++);
   }
-  if (failed) warnings.push(`${failed} node_modules entries could not be read or linked: imports through them may look new.`);
+  if (failed) warnings.push(`${failed} node_modules entries could not be read or linked, so imports through them are not followed in a copy of the repo (the base of a pull request, what is staged).`);
   return { warnings };
 }
 

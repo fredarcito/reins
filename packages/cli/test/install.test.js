@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
-import { cli, exampleRepo, git } from './helpers.js';
+import { addHookLine, endsBeforeReins, moveHookLine } from '../src/git-hook.js';
+import { cli, exampleRepo, git, tempDir } from './helpers.js';
 
 const read = (dir, f) => readFileSync(path.join(dir, f), 'utf8');
 const write = (dir, f, text) => {
@@ -42,7 +43,122 @@ test('pre-commit hook: runs the installed copy and never npx; without an install
   executable('node_modules/.bin/reins', 'echo "installed copy: $*"; exit 1');
   const installed = commit();
   assert.equal(installed.status, 1, 'the result of the check is the result of the hook');
-  assert.equal(installed.stdout, 'installed copy: check --files src/new.js\n');
+  assert.equal(installed.stdout, 'installed copy: check --staged\n');
+
+  executable('node_modules/.bin/reins', 'exit 0');
+  assert.deepEqual([commit().status, commit().stderr], [0, '']);
+  executable('node_modules/.bin/reins', 'case "$*" in *--help*) echo "  --files <a,b>"; exit 0;; *) echo "Unknown option" >&2; exit 2;; esac');
+  const older = commit();
+  assert.equal(older.status, 2);
+  assert.match(older.stderr, /The reins installed here is older than this repo's hook, so the staged files were not checked\.\nFix: install the repo's dependencies/);
+  executable('node_modules/.bin/reins', 'case "$*" in *--help*) echo "  --staged"; exit 0;; *) echo "bad plan" >&2; exit 2;; esac');
+  assert.equal(commit().stderr, 'bad plan\n', 'any other problem is explained by reins itself');
+});
+
+test('pre-commit hook: a git app without Node in its PATH: finds an installed one, 22 or later, or says what to do', () => {
+  const dir = huskyRepo();
+  write(dir, 'src/new.js', 'export const a = 1;\n');
+  git(dir, 'add', 'src/new.js');
+  const executable = (file, text) => {
+    write(dir, file, text);
+    chmodSync(path.join(dir, file), 0o755);
+  };
+  executable('node_modules/.bin/reins', '#!/usr/bin/env node\nconsole.log(`checked with ${process.execPath}`);\n');
+  // only git, sh and the basic tools: no Node, wherever this machine has it
+  mkdirSync(path.join(dir, 'tools'));
+  for (const tool of ['sh', 'git', 'env', 'grep']) symlinkSync(spawnSync('sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).stdout.trim(), path.join(dir, 'tools', tool));
+  const script = readFileSync(fileURLToPath(new URL('../../../templates/.reins/hooks/pre-commit.sh', import.meta.url)), 'utf8').replace(' /opt/homebrew/bin /usr/local/bin', '');
+  write(dir, 'hook.sh', script);
+  const commit = (env = {}) => spawnSync('/bin/sh', ['hook.sh'], { cwd: dir, encoding: 'utf8', env: { HOME: path.join(dir, 'home'), PATH: path.join(dir, 'tools'), ...env } });
+
+  const missing = commit();
+  assert.equal(missing.status, 1);
+  assert.equal(missing.stdout, '');
+  assert.match(missing.stderr, /^This git app can't find Node 22 or later, so the staged files were not checked\.\nFix: commit from a terminal, or add Node's folder to the PATH .+\n$/, 'and nothing else, like the shell naming the folders it tried');
+
+  const nodeAt = (folder) => {
+    mkdirSync(path.join(dir, folder), { recursive: true });
+    symlinkSync(process.execPath, path.join(dir, folder, 'node'));
+  };
+  for (const version of ['18.20.0', '21.7.3']) { // runs the code it is given as if it had that version
+    executable(`home/.nvm/versions/node/v${version}/bin/node`, `#!/bin/sh\nexec '${process.execPath}' -e 'eval(process.argv[1].replaceAll("process.versions.node", "\\"${version}\\""))' "$2"\n`);
+    assert.equal(commit().status, 1, 'an older Node does not count');
+  }
+  nodeAt('home/.nvm/versions/node/v22.4.0/bin');
+  assert.deepEqual([commit().status, commit().stdout], [0, `checked with ${process.execPath}\n`]);
+  nodeAt('elsewhere/versions/node/v24.0.0/bin');
+  rmSync(path.join(dir, 'home'), { recursive: true });
+  assert.equal(commit({ NVM_DIR: path.join(dir, 'elsewhere') }).status, 0);
+  nodeAt('home/Library/Application Support/fnm/aliases/default/bin');
+  assert.equal(commit().status, 0, 'a folder with a space');
+});
+
+test('husky: reins\' line goes where it runs, and a line that never ran is moved', () => {
+  const line = 'sh .reins/hooks/pre-commit.sh';
+  const stops = `${line} || exit $?`;
+  const added = {
+    'npm test\n': `npm test\n${line}\n`,
+    'npm test': `npm test\n${line}\n`,
+    '': `${line}\n`,
+    '\n\n': `${line}\n`,
+    'npm test\nexit 0\n': `npm test\n${stops}\nexit 0\n`,
+    '#!/bin/sh\nexec npx lint-staged\n# the end\n\n': `#!/bin/sh\n${stops}\nexec npx lint-staged\n# the end\n\n`,
+    'exec >&2\n': `exec >&2\n${line}\n`, // only redirects: what follows still runs
+    'exec 1>&2\n': `exec 1>&2\n${line}\n`,
+    'if [ "$CI" ]; then\n  exit 0\nfi\nnpm test\n': `if [ "$CI" ]; then\n  exit 0\nfi\nnpm test\n${line}\n`,
+    'npm run exit-interview\n': `npm run exit-interview\n${line}\n`,
+    'npm test\n  exit 0\n': `npm test\n${stops}\n  exit 0\n`,
+    'npm test || \\\n  exit 1\n': `npm test || \\\n  exit 1\n${line}\n`, // one command in two lines
+    'npm test ||\n  # give up\n  exit 1\n': `npm test ||\n  # give up\n  exit 1\n${line}\n`,
+    'npm test\nexit $?\n': `npm test\n[ $? = 0 ] && ${line}\nexit $?\n`,
+    'npm test\nexit # the result of the tests\n': `npm test\n[ $? = 0 ] && ${line}\nexit # the result of the tests\n`,
+    'npm test\ncode=$?\nexit $code\n': `npm test\ncode=$?\n${stops}\nexit $code\n`,
+  };
+  for (const [hook, expected] of Object.entries(added)) {
+    assert.equal(addHookLine(hook), expected, JSON.stringify(hook));
+    assert.equal(endsBeforeReins(expected), false, JSON.stringify(expected));
+  }
+  const dead = { [`npm test\nexit 0\n${line}\n`]: `npm test\n${stops}\nexit 0\n`, [`exec npx lint-staged\n\n# reins\n${line}\n`]: `${stops}\nexec npx lint-staged\n\n# reins\n` };
+  for (const [hook, expected] of Object.entries(dead)) {
+    assert.equal(endsBeforeReins(hook), true, JSON.stringify(hook));
+    assert.equal(moveHookLine(hook), expected);
+  }
+});
+
+test('husky: what fails stops the commit, reins or the team\'s own command, also without Husky\'s `sh -e`', () => {
+  const dir = tempDir();
+  const run = (options) => spawnSync('sh', [...options, 'hook'], { cwd: dir, encoding: 'utf8' });
+  const results = (team, reins) => {
+    write(dir, 'team.sh', `exit ${team}\n`);
+    write(dir, '.reins/hooks/pre-commit.sh', `echo checked; exit ${reins}\n`);
+  };
+  for (const hook of ['sh team.sh\n', 'sh team.sh || \\\n  exit 1\n', 'sh team.sh\nexit $?\n', 'sh team.sh\nexit\n', 'sh team.sh\ncode=$?\nexit $code\n', 'sh team.sh || exit 1\nexit 0\n', 'sh team.sh || exit 1\nexec true\n']) {
+    for (const [options, husky] of [[['-e'], true], [[], false]]) {
+      write(dir, 'hook', addHookLine(hook, { husky }));
+      const name = `${JSON.stringify(hook)} with sh ${options.join(' ')}`;
+      results(0, 0);
+      assert.deepEqual([run(options).status, run(options).stdout], [0, 'checked\n'], name);
+      results(0, 1);
+      assert.notEqual(run(options).status, 0, `${name}: reins fails`);
+      results(1, 0);
+      assert.notEqual(run(options).status, 0, `${name}: the team's command fails`);
+    }
+  }
+});
+
+test('install on a Husky hook that ends with exit: adds the line above it, or moves the one an older reins wrote below', async () => {
+  const line = 'sh .reins/hooks/pre-commit.sh';
+  const dir = huskyRepo();
+  write(dir, '.husky/pre-commit', 'npm test\nexit 0\n');
+  const first = await cli(dir, ['install']);
+  assert.match(first.stdout, /pre-commit hook: added to \.husky\/pre-commit \(Husky\)/);
+  assert.equal(read(dir, '.husky/pre-commit'), `npm test\n${line} || exit $?\nexit 0\n`);
+  assert.match((await cli(dir, ['install'])).stdout, /\.husky\/pre-commit already runs reins/);
+
+  write(dir, '.husky/pre-commit', `npm test\nexit 0\n${line}\n`);
+  const repaired = await cli(dir, ['install']);
+  assert.match(repaired.stdout, /pre-commit hook: moved reins' line in \.husky\/pre-commit above the one that ends the hook, where it never ran/);
+  assert.equal(read(dir, '.husky/pre-commit'), `npm test\n${line} || exit $?\nexit 0\n`);
 });
 
 test('husky repo: sources, .gitignore, script, hook, CI workflow and sync, in one go', async () => {

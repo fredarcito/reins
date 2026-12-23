@@ -9,6 +9,7 @@ import {
 import { ARCHITECTURE_FILE, REINS_DIR, CliError } from './context.js';
 import { analyze, knownRulesOf } from './commands/check.js';
 import { comparison } from './base.js';
+import { cleaningUp } from './cleanup.js';
 
 export const TMP_DIR = `${REINS_DIR}/tmp`;
 const CHECKOUT_PREFIX = 'pr-map-base-';
@@ -98,14 +99,7 @@ export async function withCheckout(root, commit, fn) {
     drop(dir);
     tryGit(root, ['worktree', 'prune']);
   };
-  const handlers = ['SIGINT', 'SIGTERM'].map((sig) => [sig, () => { remove(); process.kill(process.pid, sig); }]);
-  for (const [sig, h] of handlers) process.once(sig, h);
-  try {
-    return await fn(dir);
-  } finally {
-    for (const [sig, h] of handlers) process.removeListener(sig, h);
-    remove();
-  }
+  return cleaningUp(remove, () => fn(dir));
 }
 
 /** Parsed architecture.yml text; null when it can't be read. */

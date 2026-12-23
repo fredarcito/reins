@@ -20,6 +20,7 @@ Keeps the generated files of a repo (rules and notes index in AGENTS.md, `.reins
 - 2026-11-08: Cursor runs the hooks in `.claude/settings.json` (VERIFIED P12), so there is no Cursor adapter; `sync` only adds a no-op `sessionStart` to `.cursor/hooks.json` (`CURSOR_HOOKS`, `mergeCursorHooks`, owned entries in the manifest's `cursor`), because Cursor requests session start only when a native hook defines it. Calling reins there would run resume twice.
 - 2026-12-22: the Claude hooks call reins at `"${CLAUDE_PROJECT_DIR%%/.claude/worktrees/*}"/node_modules/.bin/reins` (`CLAUDE_REINS`): `claude --worktree` starts in a worktree without node_modules, and there every hook failed. `sync` replaces the old command in `.claude/settings.json`.
 - 2026-11-14: Codex: `sync` writes `.codex/hooks.json` (`CODEX_HOOKS`, `mergeHookEntries` shared with settings.json, on with `.codex/` or `--codex`); unverified with Codex.
+- 2026-12-23: `sync` also replaces `.reins/hooks/pre-commit.sh` when its text is one reins shipped (`isFormerScript`); an edited one is kept, with a warning when it still reads the disk. Not in `--local`. `check --staged` runs `sync` on a copy with only what `isSynced` names, and `repo` says where git is: a new place `sync` reads goes in `isSynced`.
 
 ## Traps
 - `legacy-defaults.json` is frozen history: never add new core versions to it; the current core is compared at runtime.

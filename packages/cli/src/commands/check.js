@@ -5,17 +5,19 @@ import path from 'node:path';
 import { parseDocument } from 'yaml';
 import {
   CORE_RULES, adapterNamesOf, parseConfig, ConfigError, runCheck, normalizeGraph, validateEdges,
-  parseBaseline, emptyBaseline, createBaseline, serializeBaseline, checkIntegrity, formatText, formatJson,
+  parseBaseline, emptyBaseline, createBaseline, serializeBaseline, checkIntegrity, planFit, formatText, formatJson,
 } from '@agentreins/core';
 import { resolveAdapter } from '../adapter.js';
 import { comparison } from '../base.js';
 import { ARCHITECTURE_FILE, BASELINE_FILE, CliError, isGitRepo, toRepoPath } from '../context.js';
-import { sync as runSync, MANIFEST_FILE } from '../sync/index.js';
+import { isSynced, sync as runSync, MANIFEST_FILE } from '../sync/index.js';
 import { computeCoverage, formatCoverage } from '../coverage.js';
 import { conventions, presetsOf } from '../init/conventions.js';
+import { indexNames, linkMissing, stagedChange, withStagedCopy } from '../staged.js';
 import { doctorResult, readyToClose } from './doctor.js';
 
 export const options = {
+  staged: { type: 'boolean' },
   files: { type: 'string', multiple: true },
   json: { type: 'boolean' },
   base: { type: 'string' },
@@ -30,7 +32,9 @@ Checks the architecture rules of .reins/architecture.yml. Only violations that a
 .reins/baseline.json fail (exit code 1).
 
 Options:
-  --files <a,b>        Only report violations involving these files (pre-commit hook). Repeatable
+  --staged             Check what \`git commit\` is about to record: the staged content, not the files on disk. Only
+                       reports violations involving staged files (what the pre-commit hook runs)
+  --files <a,b>        Only report violations involving these files. Repeatable
   --json               JSON output for agents and tools
   --base <ref>         Compare the integrity rule with this branch (default: where this branch started, then
                        $REINS_BASE, $GITHUB_BASE_REF, base: in architecture.yml, origin/HEAD, origin/main, main)
@@ -47,14 +51,16 @@ Options:
  * Loads config + adapters and computes every violation. Shared by `check`, `init`, `impact`, `notes` and the PR map.
  * @param {string} root
  * @param {{ searchPaths?: string[] }} adapterOpts
- * @param {{ configText?: string, loaded?: LoadedAdapter[], config?: import('@agentreins/core').Config }} [over]
- *   `configText`: use this architecture.yml text instead of the file. `loaded` + `config`: analyze `root` with adapters and
- *   config that are already loaded (the PR map's base checkout must use the head's adapters, never the ones inside the checkout)
+ * @param {{ configText?: string, folder?: string, entries?: import('../staged.js').IndexEntry[], loaded?: LoadedAdapter[], config?: import('@agentreins/core').Config }} [over]
+ *   `configText`: use this architecture.yml text instead of the file. `folder` + `entries`: analyze this copy of what is
+ *   staged (its plan, its files) with the adapters installed in `root`. `loaded` + `config`: analyze `root` with adapters and config
+ *   that are already loaded (the PR map's base checkout must use the head's adapters, never the ones inside the checkout)
  * @returns {Promise<{ config: import('@agentreins/core').Config, loaded: LoadedAdapter[], graph: ReturnType<typeof normalizeGraph>, extra: any[] }>}
  */
 export async function analyze(root, adapterOpts, over = {}) {
   if (over.loaded && over.config) return analyzeWith(root, over.loaded, over.config);
-  const file = path.join(root, ARCHITECTURE_FILE);
+  const folder = over.folder ?? root;
+  const file = path.join(folderWith(ARCHITECTURE_FILE, folder, root), ARCHITECTURE_FILE);
   if (over.configText === undefined && !existsSync(file)) {
     throw new CliError(`${ARCHITECTURE_FILE} not found. Run \`reins init\` to draft it.`);
   }
@@ -71,8 +77,18 @@ export async function analyze(root, adapterOpts, over = {}) {
     if (e instanceof ConfigError) throw new CliError(e.message);
     throw e;
   }
-  return analyzeWith(root, loaded, config);
+  const problems = [];
+  if (folder !== root) {
+    for (const { adapter } of loaded) problems.push(...((await adapter.prepareCheckout?.(folder, root))?.warnings ?? []));
+    problems.push(...linkMissing(root, folder, over.entries ?? []));
+  }
+  const analysis = await analyzeWith(folder, loaded, config);
+  analysis.graph.warnings.unshift(...problems);
+  return analysis;
 }
+
+/** `folder` when it has the file, else `root`: a plan or a baseline nobody has added to git yet is only on disk. */
+const folderWith = (file, folder, root) => (existsSync(path.join(folder, file)) ? folder : root);
 
 /** The architecture.yml text as plain data, or null when it is not valid YAML (parseConfig then reports why). */
 function parseYaml(text) {
@@ -176,18 +192,109 @@ function readyAfterCheck(root, env) {
   }
 }
 
+/** Parts of the plan named in one warning; the rest are counted (`--coverage` lists them all). */
+const MAX_NAMED_PARTS = 5;
+
+/**
+ * What to say when a part of the plan has no files: its rules can't fail, so a pass would hide that nothing was checked.
+ * @param {import('@agentreins/core').PlanFit} fit
+ * @param {string[]} files every file the adapters read
+ * @returns {string | null}
+ */
+export function planWarning({ active, covered, empty }, files) {
+  if (!active) return null;
+  if (!covered && !empty.length) {
+    return files.length ? `${ARCHITECTURE_FILE} has no layers and no domains, so layer-direction and domain-boundary checked nothing. Add the ones this repo has, or turn both rules off.` : null;
+  }
+  if (!empty.length) return null;
+  const named = empty.slice(0, MAX_NAMED_PARTS).map((part) => `${part.kind} "${part.name}" (${part.paths.join(', ')})`).join(', ');
+  const parts = `${named}${empty.length > MAX_NAMED_PARTS ? ` and ${empty.length - MAX_NAMED_PARTS} more` : ''}`;
+  return `${empty.length === 1 ? '1 part' : `${empty.length} parts`} of ${ARCHITECTURE_FILE} ${empty.length === 1 ? 'has' : 'have'} no files, so nothing in ${empty.length === 1 ? 'it' : 'them'} is checked: ${parts}. ` +
+    'If a folder was renamed or moved, update its path there; `reins check --coverage` shows what each part covers.';
+}
+
+/**
+ * Where `check` looks.
+ * @typedef {object} Source
+ * @property {string} folder        the repo, or a temporary copy of what is staged
+ * @property {string[]} [files]     only report violations involving these
+ * @property {import('../staged.js').IndexEntry[]} [entries]  what the commit will have: imports written in any other file are left out
+ * @property {string[]} [changedOnDisk]  staged files that are different on disk
+ * @property {string} [scope]       what the summary says was checked, when it was not everything
+ * @property {string[]} [warnings]
+ */
+
 /**
  * @param {{ root: string, cwd: string, values: Record<string, any>, out: (s: string) => void, err: (s: string) => void,
  *   adapterSearchPaths?: string[], env?: NodeJS.ProcessEnv }} ctx
  * @returns {Promise<number>}
  */
 export async function check(ctx) {
-  const { root, cwd, values, out, err } = ctx;
-  const files = values.files?.flatMap((f) => f.split(',')).map((f) => f.trim()).filter(Boolean).map((f) => toRepoPath(root, cwd, f));
-  if (values['update-baseline'] && files) throw new CliError('--update-baseline needs the whole project: run it without --files.');
+  const { root, cwd, values, out } = ctx;
+  if (!values.staged) {
+    const files = values.files?.flatMap((f) => f.split(',')).map((f) => f.trim()).filter(Boolean).map((f) => toRepoPath(root, cwd, f));
+    if (values['update-baseline'] && files) throw new CliError('--update-baseline needs the whole project: run it without --files.');
+    return checkFrom(ctx, { folder: root, files });
+  }
 
-  const { config, loaded, graph, extra } = await analyze(root, { searchPaths: ctx.adapterSearchPaths });
-  const warnings = [...graph.warnings];
+  const other = ['files', 'update-baseline', 'coverage'].find((option) => values[option]);
+  if (other) throw new CliError(`Use either --staged or --${other}, not both.`);
+  const { files, entries, changedOnDisk } = stagedChange(root);
+  if (!files.length && !values.json) {
+    out('reins check: nothing staged to check.');
+    return 0;
+  }
+  // the files on disk are faster, and they have what git ignores (generated code); they are right when they are as staged
+  const onDisk = { folder: root, files, entries, scope: 'staged files only' };
+  if (!changedOnDisk.length) return checkFrom(ctx, onDisk);
+  return withStagedCopy(root, entries.filter(({ leftOut }) => !leftOut), (folder, problem) => checkFrom(ctx, folder
+    ? { folder, files, entries, changedOnDisk, scope: 'staged files only, as they are staged: some are different on disk' }
+    : { ...onDisk, warnings: [`What is staged could not be copied (${problem}), so the files on disk were checked, and some are different.`] }));
+}
+
+/**
+ * What the commit will have: a file git ignores or nobody has staged is not part of it, only its importers are checked.
+ * @param {{ graph: ReturnType<typeof normalizeGraph>, extra: any[] }} analysis
+ * @param {string[]} files staged files
+ * @param {import('../staged.js').IndexEntry[]} entries
+ */
+function onlyIndexed({ graph, extra }, files, entries) {
+  const nameInIndex = indexNames(entries.map(({ file }) => file));
+  const isIndexed = (file) => nameInIndex(file) !== null;
+  const staged = new Set(files);
+  const known = graph.files.filter(isIndexed);
+  return {
+    graph: { ...graph, files: known, edges: graph.edges.filter((edge) => isIndexed(edge.from)) },
+    extra: extra.filter((violation) => isIndexed(violation.from)),
+    // the disk may spell a staged name in another way
+    files: [...new Set([...files, ...known.filter((file) => staged.has(nameInIndex(file)))])],
+  };
+}
+
+/**
+ * The generated files that are not as `sync` writes them. A commit is judged by what it will have: one that is old or
+ * missing there counts, whatever the disk has.
+ * @param {string} root
+ * @param {import('../staged.js').IndexEntry[]} [entries] what the commit will have
+ * @returns {Promise<{ divergences: string[], ignored: string[] }>}
+ */
+async function outOfSync(root, entries) {
+  if (!entries) return runSync(root, { check: true });
+  return withStagedCopy(root, entries.filter(({ file }) => isSynced(file)), (folder) => runSync(folder ?? root, { check: true, repo: root }));
+}
+
+/**
+ * @param {Parameters<typeof check>[0]} ctx
+ * @param {Source} source
+ * @returns {Promise<number>}
+ */
+async function checkFrom(ctx, source) {
+  const { root, values, out } = ctx;
+  const { folder, entries } = source;
+  const analysis = await analyze(root, { searchPaths: ctx.adapterSearchPaths }, { folder, entries });
+  const { config, loaded } = analysis;
+  const { graph, extra, files } = entries ? onlyIndexed(analysis, source.files, entries) : { ...analysis, files: source.files };
+  const warnings = [...(source.warnings ?? []), ...graph.warnings];
 
   if (values.coverage) {
     const lang = conventions(presetsOf(loaded, root, config.preset).map((p) => p.preset));
@@ -210,7 +317,13 @@ export async function check(ctx) {
     return 0;
   }
 
-  const { baseline, missing } = readBaseline(root);
+  // every file, also the ones git ignores: a layer of generated code is not an empty one
+  const fit = planFit(config, analysis.graph.files);
+  const uncovered = planWarning(fit, analysis.graph.files);
+  // a plan without layers or domains is no news in a commit: there, only the result line says it
+  if (uncovered && (fit.empty.length || !entries)) warnings.push(uncovered);
+
+  const { baseline, missing } = readBaseline(folderWith(BASELINE_FILE, folder, root));
   if (missing) warnings.push(`${BASELINE_FILE} not found: every violation counts as new. Run \`reins init\` or \`reins check --update-baseline\`.`);
 
   const integrityRule = config.rules.integrity;
@@ -223,16 +336,18 @@ export async function check(ctx) {
       warnings.push(...cmp.warnings);
       const baseRef = values.base ?? cmp.ref;
       if (!cmp.commit && !baseRef) warnings.push('No base branch found (tried origin/HEAD, origin/main, main…): the integrity rule was skipped. Pass --base <ref>.');
-      else integrity.push(...checkIntegrity({ repoRoot: root, baseRef: baseRef ?? 'HEAD', since: cmp.commit ?? undefined, label: cmp.label, architectureFile: ARCHITECTURE_FILE, baselineFile: BASELINE_FILE, severity: /** @type {'error'|'warn'} */ (integrityRule.severity) }));
+      else integrity.push(...checkIntegrity({ repoRoot: root, currentRoot: folder, baseRef: baseRef ?? 'HEAD', since: cmp.commit ?? undefined, label: cmp.label, architectureFile: ARCHITECTURE_FILE, baselineFile: BASELINE_FILE, severity: /** @type {'error'|'warn'} */ (integrityRule.severity) }));
     }
   }
 
   // integrity of generated files: only once reins sync has been adopted (a manifest exists)
-  if (integrityRule && integrityRule.severity !== 'off' && existsSync(path.join(root, MANIFEST_FILE))) {
-    const { divergences, ignored } = runSync(root, { check: true });
+  const adopted = entries ? entries.some(({ file }) => file === MANIFEST_FILE) : existsSync(path.join(root, MANIFEST_FILE));
+  if (integrityRule && integrityRule.severity !== 'off' && adopted) {
+    const { divergences, ignored } = await outOfSync(root, entries);
     // gitignored generated files (say .claude/) are this machine's, not the PR's: a plain warning, and none in CI,
-    // where nobody uses them and a findings line on every PR would teach people to skip integrity warnings
-    if (ignored.length && !ctx.env?.CI) {
+    // where nobody uses them and a findings line on every PR would teach people to skip integrity warnings, or for a
+    // commit, which can't have them
+    if (ignored.length && !entries && !ctx.env?.CI) {
       warnings.push(`${ignored.length} generated file(s) the repo gitignores are missing or out of date on this machine (${ignored[0]}${ignored.length > 1 ? ', …' : ''}): run \`npx @agentreins/cli sync --local\` (installing dependencies does it once \`reins sync\` has added it to package.json).`);
     }
     for (const d of divergences) {
@@ -247,7 +362,12 @@ export async function check(ctx) {
   const result = runCheck({ edges: graph.edges, config, baseline, extra: [...extra, ...integrity], files });
   if (values.json) out(formatJson(result, { warnings }));
   else {
-    out(formatText(result, { verbose: values.verbose, warnings }));
+    out(formatText(result, { verbose: values.verbose, warnings, scope: source.scope, uncovered: Boolean(uncovered) && !fit.covered }));
+    const different = new Set(source.changedOnDisk);
+    const found = result.violations.filter((violation) => violation.status === 'new' && violation.severity === 'error');
+    if (found.some(({ from, to, files: cycle = [] }) => [from, to, ...cycle].some((file) => different.has(file)))) {
+      out('Already fixed on disk? Stage the fix with `git add` and commit again.');
+    }
     if (result.ok && !files) {
       const ready = readyAfterCheck(root, ctx.env ?? process.env);
       if (ready) out(ready);

@@ -75,12 +75,12 @@ test('prepareCheckout: skips .bin, packages that do not exist at that commit, an
   assert.doesNotThrow(() => prepareCheckout(checkout, main), 'running it twice is harmless');
 });
 
-test('prepareCheckout: Yarn Plug\'n\'Play has no node_modules: it warns that the base graph is unsupported and links nothing', () => {
+test('prepareCheckout: Yarn Plug\'n\'Play has no node_modules: it warns that imports between packages are not followed, and links nothing', () => {
   const { main, checkout } = setup();
   writeFileSync(path.join(main, '.pnp.cjs'), '');
   const { warnings } = prepareCheckout(checkout, main);
   assert.equal(warnings.length, 1);
-  assert.match(warnings[0], /Plug'n'Play.*base graph is unsupported/);
+  assert.match(warnings[0], /Plug'n'Play has no node_modules, so in a copy of the repo .* imports between its packages are not followed/);
   assert.ok(!existsSync(path.join(checkout, 'node_modules')));
 });
 

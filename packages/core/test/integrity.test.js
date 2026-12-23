@@ -71,6 +71,16 @@ test('checkIntegrity compares the working tree with the merge base of the base r
   assert.equal(run().length, 2);
 });
 
+test('checkIntegrity reads the current files from another folder: the copy of what is staged', () => {
+  const { dir } = repo();
+  const copy = mkdtempSync(path.join(tmpdir(), 'reins-integrity-copy-'));
+  mkdirSync(path.join(copy, '.reins'));
+  writeFileSync(path.join(copy, files.architecture), 'version: 1\n');
+  writeFileSync(path.join(copy, files.baseline), bl('k1', 'k2'));
+  const found = checkIntegrity({ repoRoot: dir, currentRoot: copy, baseRef: 'main', architectureFile: files.architecture, baselineFile: files.baseline, severity: 'warn' });
+  assert.deepEqual(found.map((violation) => violation.message.match(/: (k\d)/)?.[1]), ['k2']);
+});
+
 test('checkIntegrity warns when the base ref does not exist', () => {
   const { dir } = repo();
   const [v] = checkIntegrity({ repoRoot: dir, baseRef: 'origin/nope', architectureFile: files.architecture, baselineFile: files.baseline, severity: 'error' });

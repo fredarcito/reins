@@ -11,6 +11,8 @@ Language adapter for JavaScript/TypeScript repos (Vite + React, Next app and pag
 - `src/index.js`: the adapter object (`name: 'js'`, `contract`, `detect`, `graph`, `rules`, `evaluate`, presets).
 - `src/graph.js`: runs dependency-cruiser, filters to local files, classifies edge kinds, computes entries, collects warnings.
 - `src/aliases.js`: reads aliases from tsconfig/jsconfig `paths`/`baseUrl` (following `extends`/`references`) and `vite.config.*` `resolve.alias`, as text.
+- `src/links.js` (2026-12-23): `namesInRepo`: a file reached through a link that leaves the repo keeps the link's name; any other file outside is a package. `check --staged` needs it: its copy links ignored code.
+- `src/checkout.js`: `prepareCheckout`.
 - Two areas have their own note in `.reins/notes/adapter-js/`: `presets` (also what detects the framework) and `exports` (names through barrels, source text, the Next rule).
 
 ## How it works

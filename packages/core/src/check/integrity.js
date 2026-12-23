@@ -80,18 +80,19 @@ export function compareIntegrity({ base, head, files, baseLabel, severity }) {
 /**
  * Reads the files from disk and from git and compares them.
  * When architecture.yml / baseline.json don't exist at the base (first adoption), there is nothing to compare.
- * @param {{ repoRoot: string, baseRef: string, since?: string, label?: string, architectureFile: string, baselineFile: string, severity: 'error'|'warn' }} opts
+ * @param {{ repoRoot: string, currentRoot?: string, baseRef: string, since?: string, label?: string, architectureFile: string, baselineFile: string, severity: 'error'|'warn' }} opts
  *   architectureFile / baselineFile are repo-relative POSIX paths. `since`: the commit to compare with, when the caller
  *   already knows it (the branch start); otherwise the merge base with `baseRef`. `label` names it in messages.
+ *   `currentRoot`: where the current files are, when it is not the repo itself (the staged copy).
  * @returns {import('./shared.js').Violation[]}
  */
-export function checkIntegrity({ repoRoot, baseRef, since, label, architectureFile, baselineFile, severity }) {
+export function checkIntegrity({ repoRoot, currentRoot = repoRoot, baseRef, since, label, architectureFile, baselineFile, severity }) {
   const commit = since ?? mergeBase(repoRoot, baseRef);
   if (!commit) {
     return [{ rule: id, severity: 'warn', key: `${id}|noBase|${baseRef}`, from: baseRef,
       message: render(MESSAGES.noBase.message, { base: baseRef }), fix: render(MESSAGES.noBase.fix, { base: baseRef }) }];
   }
-  const read = (f) => (existsSync(path.join(repoRoot, f)) ? readFileSync(path.join(repoRoot, f), 'utf8') : null);
+  const read = (f) => (existsSync(path.join(currentRoot, f)) ? readFileSync(path.join(currentRoot, f), 'utf8') : null);
   return compareIntegrity({
     base: { architecture: showFile(repoRoot, commit, architectureFile), baseline: showFile(repoRoot, commit, baselineFile) },
     head: { architecture: read(architectureFile), baseline: read(baselineFile) },

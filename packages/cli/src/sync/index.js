@@ -17,6 +17,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, statSync, 
 import path from 'node:path';
 import { countLines, DOCTOR_DEFAULTS, notePurpose, parentNoteFile, parseFrontmatter } from '@agentreins/core';
 import { ARCHITECTURE_FILE, REINS_DIR, runScriptCommand } from '../context.js';
+import { checksFilesOnDisk, endsBeforeReins, HOOK_FILE, HUSKY_FILE, isFormerScript } from '../git-hook.js';
 import { ignoredPaths, loadNotes, readDoctorConfig, readText } from '../project.js';
 import { readTemplate, renderAgentsMd, templatesDir } from '../templates.js';
 
@@ -550,6 +551,9 @@ function pruneDirs(root, dir, stop) {
   }
 }
 
+/** The files `sync` reads or writes: the ones in the root folder and in the folders of reins and of the tools it sets up. */
+export const isSynced = (file) => !file.includes('/') || /^\.(?:reins|claude|cursor|codex|husky)\//.test(file);
+
 /**
  * Runs sync. With `check: true` it writes nothing and reports what differs.
  *
@@ -557,7 +561,8 @@ function pruneDirs(root, dir, stop) {
  * differences go to `ignored`, never to `divergences` (which `check` turns into integrity findings). `local: true`
  * writes only those files (what `prepare` runs on install) and never a committed file or the manifest.
  * @param {string} root
- * @param {{ check?: boolean, local?: boolean, claude?: boolean, skipClaude?: boolean, codex?: boolean, skipCodex?: boolean }} [opts]
+ * @param {{ check?: boolean, local?: boolean, claude?: boolean, skipClaude?: boolean, codex?: boolean, skipCodex?: boolean, repo?: string }} [opts]
+ *   `repo`: when `root` is a copy of what is staged, the repo it comes from, where git says what is ignored
  * @returns {{ changes: string[], warnings: string[], divergences: string[], ignored: string[] }}
  */
 export function sync(root, opts = {}) {
@@ -575,7 +580,7 @@ export function sync(root, opts = {}) {
   const warnings = [...plan.problems];
   const divergences = [];
   const ignoredDivergences = [];
-  const ignored = ignoredPaths(root, [...new Set([...plan.files.map((f) => f.path), ...Object.keys(manifest.files), SETTINGS_FILE, CURSOR_HOOKS_FILE, CODEX_HOOKS_FILE])]);
+  const ignored = ignoredPaths(opts.repo ?? root, [...new Set([...plan.files.map((f) => f.path), ...Object.keys(manifest.files), SETTINGS_FILE, CURSOR_HOOKS_FILE, CODEX_HOOKS_FILE])]);
   /** False when this run must leave `rel` alone: --local only writes the files git ignores. */
   const mine = (rel) => !local || ignored.has(rel);
   /** Records a change and its divergence for `rel`; false (nothing recorded) when the file is not this run's. */
@@ -649,6 +654,18 @@ export function sync(root, opts = {}) {
   if (archMigrated !== null) {
     record(ARCHITECTURE_FILE, `migrated ${ARCHITECTURE_FILE}: \`adapter: <name>\` is now \`adapters: [<name>]\` (review it in the diff)`, `${ARCHITECTURE_FILE}: uses the older \`adapter:\` key`);
     write(ARCHITECTURE_FILE, archMigrated);
+  }
+
+  // the pre-commit script: reins' own text while nobody edited it; an edited one belongs to the repo
+  const script = local ? null : readText(root, HOOK_FILE);
+  if (script !== null && isFormerScript(script)) {
+    record(HOOK_FILE, `updated ${HOOK_FILE}`, `${HOOK_FILE}: from an older reins`);
+    write(HOOK_FILE, readTemplate(HOOK_FILE));
+  } else if (script !== null && checksFilesOnDisk(script)) {
+    warnings.push(`${HOOK_FILE} has changes of this repo, so it was kept. It checks the files on disk, not what is staged, and misses names with accents or commas: end it with \`exec node_modules/.bin/reins check --staged\`.`);
+  }
+  if (!local && endsBeforeReins(readText(root, HUSKY_FILE) ?? '')) {
+    warnings.push(`${HUSKY_FILE} ends before it reaches reins' line, so commits are not checked. Run \`npx @agentreins/cli install\` to move it.`);
   }
 
   // 2. AGENTS.md: create if missing, keep rules block, then keep the notes index block

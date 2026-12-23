@@ -114,6 +114,8 @@ flowchart TB
 
 If globs overlap, **the first match wins**. Put more specific layers first, or make the globs disjoint.
 
+A layer or a domain that no file belongs to can't fail, so `reins check` warns about it: its folder was renamed, its glob has a typo, or an earlier layer takes all its files.
+
 ## Rules
 
 | Rule | Fails when | Doesn't fail when |

@@ -33,7 +33,7 @@ reins install:
   - .reins/ sources: 20 file(s) added
   - .gitignore: added .reins/backlog/, .reins/progress/, .reins/init-report.md
   - package.json: added script "reins:check": "reins check"
-  - pre-commit hook: appended to .husky/pre-commit (Husky)
+  - pre-commit hook: added to .husky/pre-commit (Husky)
   - CI workflow: wrote .github/workflows/reins.yml (npm)
   - reins sync: 7 change(s)
 
@@ -118,7 +118,7 @@ git add src/lib/money.js && git commit -m "money helper"
     Why: src/lib/money.js (shared) imports src/features/cart/index.js (features), but features is above shared.
     Fix: Move what src/lib/money.js needs from features down to shared or a lower layer, or invert the dependency (pass it in as props or callbacks).
 
-reins check: 1 new (1 error, 0 warnings) · 0 in baseline (touched files only)
+reins check: 1 new (1 error, 0 warnings) · 0 in baseline (staged files only)
 Result: FAIL (new errors)
 husky - pre-commit script failed (code 1)
 ```

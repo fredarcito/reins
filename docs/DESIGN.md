@@ -182,8 +182,9 @@ allow:
 
 - **Reglas:** `layer-direction`, `domain-boundary` y `no-cycles`. Más integridad: nadie edita `baseline.json` ni `architecture.yml` sin que se note, y los archivos generados no divergen de su fuente (`sync --check`).
 - **Errores útiles para un agente:** dicen qué regla se rompió, por qué y cómo arreglarlo, con salida legible y en JSON.
+- **Nunca da por bueno lo que no miró:** avisa si una capa o un dominio no tiene ningún archivo, porque entonces sus reglas no pueden fallar.
 - **Baseline:** `baseline.json` congela las violaciones existentes. El `check` nace en verde y solo falla con violaciones nuevas.
-- **Cuándo corre:** en el hook de pre-commit (solo archivos tocados, rápido) y en la CI (proyecto completo). Bloquea.
+- **Cuándo corre:** en el hook de pre-commit (solo lo preparado para el commit: el contenido del índice de git, no el del disco) y en la CI (proyecto completo). Bloquea.
 - **Debilidad conocida:** el hook se puede saltar con `--no-verify`. Por eso la CI es la garantía real, junto con branch protection (PR con aprobación humana y el job en verde).
 
 ### `harness init`

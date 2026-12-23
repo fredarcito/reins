@@ -7,9 +7,10 @@ const ICON = { error: '✖', warn: '!' };
 
 /**
  * @param {import('../check/index.js').CheckResult} result
- * @param {{ verbose?: boolean, title?: string, warnings?: string[], baseline?: boolean }} [opts]
+ * @param {{ verbose?: boolean, title?: string, warnings?: string[], baseline?: boolean, scope?: string, uncovered?: boolean }} [opts]
  *   verbose: also list violations already in the baseline; warnings: problems reading the code (e.g. from the adapter);
- *   baseline: false for reports without a baseline (doctor): plain counts, no pass/fail line
+ *   baseline: false for reports without a baseline (doctor): plain counts, no pass/fail line;
+ *   scope: what a partial check looked at; uncovered: no file belongs to a layer or a domain, so a pass says nothing about the plan
  * @returns {string}
  */
 export function formatText(result, opts = {}) {
@@ -38,11 +39,12 @@ export function formatText(result, opts = {}) {
     `${s.baseline} in baseline`,
   ];
   if (!result.partial) parts.push(`${s.stale} fixed`);
-  lines.push(`${title}: ${parts.join(' · ')}${result.partial ? ' (touched files only)' : ''}`);
+  lines.push(`${title}: ${parts.join(' · ')}${result.partial ? ` (${opts.scope ?? 'touched files only'})` : ''}`);
   if (s.stale > 0) {
     lines.push(`${s.stale} baseline entr${s.stale === 1 ? 'y no longer occurs' : 'ies no longer occur'}. Remove ${s.stale === 1 ? 'it' : 'them'} with \`reins check --update-baseline\` and commit the smaller baseline.`);
   }
-  lines.push(result.ok ? 'Result: pass' : 'Result: FAIL (new errors)');
+  const passed = opts.uncovered ? 'Result: pass, but nothing was compared with the plan: no file is in a layer or a domain' : 'Result: pass';
+  lines.push(result.ok ? passed : 'Result: FAIL (new errors)');
   return lines.join('\n');
 }
 

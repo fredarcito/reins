@@ -20,6 +20,9 @@ test('glob: *, **, ?, {a,b}', () => {
     ['src/?.js', 'src/a.js', true],
     ['src/app/(shop)/page.js', 'src/app/(shop)/page.js', true],
     ['src/[id]/page.js', 'src/[id]/page.js', true],
+    ['src/**', 'src/a/line\nbreak.js', true],
+    ['src/*.js', 'src/line\nbreak.js', true],
+    ['src/a.js', 'src/a.js\n', false],
   ];
   for (const [glob, file, expected] of cases) assert.equal(matchesAny(file, [glob]), expected, `${glob} vs ${file}`);
 });
@@ -70,6 +73,14 @@ test('report text: baseline violations are hidden unless verbose; stale entries 
   assert.match(text, /1 baseline entry no longer occurs\. Remove it with `reins check --update-baseline`/);
   assert.match(text, /Result: pass/);
   assert.match(formatText(r, { verbose: true }), /\(in baseline\)/);
+});
+
+test('report text: what a partial check looked at, and a pass that compared nothing with the plan', () => {
+  const partial = runCheck({ edges: [], config, baseline: emptyBaseline(), files: ['src/lib/a.js'] });
+  assert.match(formatText(partial), /\(touched files only\)/);
+  assert.match(formatText(partial, { scope: 'staged files only' }), /0 in baseline \(staged files only\)\nResult: pass$/);
+  assert.match(formatText(partial, { uncovered: true }), /Result: pass, but nothing was compared with the plan: no file is in a layer or a domain$/);
+  assert.match(formatText(runCheck({ edges, config, baseline: emptyBaseline() }), { uncovered: true, scope: 'x' }), /0 fixed\nResult: FAIL \(new errors\)$/, 'a whole check has no scope, and a failure is a failure');
 });
 
 test('report json: stable shape for agents', () => {

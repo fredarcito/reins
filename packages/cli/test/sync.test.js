@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cli, exampleRepo, git, tempDir } from './helpers.js';
+import { isFormerScript, scriptHash } from '../src/git-hook.js';
 import { CODEX_HOOKS, CURSOR_HOOKS, fitNotesIndex, mergeCodexHooks, installScript, PREPARE_STEP, withLocalSync, mergeCursorHooks, mergeSettings, migrateAdapterKey, renderNotesIndex, SETTINGS } from '../src/sync/index.js';
 
 const HOW = '- Before reading or searching the code of an area, get its notes: `npx @agentreins/cli triage "<reason>"` finds them from the task, `npx @agentreins/cli notes <path…>` from a path (the hook brings them when you read, search or edit, shell commands included)';
@@ -451,6 +452,64 @@ test('hand-edited rules in an AGENTS.md without markers are left alone with a wa
   assert.match(r.stdout, /AGENTS\.md has no reins rules markers/);
   assert.doesNotMatch(read(dir, 'AGENTS.md'), /reins:rules:start/);
   assert.equal(read(dir, 'AGENTS.md').split('<!-- reins:notes:start')[0], before.split('<!-- reins:notes:start')[0]);
+});
+
+const HOOK_SCRIPT = '.reins/hooks/pre-commit.sh';
+/** The pre-commit script of reins 0.1.0 to 0.30.0, word for word. */
+const PUBLISHED_SCRIPT = `#!/bin/sh
+# reins: check the architecture of the staged files. Called by .husky/pre-commit or lefthook.
+# Bypassable with --no-verify; CI is the real guarantee.
+files=$(git diff --cached --name-only --diff-filter=ACMR | tr '\\n' ',' | sed 's/,$//')
+[ -z "$files" ] && exit 0
+exec npx reins check --files "$files"
+`;
+
+test('pre-commit script: every one that reins shipped is known, so a repo that never edited it gets the new one', () => {
+  const current = read(templates, HOOK_SCRIPT);
+  assert.equal(isFormerScript(current), false, 'the current one is not a former one');
+  assert.equal(isFormerScript(PUBLISHED_SCRIPT), true);
+  assert.equal(isFormerScript(PUBLISHED_SCRIPT.replace(/\n/g, '\r\n')), true, 'a checkout with Windows line breaks');
+  assert.equal(isFormerScript(`${PUBLISHED_SCRIPT}npm test\n`), false);
+  assert.equal(scriptHash(current), 'd853d074145bec76668317acf5b7327f46d6a15933916be8c170dd243c480a4d',
+    'the template changed: if a version with the old text was published, add its hash to FORMER_SCRIPTS (src/git-hook.js); then write the new hash here');
+});
+
+test('upgrading: sync replaces the pre-commit script while nobody edited it, and keeps an edited one with a warning', async () => {
+  const dir = repo();
+  await cli(dir, ['sync']);
+  write(dir, HOOK_SCRIPT, PUBLISHED_SCRIPT);
+  chmodSync(path.join(dir, HOOK_SCRIPT), 0o755);
+  const checked = await cli(dir, ['sync', '--check']);
+  assert.equal(checked.code, 1);
+  assert.match(checked.stdout, /\.reins\/hooks\/pre-commit\.sh: from an older reins/);
+  assert.equal(read(dir, HOOK_SCRIPT), PUBLISHED_SCRIPT, '--check writes nothing');
+  await cli(dir, ['sync', '--local']);
+  assert.equal(read(dir, HOOK_SCRIPT), PUBLISHED_SCRIPT, 'nor does --local: the script is committed, not of this machine');
+
+  const updated = await cli(dir, ['sync']);
+  assert.match(updated.stdout, /updated \.reins\/hooks\/pre-commit\.sh/);
+  assert.equal(read(dir, HOOK_SCRIPT), read(templates, HOOK_SCRIPT));
+  assert.ok(statSync(path.join(dir, HOOK_SCRIPT)).mode & 0o100, 'still executable');
+  assert.match((await cli(dir, ['sync'])).stdout, /nothing to do/);
+
+  const edited = PUBLISHED_SCRIPT.replace('exec npx', 'npm run lint\nexec npx');
+  write(dir, HOOK_SCRIPT, edited);
+  const kept = await cli(dir, ['sync']);
+  assert.match(kept.stdout + kept.stderr, /\.reins\/hooks\/pre-commit\.sh has changes of this repo, so it was kept\. It checks the files on disk, not what is staged, and misses names with accents or commas: end it with `exec node_modules\/\.bin\/reins check --staged`\./);
+  assert.equal(read(dir, HOOK_SCRIPT), edited);
+  write(dir, HOOK_SCRIPT, 'npm run lint\nexec node_modules/.bin/reins check --staged\n');
+  assert.doesNotMatch((await cli(dir, ['sync'])).stdout, /pre-commit/, 'an edited one that checks what is staged needs nothing');
+});
+
+test('sync says when Husky\'s hook ends before it reaches reins, and does not touch it', async () => {
+  const dir = repo();
+  const hook = 'npm test\nexit 0\nsh .reins/hooks/pre-commit.sh\n';
+  write(dir, '.husky/pre-commit', hook);
+  const result = await cli(dir, ['sync']);
+  assert.match(result.stdout + result.stderr, /\.husky\/pre-commit ends before it reaches reins' line, so commits are not checked\. Run `npx @agentreins\/cli install` to move it\./);
+  assert.equal(read(dir, '.husky/pre-commit'), hook);
+  write(dir, '.husky/pre-commit', 'npm test\nsh .reins/hooks/pre-commit.sh\n');
+  assert.doesNotMatch((await cli(dir, ['sync'])).stdout, /husky/);
 });
 
 /** A synced repo that commits everything except .claude/, which it gitignores (repvue-employer). */

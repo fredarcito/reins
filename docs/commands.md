@@ -67,7 +67,8 @@ If the adapter is missing, it prints the install command for your package manage
 
 | Option | Effect |
 | --- | --- |
-| `--files <a,b>` | Only report violations involving these files (what the pre-commit hook runs) |
+| `--staged` | Check what `git commit` is about to record, and only report violations involving staged files. [What the pre-commit hook runs](#what-the-pre-commit-hook-checks) |
+| `--files <a,b>` | Only report violations involving these files, as they are on disk |
 | `--json` | Machine-readable output for agents |
 | `--base <ref>` | Compare `integrity` with this branch instead of [the usual base](#which-base-reins-compares-with) |
 | `--update-baseline` | Freeze the current violations into `baseline.json` |
@@ -75,6 +76,21 @@ If the adapter is missing, it prints the install command for your package manage
 | `--coverage` | Instead of checking, show what the plan covers: files per layer and domain, folders outside every layer (not checked), imports between layers, exceptions and the baseline. With `--json` for agents |
 
 Exit codes: **0** no new errors · **1** new errors · **2** could not run (config, adapter, options).
+
+**A plan that no longer fits the folders.** Rename `src` to `app` and the paths in `architecture.yml` match nothing: no rule can fail. `check` warns when a layer or a domain has no files, and names it. When none of them has any, the last line says it too: `Result: pass, but nothing was compared with the plan`. It is a warning, not an error, because the plan may be ahead of the code.
+
+### What the pre-commit hook checks
+
+`.reins/hooks/pre-commit.sh` runs `reins check --staged`, which answers for the commit and not for your working folder:
+
+- A fix you didn't stage doesn't count, and unfinished work you didn't stage doesn't block. This includes the plan and the baseline: the staged ones are used.
+- `git commit -a`, `git commit <path>`, amending, worktrees and any file name work.
+- Files you told git not to look at (`assume-unchanged`, `skip-worktree`) are judged by what is staged too.
+- When every tracked file is on disk as it is staged, it reads the disk. Otherwise it writes a temporary copy of what is staged (0.3 to 0.6 s more in repos of 300 to 3,000 files) and removes it at the end. Your files and git's index are never changed.
+- What git doesn't have (generated code it ignores, files nobody staged, submodules) is read from disk: a staged file that imports it is checked.
+- The files reins generates (the notes index in `AGENTS.md`, `.claude/`…) are judged as the commit will have them: one you left out counts as missing or out of date, as it will in CI.
+
+The hook runs the reins installed in the repo. It stops the commit, and says why, when the dependencies are not installed, when that reins is older than the hook, or when a git app gives it a PATH without Node and there is none in the usual places.
 
 ## Which base reins compares with
 

@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { planWarning } from '../src/commands/check.js';
 import { cli, exampleRepo, git, tempDir } from './helpers.js';
 
 const BASELINE = '.reins/baseline.json';
@@ -40,6 +41,46 @@ test('a new violation fails; --files only reports the touched files', async () =
   assert.match(touched.stdout, /\(touched files only\)/);
   const other = await cli(dir, ['check', '--files', 'src/App.jsx,index.html']);
   assert.equal(other.code, 0);
+});
+
+const planRepo = (plan, files = { 'src/ui/Page.js': '', 'src/data/rows.js': '' }) => tempDir({
+  'package.json': { name: 'app', type: 'module' }, '.reins/baseline.json': '{ "version": 1, "violations": [] }', ...files, '.reins/architecture.yml': `version: 1\nadapters: [js]\n${plan}`,
+});
+const LAYERS = 'layers:\n  - { name: ui, paths: ["src/ui/**"] }\n  - { name: data, paths: ["src/data/**"] }\n';
+
+test('a layer or a domain without files: check says that nothing in it was checked', async () => {
+  const dir = planRepo(`${LAYERS}domains:\n  billing: { paths: ["src/billing/**", "src/invoices/**"], public_api: ["src/billing/index.js"] }\n`);
+  renameSync(path.join(dir, 'src/data'), path.join(dir, 'src/store'));
+  const { code, stdout } = await cli(dir, ['check']);
+  assert.equal(code, 0, 'a warning: the plan may be ahead of the code');
+  assert.match(stdout, /^! warning {2}2 parts of \.reins\/architecture\.yml have no files, so nothing in them is checked: layer "data" \(src\/data\/\*\*\), domain "billing" \(src\/billing\/\*\*, src\/invoices\/\*\*\)\. If a folder was renamed or moved, update its path there; `reins check --coverage` shows what each part covers\.$/m);
+  assert.match(stdout, /Result: pass\n/);
+  assert.match(JSON.parse((await cli(dir, ['check', '--json'])).stdout).warnings.join('\n'), /2 parts of/);
+
+  assert.doesNotMatch((await cli(planRepo(LAYERS), ['check'])).stdout, /no files|nothing was compared/, 'the plan fits: nothing to say');
+});
+
+test('a plan that covers no file: the result says that nothing was compared', async () => {
+  const dir = planRepo(LAYERS);
+  renameSync(path.join(dir, 'src'), path.join(dir, 'app'));
+  const { code, stdout } = await cli(dir, ['check']);
+  assert.equal(code, 0);
+  assert.match(stdout, /2 parts of \.reins\/architecture\.yml have no files/);
+  assert.match(stdout, /Result: pass, but nothing was compared with the plan: no file is in a layer or a domain\n/);
+
+  const empty = await cli(planRepo(''), ['check']);
+  assert.match(empty.stdout, /\.reins\/architecture\.yml has no layers and no domains, so layer-direction and domain-boundary checked nothing\. Add the ones this repo has, or turn both rules off\./);
+  assert.match(empty.stdout, /Result: pass, but nothing was compared with the plan/);
+  assert.doesNotMatch((await cli(planRepo('rules:\n  - { id: no-cycles, severity: error }\n'), ['check'])).stdout, /no layers|nothing was compared/, 'only cycles are checked, on purpose');
+});
+
+test('many parts without files: five are named, the rest counted', () => {
+  const part = (index) => ({ kind: 'layer', name: `l${index}`, paths: [`l${index}/**`] });
+  const text = planWarning({ active: true, covered: 1, empty: Array.from({ length: 7 }, (_, index) => part(index)) }, ['a.js']);
+  assert.match(text, /^7 parts of .*layer "l4" \(l4\/\*\*\) and 2 more\. If/);
+  assert.doesNotMatch(text, /l5/);
+  assert.match(planWarning({ active: true, covered: 1, empty: [part(0)] }, ['a.js']), /^1 part of \.reins\/architecture\.yml has no files, so nothing in it is checked: layer "l0" \(l0\/\*\*\)\. If/);
+  assert.equal(planWarning({ active: true, covered: 0, empty: [] }, []), null, 'a repo without code yet');
 });
 
 test('--json gives agents a stable shape, warnings included', async () => {

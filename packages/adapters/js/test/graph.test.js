@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -69,6 +69,40 @@ test('monorepo workspaces: imports of "exports"-only packages resolve to their r
   symlinkSync('../../../lib', path.join(ws, 'packages/app/node_modules/@w/lib')); // what pnpm/npm workspaces do
   const result = await graph(ws, {});
   assert.deepEqual(edgesOf(result), ['static packages/app/src/main.js -> packages/lib/src/index.js', 'static packages/app/src/main.js -> packages/lib/src/sub.js']);
+});
+
+test('links that leave the repo: a file keeps the name of the link that leads to it; a linked package is not part of the repo', async () => {
+  const folder = (files) => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'reins-links-'));
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      writeFileSync(path.join(dir, file), text);
+    }
+    return dir;
+  };
+  const outside = folder({
+    'shared/util.js': "import './deep/part.js';\nimport 'linked';\n", 'shared/deep/part.js': '', 'shared/icons/star.js': '',
+    'shared-package/package.json': '{ "name": "linked", "main": "index.js" }', 'shared-package/index.js': "require('./inner');\n", 'shared-package/inner.js': '',
+  });
+  const shared = path.join(outside, 'shared');
+  const linked = path.join(outside, 'shared-package'); // its name starts like the one of the linked folder: it is not in it
+  const single = folder({ 'star.js': '' });
+  const dir = folder({ 'package.json': '{ "type": "module" }', 'src/main.js': "import './shared/util.js';\nimport './star.js';\nimport './icons/star.js';\nimport 'linked';\n", 'src/other.js': '' });
+  symlinkSync(shared, path.join(dir, 'src/shared'), 'junction');
+  symlinkSync(path.join(shared, 'icons'), path.join(dir, 'src/icons'), 'junction'); // inside the target of the other link
+  symlinkSync(path.join(single, 'star.js'), path.join(dir, 'src/star.js'));
+  symlinkSync(path.join(dir, 'missing'), path.join(dir, 'src/broken'));
+  mkdirSync(path.join(dir, 'node_modules'));
+  symlinkSync(linked, path.join(dir, 'node_modules/linked'), 'junction');
+
+  const result = await graph(dir);
+  assert.deepEqual(validateEdges(result.edges), []);
+  assert.deepEqual(edgesOf(result).filter((edge) => edge.includes('src/main.js ->')), ['static src/main.js -> src/icons/star.js', 'static src/main.js -> src/shared/util.js', 'static src/main.js -> src/star.js']);
+  assert.ok(edgesOf(result).includes('static src/shared/util.js -> src/shared/deep/part.js'));
+  assert.deepEqual(result.files.filter((file) => file.includes('..')), []);
+  assert.deepEqual(result.warnings, []);
+  const ignoring = await graph(dir, { ignore: ['src/shared/**'] });
+  assert.deepEqual(edgesOf(ignoring).filter((edge) => edge.includes('shared')), [], '"ignore" sees the name in the repo');
 });
 
 test('ignore: files matching architecture.yml "ignore" leave the graph, warnings included', async () => {

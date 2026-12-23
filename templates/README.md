@@ -19,7 +19,7 @@ They ship inside `reins` (copied at pack time).
 | `.reins/core/agents/{reviewer,explorer}.md` | Provider-neutral agent definitions; optional Claude Code wrappers → `.claude/agents/reins-*` | When delegated |
 | `.reins/{skills,agents,policies,review}/README.md` | Where the team's own skills, agents, policies and review checklist go, and which reins defaults can be overridden. Written by `reins sync` | When adding your own |
 | `.reins/notes/_template.md` | Shape of a module note (files starting with `_` are not notes) | — |
-| `.reins/hooks/pre-commit.sh` | `reins check --files <staged files>` | Git, not the agent |
+| `.reins/hooks/pre-commit.sh` | Finds Node and the installed reins, then runs `reins check --staged` | Git, not the agent |
 | `.reins/doctor.yml` | Doctor thresholds | `reins doctor` |
 
 Everything here is **experimental**: it is text the agent may ignore. The Markdown and CLI are provider-neutral; generated hooks and native skill discovery depend on the client. Only `reins check` is enforced.

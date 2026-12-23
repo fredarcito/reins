@@ -46,7 +46,7 @@ function toSource(glob) {
 export function globToRegExp(glob) {
   let re = cache.get(glob);
   if (!re) {
-    re = new RegExp(`^${toSource(glob)}$`);
+    re = new RegExp(`^${toSource(glob)}$`, 's'); // `s`: git allows a line break in a file name
     cache.set(glob, re);
   }
   return re;

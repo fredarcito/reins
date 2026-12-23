@@ -6,6 +6,7 @@ import { matchesAny } from '@agentreins/core/contract';
 import { readAliases } from './aliases.js';
 import { resolveBarrels, textReader } from './barrels.js';
 import { detectFramework } from './detect.js';
+import { isOutside, namesInRepo } from './links.js';
 import { loadPreset } from './presets.js';
 import { computedImportPrefixes } from './source.js';
 
@@ -202,7 +203,9 @@ export async function graph(repoPath, config = {}) {
 
   const ignore = config.ignore ?? [];
   const ignored = (file) => ignore.length > 0 && matchesAny(file, ignore);
-  const isLocalFile = (cruised) => !cruised.coreModule && !cruised.couldNotResolve && !/(^|\/)node_modules\//.test(cruised.source) && !ignored(toPosix(cruised.source));
+  const nameInRepo = namesInRepo(root, IGNORED_DIRS);
+  // a file outside the root is also read by its name in the repo when a link leads to it, so this one is left out
+  const isLocalFile = (cruised) => !cruised.coreModule && !cruised.couldNotResolve && !/(^|\/)node_modules\//.test(cruised.source) && !isOutside(cruised.source) && !ignored(toPosix(cruised.source));
   const files = output.modules.filter(isLocalFile).map((cruised) => toPosix(cruised.source)).sort();
   const edges = [];
   const unresolved = [];
@@ -218,8 +221,8 @@ export async function graph(repoPath, config = {}) {
         continue;
       }
       if (/(^|\/)node_modules\//.test(dependency.resolved)) continue;
-      if (ignored(toPosix(dependency.resolved))) continue;
-      const to = toPosix(dependency.resolved);
+      const to = nameInRepo(dependency.resolved);
+      if (to === null || ignored(to)) continue;
       edges.push({ from, to, kind: kindOf(dependency.dependencyTypes) });
       if (!specs.has(from)) specs.set(from, new Map());
       /** @type {Map<string, string>} */ (specs.get(from)).set(dependency.module, to);

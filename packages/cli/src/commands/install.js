@@ -13,6 +13,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync 
 import path from 'node:path';
 import { parseDocument } from 'yaml';
 import { ARCHITECTURE_FILE, CliError, packageManager } from '../context.js';
+import { addHookLine, endsBeforeReins, HOOK_FILE, HOOK_LINE, HUSKY_FILE, moveHookLine } from '../git-hook.js';
 import { readText } from '../project.js';
 import { templatesDir, readTemplate } from '../templates.js';
 import { pkg as cliPkg } from '../scope.js';
@@ -53,7 +54,6 @@ repo secret in GitHub (the output names it).
 models.dev's catalog (${MODELS_CATALOG_URL}, so it needs the network), suggests the closest names when it is not
 there, and maps the provider's key variable from the catalog.`;
 
-export const HOOK_LINE = 'sh .reins/hooks/pre-commit.sh';
 export const OVERCOMMIT_FILE = '.overcommit.yml';
 /**
  * The commands that sign overcommit's changed configuration and, separately, the new ad-hoc hook (both, or it blocks
@@ -220,21 +220,24 @@ export function installInto(root, opts = {}) {
         actions.push(`pre-commit hook: added "reins" to ${file} (lefthook)`);
       }
     } else if (existsSync(path.join(root, '.husky')) || declared.husky) {
-      const file = '.husky/pre-commit';
+      const file = HUSKY_FILE;
       const current = readText(root, file);
-      if (current?.includes(HOOK_LINE)) actions.push(`pre-commit hook: ${file} already runs reins`);
+      if (current !== null && endsBeforeReins(current)) {
+        write(file, moveHookLine(current), 0o755);
+        actions.push(`pre-commit hook: moved reins' line in ${file} above the one that ends the hook, where it never ran`);
+      } else if (current?.includes(HOOK_LINE)) actions.push(`pre-commit hook: ${file} already runs reins`);
       else {
-        write(file, current === null ? `${HOOK_LINE}\n` : `${current}${current.endsWith('\n') ? '' : '\n'}${HOOK_LINE}\n`, 0o755);
-        actions.push(`pre-commit hook: ${current === null ? 'created' : 'appended to'} ${file} (Husky)`);
+        write(file, current === null ? `${HOOK_LINE}\n` : addHookLine(current, { husky: Boolean(declared.husky) }), 0o755);
+        actions.push(`pre-commit hook: ${current === null ? 'created' : 'added to'} ${file} (Husky)`);
         if (!declared.husky) notes.push('.husky/ exists but husky is not in package.json: hooks only run once Husky is installed (`npx husky init`).');
       }
     } else if (existsSync(path.join(root, OVERCOMMIT_FILE))) {
       const doc = parseDocument(readText(root, OVERCOMMIT_FILE) ?? '');
-      if (doc.errors.length) notes.push(`${OVERCOMMIT_FILE} is not valid YAML; add the hook by hand: PreCommit → Reins → enabled: true, command: ['sh', '.reins/hooks/pre-commit.sh']`);
+      if (doc.errors.length) notes.push(`${OVERCOMMIT_FILE} is not valid YAML; add the hook by hand: PreCommit → Reins → enabled: true, command: ['sh', '${HOOK_FILE}']`);
       else if (doc.getIn(['PreCommit', 'Reins'])) actions.push(`pre-commit hook: ${OVERCOMMIT_FILE} already runs reins`);
       else {
         if (!doc.contents) doc.contents = doc.createNode({});
-        const command = doc.createNode(['sh', '.reins/hooks/pre-commit.sh']);
+        const command = doc.createNode(['sh', HOOK_FILE]);
         command.flow = true;
         doc.setIn(['PreCommit', 'Reins'], doc.createNode({ enabled: true, command }));
         write(OVERCOMMIT_FILE, String(doc));

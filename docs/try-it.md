@@ -90,10 +90,11 @@ npx @agentreins/cli check --json  # what an agent would read
 Add an import that goes upwards (e.g. a component importing from a feature), then:
 
 ```bash
-npx @agentreins/cli check --files src/components/Whatever.jsx   # what the pre-commit hook will run
+git add src/components/Whatever.jsx
+npx @agentreins/cli check --staged   # what the pre-commit hook will run
 ```
 
-It must fail with the rule, the reason and the fix. Undo the change.
+It must fail with the rule, the reason and the fix. Undo the change, also in what is staged: `git restore --staged --worktree src/components/Whatever.jsx`.
 
 ## What to tell us
 
