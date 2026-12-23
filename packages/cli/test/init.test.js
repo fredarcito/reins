@@ -95,6 +95,22 @@ test('suggests the missing adapter with the repo package manager, installs nothi
   assert.match((await cli(noJs, ['init'])).stderr, /Could not tell which adapter/);
 });
 
+test('an adapter package.json already lists: the fix is to install, not to add it again', async () => {
+  const fixes = {
+    'npm install': {},
+    'pnpm install': { 'pnpm-lock.yaml': '' },
+    'bun install': { 'bun.lock': '' },
+    'yarn install': { 'yarn.lock': '__metadata:\n  version: 8\n' },
+    'npx yarn@1 install': { 'yarn.lock': '# yarn lockfile v1\n' },
+  };
+  for (const [fix, lockfile] of Object.entries(fixes)) {
+    const dir = tempDir({ 'package.json': { devDependencies: { '@agentreins/adapter-js': '^0.30.0' } }, '.reins/architecture.yml': 'version: 1\nadapters: [js]\n', ...lockfile });
+    const r = await cli(dir, ['check'], { adapterSearchPaths: [] });
+    assert.equal(r.code, 2);
+    assert.equal(r.stderr.trim(), `Adapter "js" is not installed here: package.json lists @agentreins/adapter-js, but the dependencies are missing.\nFix: ${fix}`);
+  }
+});
+
 test('--preset is validated', async () => {
   const dir = exampleRepo('vite-react', { keepReins: false });
   const r = await cli(dir, ['init', '--preset', 'remix']);

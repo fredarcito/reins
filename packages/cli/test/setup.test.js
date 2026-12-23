@@ -188,7 +188,7 @@ test('refuses outside git, when reins is already set up, and when no language is
   const notGit = await runSetup(tempDir({ 'package.json': { name: 'app' } }), ['--dry-run']);
   assert.match(notGit.stderr, /needs a git repository/);
   const installed = await runSetup(repo({ 'package.json': { name: 'app' }, '.reins/architecture.yml': 'version: 1\n' }), ['--dry-run']);
-  assert.match(installed.stderr, /already set up here.+npx reins update/);
+  assert.match(installed.stderr, /already set up here.+npx @agentreins\/cli update/);
   const nothing = await runSetup(repo({ 'README.md': '# hi' }), ['--dry-run']);
   assert.match(nothing.stderr, /No supported language found here/);
 });

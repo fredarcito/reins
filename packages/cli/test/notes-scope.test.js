@@ -47,7 +47,7 @@ test('hook: returns additionalContext for Read/Edit of a noted path, once per no
   assert.match(first.hookSpecificOutput.additionalContext, /^Module notes for src\/features\/billing\/tax\.ts \(from \.reins\/notes; start from them; the code wins if they disagree, and say so\):\n\nNote \.reins\/notes\/billing\.md/);
   // an edit in a session that measured nothing gets the triage reminder, but not the same note again
   const edit = JSON.parse(call('src/features/billing/Invoice.tsx', 's1', 'Edit') ?? '{}').hookSpecificOutput?.additionalContext ?? '';
-  assert.match(edit, /^No level is measured for this task yet: before editing code, run `npx reins triage/);
+  assert.match(edit, /^No level is measured for this task yet: before editing code, run `npx @agentreins\/cli triage/);
   assert.doesNotMatch(edit, /billing\.md/, 'same note, same session: not repeated');
   assert.equal(call('src/features/billing/Invoice.tsx', 's1', 'Edit'), null, 'the reminder is once per session');
   assert.notEqual(call('src/lib/date.ts'), null, 'another note in the same session');

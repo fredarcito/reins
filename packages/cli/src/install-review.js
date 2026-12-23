@@ -205,7 +205,8 @@ export function addReviewStep(text, provider, { explicit = false, keyAdvice = tr
   const jobs = doc.get('jobs');
   if (!jobs?.items?.length) throw new CliError(`${WORKFLOW_FILE} has no jobs.`);
   const stepsOf = (job) => job.value?.get?.('steps');
-  const runsCheck = (job) => stepsOf(job)?.items?.some((s) => /reins check/.test(String(s.get?.('run') ?? '')));
+  // the template's `npx @agentreins/cli check`, or the command itself in a repo's own words (`pnpm reins check`)
+  const runsCheck = (job) => stepsOf(job)?.items?.some((s) => /(?:reins|@agentreins\/cli) check/.test(String(s.get?.('run') ?? '')));
   const job = jobs.items.find(runsCheck) ?? jobs.items[0];
   const steps = stepsOf(job);
   if (!steps?.items?.length) throw new CliError(`${WORKFLOW_FILE}: the job ${job.key} has no steps.`);
@@ -230,7 +231,7 @@ export function addReviewStep(text, provider, { explicit = false, keyAdvice = tr
         const byHand = providerKeys.length > 0 && !explicit;
         if (byHand) handKeys = providerKeys;
         if (keyAdvice) notes.push(byHand
-          ? `${WORKFLOW_FILE}: the "${REVIEW_STEP_NAME}" step maps ${providerKeys.join(', ')} (kept), but the config is for ${setup.name} (${key}): the review fails until they match. To review with your key's provider, run \`npx reins install --review --model <provider>/<model>\` (models.dev names it); for ${setup.name}, change the key line to \`${key}: \${{ secrets.${key} }}\`.`
+          ? `${WORKFLOW_FILE}: the "${REVIEW_STEP_NAME}" step maps ${providerKeys.join(', ')} (kept), but the config is for ${setup.name} (${key}): the review fails until they match. To review with your key's provider, run \`npx @agentreins/cli install --review --model <provider>/<model>\` (models.dev names it); for ${setup.name}, change the key line to \`${key}: \${{ secrets.${key} }}\`.`
           : `${WORKFLOW_FILE}: the "${REVIEW_STEP_NAME}" step does not map ${key}; for ${setup.name}, change its provider key line to \`${key}: \${{ secrets.${key} }}\`.`);
       }
     }

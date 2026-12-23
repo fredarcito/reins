@@ -11,7 +11,7 @@ tools: [Read, Grep, Glob, Bash]
 **When:** at the end of a large task (see `.reins/core/policies/multiagent.md`) or when the person asks for a review.
 
 **How:**
-1. `git diff` and `git status` to see the change; `npx reins check` for the architecture result.
+1. `git diff` and `git status` to see the change; `npx @agentreins/cli check` for the architecture result.
 2. Go through `.reins/core/review/checklist.md` and then the team's own items in `.reins/review/checklist.md` (when it exists), item by item.
 3. Read the notes in `.reins/notes/` for the paths the diff touches.
 

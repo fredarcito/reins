@@ -233,7 +233,7 @@ export async function check(ctx) {
     // gitignored generated files (say .claude/) are this machine's, not the PR's: a plain warning, and none in CI,
     // where nobody uses them and a findings line on every PR would teach people to skip integrity warnings
     if (ignored.length && !ctx.env?.CI) {
-      warnings.push(`${ignored.length} generated file(s) the repo gitignores are missing or out of date on this machine (${ignored[0]}${ignored.length > 1 ? ', …' : ''}): run \`npx reins sync --local\` (installing dependencies does it once \`reins sync\` has added it to package.json).`);
+      warnings.push(`${ignored.length} generated file(s) the repo gitignores are missing or out of date on this machine (${ignored[0]}${ignored.length > 1 ? ', …' : ''}): run \`npx @agentreins/cli sync --local\` (installing dependencies does it once \`reins sync\` has added it to package.json).`);
     }
     for (const d of divergences) {
       integrity.push({

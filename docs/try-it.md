@@ -49,7 +49,7 @@ TypeScript repos need `typescript` installed (they already have it). Plain JS re
 ## 3. Draft the plan
 
 ```bash
-npx reins init          # or: pnpm exec reins init
+npx @agentreins/cli init          # or: pnpm exec reins init
 ```
 
 It writes three files and never overwrites existing ones without asking (`--dry-run` to preview, `--force` to overwrite):
@@ -75,14 +75,14 @@ The draft describes what exists. If the repo is messy, the draft is messy: **you
 ## 5. Freeze the violations of your final plan
 
 ```bash
-npx reins check --update-baseline
+npx @agentreins/cli check --update-baseline
 ```
 
 ## 6. Check
 
 ```bash
-npx reins check         # must say "no new violations" and exit 0
-npx reins check --json  # what an agent would read
+npx @agentreins/cli check         # must say "no new violations" and exit 0
+npx @agentreins/cli check --json  # what an agent would read
 ```
 
 ## 7. Break a rule on purpose
@@ -90,7 +90,7 @@ npx reins check --json  # what an agent would read
 Add an import that goes upwards (e.g. a component importing from a feature), then:
 
 ```bash
-npx reins check --files src/components/Whatever.jsx   # what the pre-commit hook will run
+npx @agentreins/cli check --files src/components/Whatever.jsx   # what the pre-commit hook will run
 ```
 
 It must fail with the rule, the reason and the fix. Undo the change.

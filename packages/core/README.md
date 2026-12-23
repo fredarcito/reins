@@ -14,8 +14,8 @@ Install reins in this project. Follow https://raw.githubusercontent.com/fredarci
 
 ```bash
 npm install -D @agentreins/cli @agentreins/adapter-js
-npx reins install
-npx reins init
+npx @agentreins/cli install
+npx @agentreins/cli init
 ```
 
 See [@agentreins/cli](https://www.npmjs.com/package/@agentreins/cli) for the quick start.

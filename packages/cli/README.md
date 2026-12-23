@@ -50,7 +50,7 @@ Nothing is committed until you say so. Every step it follows: [install with an a
 
 The installer asks which languages, which package manager, a git hook tool if the repo has none, and whether to review pull requests with AI (off unless you pick a provider). `--dry-run` only shows what it would do.
 
-`@agentreins/cli` is the `reins` command; the adapters teach it to read your code: [`adapter-js`](https://www.npmjs.com/package/@agentreins/adapter-js) for JavaScript/TypeScript, [`adapter-rails`](https://www.npmjs.com/package/@agentreins/adapter-rails) for Ruby on Rails, [`adapter-rust`](https://www.npmjs.com/package/@agentreins/adapter-rust) for Rust (a Tauri app gets both `adapter-js` and `adapter-rust`). `setup` picks them for you; to install by hand instead: `npm install -D @agentreins/cli @agentreins/core @agentreins/adapter-js`, then `npx reins install` and `npx reins init`.
+`@agentreins/cli` is the `reins` command; the adapters teach it to read your code: [`adapter-js`](https://www.npmjs.com/package/@agentreins/adapter-js) for JavaScript/TypeScript, [`adapter-rails`](https://www.npmjs.com/package/@agentreins/adapter-rails) for Ruby on Rails, [`adapter-rust`](https://www.npmjs.com/package/@agentreins/adapter-rust) for Rust (a Tauri app gets both `adapter-js` and `adapter-rust`). `setup` picks them for you; to install by hand instead: `npm install -D @agentreins/cli @agentreins/core @agentreins/adapter-js`, then `npx @agentreins/cli install` and `npx @agentreins/cli init`.
 
 ## Common changes
 
@@ -67,7 +67,7 @@ After setup, you ask your agent and it runs the commands. What to ask:
 
 - A changed `architecture.yml` shows an `integrity` warning in the pull request. That is expected: explain the change in the PR description.
 - `reins doctor` warns about a domain without a note, so a new domain doesn't stay undocumented.
-- Edited a note, skill or agent by hand? `npx reins sync` puts it in `AGENTS.md` and `.claude/`.
+- Edited a note, skill or agent by hand? `npx @agentreins/cli sync` puts it in `AGENTS.md` and `.claude/`.
 
 For the whole team (the plan, a task from start to PR, the reviewer, closing a task, the backlog): the **[team guide](https://github.com/fredarcito/reins/blob/main/docs/team-guide.md)**. Paste it as the description of your adoption PR.
 
@@ -106,7 +106,7 @@ Result: FAIL (new errors)
 **The blast radius before a refactor.** `reins impact <file-or-folder>` joins the real import graph with your plan and answers the question an agent has before touching a shared file: *who else imports this?*
 
 ```
-$ npx reins impact src/lib/date.ts
+$ npx @agentreins/cli impact src/lib/date.ts
 File: src/lib/date.ts (no domain)
 Imported by: 2 files — billing (1), no domain (1)
 Public API: no
@@ -166,10 +166,10 @@ What `install` sets up, in the order the agent hits it:
 ## Updating
 
 ```bash
-npx reins update   # from 0.8.0 on: updates the packages, then runs reins sync
+npx @agentreins/cli update   # from 0.8.0 on: updates the packages, then runs reins sync
 ```
 
-Coming from 0.7 or earlier, `update` does not exist yet: update the packages yourself (`npm i -D @agentreins/cli@latest @agentreins/adapter-js@latest`), then run `npx reins sync` once.
+Coming from 0.7 or earlier, `update` does not exist yet: update the packages yourself (`npm i -D @agentreins/cli@latest @agentreins/adapter-js@latest`), then run `npx @agentreins/cli sync` once.
 
 Read the [changelog](https://github.com/fredarcito/reins/blob/main/CHANGELOG.md) of each version you skipped: it says when something else is worth doing.
 

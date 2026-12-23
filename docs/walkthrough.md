@@ -28,7 +28,7 @@ npx husky init && : > .husky/pre-commit     # this repo already uses Husky; star
 ## 2. Wire it
 
 ```console
-$ npx reins install
+$ npx @agentreins/cli install
 reins install:
   - .reins/ sources: 20 file(s) added
   - .gitignore: added .reins/backlog/, .reins/progress/, .reins/init-report.md
@@ -38,14 +38,14 @@ reins install:
   - reins sync: 7 change(s)
 
 Next:
-  - No .reins/architecture.yml yet: run `npx reins init`, then review the plan and fill in the notes with your agent (in Claude Code: /reins-arch, /reins-notes). Commit after `reins check` passes: the pre-commit hook needs the plan.
+  - No .reins/architecture.yml yet: run `npx @agentreins/cli init`, then review the plan and fill in the notes with your agent (in Claude Code: /reins-arch, /reins-notes). Commit after `reins check` passes: the pre-commit hook needs the plan.
   - In GitHub, protect the main branch: require a PR with an approval and the "reins" check to pass. That is the real guarantee.
 ```
 
 ## 3. Draft the architecture
 
 ```console
-$ npx reins init
+$ npx @agentreins/cli init
 Wrote .reins/architecture.yml (draft), .reins/baseline.json (3 existing violations frozen) and .reins/init-report.md.
 Layers: app > features > components > shared · Domains: cart, catalog
 Module notes drafted from the code: .reins/notes/cart.md, .reins/notes/catalog.md.
@@ -90,10 +90,10 @@ With other agents, ask for the same in words: *"review .reins/init-report.md and
 ## 5. Freeze
 
 ```console
-$ npx reins check --update-baseline
+$ npx @agentreins/cli check --update-baseline
 .reins/baseline.json updated: 3 violation(s) (+0 frozen, -0 fixed).
 
-$ npx reins check
+$ npx @agentreins/cli check
 reins check: no new violations · 3 in baseline · 0 fixed
 Result: pass
 ```
@@ -131,11 +131,11 @@ The message is written for the agent too: it says the rule, the reason and the f
 
 ```console
 $ printf -- '---\npaths: ["src/features/cart/**"]\n---\n- 2026-11-04: totals are integer cents.\n' > .reins/notes/cart.md
-$ npx reins sync
+$ npx @agentreins/cli sync
 reins sync: 1 change(s):
   - updated the notes index in AGENTS.md
 
-$ npx reins notes src/features/cart/cartStore.js
+$ npx @agentreins/cli notes src/features/cart/cartStore.js
 Note .reins/notes/cart.md (applies to src/features/cart/**) for src/features/cart/cartStore.js:
 - 2026-11-04: totals are integer cents.
 ```
@@ -143,7 +143,7 @@ Note .reins/notes/cart.md (applies to src/features/cart/**) for src/features/car
 **Module notes.** `init` already drafted one per domain (step 3). For any other folder, `notes new` drafts one; the import graph fills in the map, and the agent (or you) replaces the `TODO` lines with what the code can't say. Ask your agent: *"fill in the TODO lines of the notes in .reins/notes/"*.
 
 ```console
-$ npx reins notes new src/lib --name shared
+$ npx @agentreins/cli notes new src/lib --name shared
 Drafted .reins/notes/shared.md. Fill in the TODO lines (purpose, how it works, decisions with why, traps), then run `reins sync` to add it to the AGENTS.md index.
 ```
 
@@ -160,11 +160,11 @@ What `init` drafted for `cart`:
 **Resuming a task** in a new session, or after the conversation was compacted. Claude Code receives this on its own through the `SessionStart` hook; any other agent runs the command:
 
 ```console
-$ npx reins resume
+$ npx @agentreins/cli resume
 Context to resume the work on branch feat/coupons (from reins resume). Read it before continuing.
 
 ## Progress notebook .reins/progress/feat-coupons.md
-Resume from its "Next step"; keep it updated with `npx reins progress`.
+Resume from its "Next step"; keep it updated with `npx @agentreins/cli progress`.
 
 # feat/coupons · status: open · updated: 2026-11-04
 **Goal:** coupons in the cart.
@@ -181,7 +181,7 @@ Resume from its "Next step"; keep it updated with `npx reins progress`.
 **Sizing a task** before starting:
 
 ```console
-$ npx reins scope src/features/cart
+$ npx @agentreins/cli scope src/features/cart
 Files: 3
 Domains: cart
 Public API touched: src/features/cart/index.js
@@ -193,7 +193,7 @@ Minimum level: large (touches a public API (src/features/cart/index.js))
 **A change that starts from a shared file**, not from the page: `scope` says where you are, `impact` says who else is on the other end. One command replaces the recursive grep plus the mental join with `architecture.yml`:
 
 ```console
-$ npx reins impact src/lib/money.js
+$ npx @agentreins/cli impact src/lib/money.js
 File: src/lib/money.js (no domain)
 Imported by: 3 files — cart (2), no domain (1)
 Public API: no
@@ -206,7 +206,7 @@ Minimum level (if the change breaks importers): medium (4 files (small allows 3)
 **Triage vs. reality** (`reins doctor`, local only): the agent declared `small` in `.reins/progress/triage.log` but touched four code files.
 
 ```console
-$ npx reins doctor
+$ npx @agentreins/cli doctor
 ! warn  triage-mismatch  .reins/progress/triage.log
     Why: Declared small (line 1: "add a discount constant"), but the diff looks medium: 4 files (small allows 3).
     Fix: If the task grew, say so and append a new line with level medium. If the thresholds are wrong for this repo, tune .reins/doctor.yml.
@@ -217,9 +217,9 @@ reins doctor: 0 errors, 1 warning
 **The notebook** for a medium task, edited one line at a time:
 
 ```console
-$ npx reins progress new
+$ npx @agentreins/cli progress new
 Created .reins/progress/feat-discounts.md (mini). Fill in the goal and the done criteria before editing code.
-$ npx reins progress show
+$ npx @agentreins/cli progress show
 .reins/progress/feat-discounts.md · open · updated 2026-11-04
 done criteria:
    1. [ ] ...

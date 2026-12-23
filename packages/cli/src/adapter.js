@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { CONTRACT_VERSION, validateAdapter } from '@agentreins/core';
-import { CliError, installCommand } from './context.js';
+import { CliError, installCommand, installDependenciesCommand } from './context.js';
 import { pkg as cliPkg, SCOPE } from './scope.js';
 
 /** Package names tried, in order, for adapter `name`. */
@@ -27,6 +27,17 @@ function packageDir(entry, pkgName) {
     dir = path.dirname(dir);
   }
   return null;
+}
+
+/** The first of `names` the repo's package.json lists as a dependency, or null. */
+function listedPackage(repoRoot, names) {
+  try {
+    const { dependencies, devDependencies, optionalDependencies } = JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
+    const listed = { ...dependencies, ...devDependencies, ...optionalDependencies };
+    return names.find((name) => Object.hasOwn(listed, name)) ?? null;
+  } catch {
+    return null; // no package.json, or not valid JSON
+  }
 }
 
 /**
@@ -61,6 +72,11 @@ export async function resolveAdapter(repoRoot, name, opts = {}) {
       if (problems.length) throw new CliError(`${pkgName} is not a valid reins adapter:\n${problems.map((p) => `  - ${p}`).join('\n')}`);
       return { adapter, packageName: pkgName, version: pkg.version ?? '?' };
     }
+  }
+  const listed = listedPackage(repoRoot, candidates(name));
+  // a fresh clone or a new worktree: adding the package again would only change package.json and the lockfile
+  if (listed) {
+    throw new CliError(`Adapter "${name}" is not installed here: package.json lists ${listed}, but the dependencies are missing.\nFix: ${installDependenciesCommand(repoRoot)}`);
   }
   const [official] = candidates(name);
   throw new CliError(

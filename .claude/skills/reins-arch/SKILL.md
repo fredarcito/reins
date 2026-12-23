@@ -8,9 +8,9 @@ description: Review the architecture plan in .reins/architecture.yml against the
 `reins check` enforces whatever `.reins/architecture.yml` says, even a bad plan, and a person decides it. Your job is to show where the plan doesn't fit the code and propose changes with evidence. **Don't edit `.reins/architecture.yml` or `.reins/baseline.json` until the person approves each change.**
 
 1. Gather the facts (don't read the whole repo):
-   - `npx reins check --coverage`: files per layer and domain, folders outside every layer, imports between layers, exceptions, baseline (`--json` if easier).
+   - `npx @agentreins/cli check --coverage`: files per layer and domain, folders outside every layer, imports between layers, exceptions, baseline (`--json` if easier).
    - `.reins/init-report.md` if it exists: mixed directions, doubtful dependencies, orphans.
-   - `npx reins check --verbose`: the violations frozen in the baseline.
+   - `npx @agentreins/cli check --verbose`: the violations frozen in the baseline.
 2. Look for these, and confirm each one by opening the files involved:
    - **Layer order:** a pair with many imports going "up". Is the order wrong, or the code?
    - **Folders outside every layer:** `layer-direction` doesn't check them. Which layer do they belong to?
@@ -25,5 +25,5 @@ description: Review the architecture plan in .reins/architecture.yml against the
    - Never reorder layers, widen globs or add exceptions just to make `reins check` pass.
    - When you can't tell whether something is a mistake or a decision, ask.
 5. Present the proposal as a numbered list. For each item: the change (as a YAML snippet), the evidence (files and imports), why, and its effect on the check (violations that appear or disappear). Then stop and wait for the person.
-6. After approval: apply only the approved items. Run `npx reins check --update-baseline` only if the person agreed to freeze the violations the change reveals; then `npx reins check`. For every domain you added that has no note in `.reins/notes/`, draft one with `npx reins notes new <domain>` (one per call), then fill in its TODO lines following the `notes` skill, or tell the person they are drafts; `reins doctor` flags any domain left without a note. Tell them the pull request will show an `integrity` warning for the changed `architecture.yml`: that is expected, and the PR description should explain the change.
+6. After approval: apply only the approved items. Run `npx @agentreins/cli check --update-baseline` only if the person agreed to freeze the violations the change reveals; then `npx @agentreins/cli check`. For every domain you added that has no note in `.reins/notes/`, draft one with `npx @agentreins/cli notes new <domain>` (one per call), then fill in its TODO lines following the `notes` skill, or tell the person they are drafts; `reins doctor` flags any domain left without a note. Tell them the pull request will show an `integrity` warning for the changed `architecture.yml`: that is expected, and the PR description should explain the change.
 7. Reasons that last go where people will see them: `allow:` reasons in the file, and decisions about a module in its note (`.reins/notes/`).

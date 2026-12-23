@@ -12,13 +12,13 @@ Read this for medium and large tasks. The notebook is local (`.reins/progress/`,
 
 ## Which task is yours
 
-`npx reins resume` (delivered automatically at session start by client hooks that support it) shows your task's notebook, one line for each other open task on the branch, and the files and notes of your task.
+`npx @agentreins/cli resume` (delivered automatically at session start by client hooks that support it) shows your task's notebook, one line for each other open task on the branch, and the files and notes of your task.
 
 - **It shows your task:** resume from its "Next step".
-- **It shows no task of yours but other open tasks:** never take one silently. If the request continues one of them, continue it by passing `--task <name>` to `npx reins progress` (the first command that edits it claims it for this session). If the request is new, create a task. If unclear, ask the person.
-- **Every `npx reins progress` command that edits a task claims it** (`session:` in the header; the session comes from `CLAUDE_CODE_SESSION_ID` or `REINS_SESSION`). `show` only reads: use `npx reins progress show --task <name>` to look at another session's task without taking it. Agents without a session id: pass `--task <name>` when the branch has several open tasks.
+- **It shows no task of yours but other open tasks:** never take one silently. If the request continues one of them, continue it by passing `--task <name>` to `npx @agentreins/cli progress` (the first command that edits it claims it for this session). If the request is new, create a task. If unclear, ask the person.
+- **Every `npx @agentreins/cli progress` command that edits a task claims it** (`session:` in the header; the session comes from `CLAUDE_CODE_SESSION_ID` or `REINS_SESSION`). `show` only reads: use `npx @agentreins/cli progress show --task <name>` to look at another session's task without taking it. Agents without a session id: pass `--task <name>` when the branch has several open tasks.
 - **Write only your own notebook.** Read the others as much as you like; never edit them.
-- **Planning for another session to implement:** create the task (`npx reins progress new <task>`) and set its "Next step" to where the plan is (for example `implement docs/proposals/x.md, phase 1`). The implementing session finds the task with `resume` and continues it.
+- **Planning for another session to implement:** create the task (`npx @agentreins/cli progress new <task>`) and set its "Next step" to where the plan is (for example `implement docs/proposals/x.md, phase 1`). The implementing session finds the task with `resume` and continues it.
 
 ## Overlap with another session's task
 
@@ -29,19 +29,19 @@ The person routes work between sessions; reins does not deliver messages.
 
 ## Rules
 
-- At the start, run `npx reins resume` unless a session hook already delivered it.
+- At the start, run `npx @agentreins/cli resume` unless a session hook already delivered it.
 - Write the notebook so that it is enough to continue after the conversation is compacted: the goal, the decisions taken so far and the next step, not a log of what you did.
 - Write the done criteria **before** editing, not at the end.
 - Update it silently after each subtask and before switching topic, not "at the end".
 - Markers: `[ ]` pending, `[~]` in progress (only one), `[x]` written but not tested, `[-]` discarded with a reason (`- [-] task — reason`). Never delete discarded items: they stop the idea from coming back.
-- What is needed to finish goes in the notebook. An improvement found on the way goes to the backlog (`npx reins audit add`), not into this task.
-- The header says `status: open|closed`. Only the person decides a task is done: ask, then close it with `npx reins progress close`, never by editing the header. The one exception is a merged task: `reins resume` closes it by itself, done steps or not, because its work is already in the base branch. What lasts beyond the task (decisions with their why, traps, how the module works) goes to the module note in `.reins/notes/` before closing. `close` refuses until every item is done or dropped and the module notes the doctor flags are updated (`--notes-ok "<why>"` when nothing durable changed).
-- Create it with `npx reins progress new <task>` (`--hot` for large tasks): it uses the templates in `.reins/templates/`. Prefer `npx reins progress done|add|next` to rewriting the file (keeps the format valid).
+- What is needed to finish goes in the notebook. An improvement found on the way goes to the backlog (`npx @agentreins/cli audit add`), not into this task.
+- The header says `status: open|closed`. Only the person decides a task is done: ask, then close it with `npx @agentreins/cli progress close`, never by editing the header. The one exception is a merged task: `reins resume` closes it by itself, done steps or not, because its work is already in the base branch. What lasts beyond the task (decisions with their why, traps, how the module works) goes to the module note in `.reins/notes/` before closing. `close` refuses until every item is done or dropped and the module notes the doctor flags are updated (`--notes-ok "<why>"` when nothing durable changed).
+- Create it with `npx @agentreins/cli progress new <task>` (`--hot` for large tasks): it uses the templates in `.reins/templates/`. Prefer `npx @agentreins/cli progress done|add|next` to rewriting the file (keeps the format valid).
 - Cleanup is automatic (`reins resume`): an open task of another branch is closed once merged (its commits in the base branch; after a squash merge, its change found in the base, or its remote branch deleted with every item done); a closed task is deleted 7 days after closing or when its branch is gone; an open task only when its branch is gone and it has not changed for 7 days. An open task of a live branch is never deleted. Git cannot tell which task made which commit: with several tasks open on one branch, a merge closes all of them, items left or not, so keep one open task per branch. A task resume lists under "Tasks that look finished" (every item done, unchanged for 7 days) is still open: ask the person, then `reins progress close --task <name>`.
 
 ## Verification (once, at the end)
 
 - Don't run tests per subtask.
-- At the end: `npx reins check`, `npx reins doctor` and the related tests, once.
+- At the end: `npx @agentreins/cli check`, `npx @agentreins/cli doctor` and the related tests, once.
 - If a subtask changes a shared contract (a hook signature, shared props), run a cheap check first (types or build).
 - The closing message says what was verified, the doctor warnings, how many criteria are met and what was not verified.

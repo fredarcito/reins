@@ -108,7 +108,7 @@ test('triage-missing: a diff without a line for the branch; nothing without a di
   const r = doctor({ changedFiles: ['src/a.js'], triageLog: { file: LOG, text: '2026-11-04 | other | small | x\n' } });
   assert.deepEqual(rules(r), ['triage-missing']);
   assert.match(r.violations[0].message, /Branch feat\/x has 1 changed file\(s\) but no line in/);
-  assert.match(r.violations[0].fix, /npx reins triage <small\|medium\|large> "<reason>"/);
+  assert.match(r.violations[0].fix, /npx @agentreins\/cli triage <small\|medium\|large> "<reason>"/);
   assert.deepEqual(rules(doctor({ changedFiles: ['src/a.js'] })), ['triage-missing'], 'no triage.log at all');
 });
 
@@ -141,7 +141,7 @@ test('note-missing when architecture.yml changed: every domain without a note, e
   const r = doctor({ changedFiles: [ARCH], triageLog: log, notes });
   assert.deepEqual(rules(r), ['note-missing']);
   assert.match(r.violations[0].message, /Domain search is in architecture\.yml but has no module note/);
-  assert.match(r.violations[0].fix, /npx reins notes new search/);
+  assert.match(r.violations[0].fix, /npx @agentreins\/cli notes new search/);
   const withFiles = doctor({ changedFiles: [ARCH], triageLog: log, notes, repoFiles: ['src/features/billing/a.js', 'src/features/search/a.js'] });
   assert.deepEqual(withFiles.violations.map((v) => v.from), ['search']);
   assert.deepEqual(rules(doctor({ changedFiles: ['README.md'], triageLog: log, notes })), [], 'an unchanged plan does not flag notes');
@@ -154,7 +154,7 @@ test('triage-mismatch with an anchor: only the lines of the current task count, 
   const r = doctor({ changedFiles: files, triageLog: { file: LOG, text }, anchor: 'bbb2222' });
   assert.deepEqual(rules(r), ['triage-mismatch', 'note-missing'], 'an older large task does not hide this one');
   assert.match(r.violations[0].message, /Level declared for the current task on feat\/x is small \(line 3: "question"\), but its diff \(since bbb2222\) looks medium/);
-  assert.match(r.violations[0].fix, /npx reins triage medium/);
+  assert.match(r.violations[0].fix, /npx @agentreins\/cli triage medium/);
   const escalated = `${text}2026-11-04 | feat/x | medium | it grew | commit:bbb2222\n`;
   assert.deepEqual(rules(doctor({ changedFiles: files, triageLog: { file: LOG, text: escalated }, anchor: 'bbb2222' })), ['note-missing']);
   assert.deepEqual(rules(doctor({ changedFiles: files, triageLog: { file: LOG, text } })), ['note-missing'], 'without an anchor, the whole branch counts');
@@ -279,7 +279,7 @@ test('note-missing and note-outdated: only for medium and large diffs', () => {
   assert.deepEqual(rules(missing), ['note-missing']);
   assert.equal(missing.violations[0].from, 'billing');
   assert.match(missing.violations[0].message, /Domain billing changed \(4 file\(s\)\) and has no module note/);
-  assert.match(missing.violations[0].fix, /npx reins notes new billing/);
+  assert.match(missing.violations[0].fix, /npx @agentreins\/cli notes new billing/);
 
   const notes = [note('.reins/notes/billing.md', ['src/features/billing/**'])];
   const outdated = doctor({ changedFiles: billingFiles, triageLog: medium, notes });
@@ -360,7 +360,7 @@ test('note-unseen: the task changed a module whose note this session never recei
   const [v] = unseen(['.reins/notes/search.md', 'impact:src/x.js']);
   assert.equal(v.from, '.reins/notes/billing.md');
   assert.match(v.message, /^This task changed 2 file\(s\) of this module \(src\/features\/billing\/tax\.js, src\/features\/billing\/total\.js\), but this session never received its note/);
-  assert.match(v.fix, /npx reins notes src\/features\/billing\/tax\.js/);
+  assert.match(v.fix, /npx @agentreins\/cli notes src\/features\/billing\/tax\.js/);
   assert.equal(unseen([]).length, 1, 'a note edited without code changes is not a module change');
   assert.deepEqual(unseen(['.reins/notes/billing.md']), []);
   assert.deepEqual(unseen(null), [], 'no session id (CI, a person): nothing is known');

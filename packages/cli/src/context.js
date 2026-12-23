@@ -116,6 +116,12 @@ export function installCommand(root, pkg) {
   return `npm install -D ${pkg}`;
 }
 
+/** The command that installs what package.json already lists, with the package manager the repo uses. */
+export function installDependenciesCommand(root) {
+  const pm = packageManager(root);
+  return pm === 'yarn' && isYarnClassic(root) ? 'npx yarn@1 install' : `${pm} install`;
+}
+
 /** How to run a package.json script with the repo's package manager. */
 export function runScriptCommand(root, script) {
   if (existsSync(path.join(root, 'pnpm-lock.yaml'))) return `pnpm ${script}`;

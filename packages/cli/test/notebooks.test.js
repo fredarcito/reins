@@ -49,7 +49,7 @@ test('progress new warns while this session has not measured the level, and not 
   const dir = exampleRepo('vite-react');
   git(dir, 'switch', '-qc', 'feat/guess');
   const before = await cli(dir, ['progress', 'new', 'guess'], as('g1'));
-  assert.match(before.stdout, /! warning {2}This session has not measured the task's level: before editing code, run `npx reins triage "<reason>" --task guess --files/);
+  assert.match(before.stdout, /! warning {2}This session has not measured the task's level: before editing code, run `npx @agentreins\/cli triage "<reason>" --task guess --files/);
   await cli(dir, ['triage', 'measured', '--files', 'src/main.jsx'], as('g2'));
   const after = await cli(dir, ['progress', 'new', 'measured'], as('g2'));
   assert.doesNotMatch(after.stdout, /has not measured/, 'a triage before progress new counts');

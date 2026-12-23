@@ -129,7 +129,7 @@ export async function progress(ctx) {
     out(`Created ${file}${values.hot ? '' : ' (mini)'}. Fill in the goal and the done criteria before editing code.`);
     // a notebook is for a medium or large task: a level this session never measured is a guess
     if (session && declaredLevel(root, session) === null) {
-      out(`! warning  This session has not measured the task's level: before editing code, run \`npx reins triage "<reason>" --task ${task} --files <paths you expect to touch>\`.`);
+      out(`! warning  This session has not measured the task's level: before editing code, run \`npx @agentreins/cli triage "<reason>" --task ${task} --files <paths you expect to touch>\`.`);
     }
     if (values.hot) {
       const cold = path.join(root, taskFolder(branch, task));

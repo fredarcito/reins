@@ -17,8 +17,8 @@ npm install -D @agentreins/cli @agentreins/adapter-rust
 # Tauri app (web frontend + src-tauri/): add the JavaScript adapter too
 # npm install -D @agentreins/cli @agentreins/adapter-js @agentreins/adapter-rust
 
-npx reins install
-npx reins init
+npx @agentreins/cli install
+npx @agentreins/cli init
 ```
 
 `reins init` writes `adapters: [rust]` in `.reins/architecture.yml`. In a Tauri app with both adapters installed it writes `adapters: [js, rust]` and drafts one plan for both: one baseline covers the frontend and the Rust code.

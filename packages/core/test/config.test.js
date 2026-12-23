@@ -87,7 +87,7 @@ test('adapter rules are accepted when the caller passes them as known', () => {
 test('adapters: a list of names; the older "adapter: js" is refused with the fix', () => {
   assert.deepEqual(parseConfig(minimal).adapters, ['js']);
   assert.deepEqual(parseConfig('version: 1\nadapters: [js, rust]\n').adapters, ['js', 'rust']);
-  assert.deepEqual(problemsOf('version: 1\nadapter: js\n'), ['adapter: this key is now a list, e.g. "adapters: [js]". Run `npx reins update` (it rewrites the line), or change it by hand']);
+  assert.deepEqual(problemsOf('version: 1\nadapter: js\n'), ['adapter: this key is now a list, e.g. "adapters: [js]". Run `npx @agentreins/cli update` (it rewrites the line), or change it by hand']);
   assert.deepEqual(problemsOf('version: 1\nadapters: []\n'), ['adapters: expected a non-empty list of adapter names, e.g. [js, rust]']);
   assert.deepEqual(problemsOf('version: 1\nadapters: [js, js]\n'), ['adapters: an adapter is listed twice']);
   assert.deepEqual([adapterNamesOf({ adapter: 'js' }), adapterNamesOf({ adapters: ['js', 'rust'] }), adapterNamesOf(null)], [[], ['js', 'rust'], []]);

@@ -49,7 +49,7 @@ export function checkNotes({ changedFiles, notes, domains, level, maxLines, repo
         finding(
           'note-missing', d.name,
           `Domain ${d.name} changed (${files.length} file(s)) and has no module note, so the next session will have to rediscover it from the code.`,
-          `Create one: \`npx reins notes new ${d.name}\`, then fill in Purpose, How it works, Decisions and Traps.`,
+          `Create one: \`npx @agentreins/cli notes new ${d.name}\`, then fill in Purpose, How it works, Decisions and Traps.`,
         ),
       );
     }
@@ -69,7 +69,7 @@ export function checkNotes({ changedFiles, notes, domains, level, maxLines, repo
         finding(
           'note-missing', d.name,
           `Domain ${d.name} is in architecture.yml but has no module note, so the next session will have to rediscover it from the code.`,
-          `Draft one from the code: \`npx reins notes new ${d.name}\`, then fill in Purpose, How it works, Decisions and Traps (in Claude Code: /reins-notes).`,
+          `Draft one from the code: \`npx @agentreins/cli notes new ${d.name}\`, then fill in Purpose, How it works, Decisions and Traps (in Claude Code: /reins-notes).`,
         ),
       );
     }
@@ -114,7 +114,7 @@ function checkUnseen(notes, code, seen) {
       finding(
         'note-unseen', n.file,
         `This task changed ${files.length} file(s) of this module (${files.slice(0, 3).join(', ')}${files.length > 3 ? ', …' : ''}), but this session never received its note, so the change was made without its decisions and traps.`,
-        `Read it now (\`npx reins notes ${files[0]}\`) and check your change against its Decisions and Traps; fix the code, or the note where your change makes it wrong.`,
+        `Read it now (\`npx @agentreins/cli notes ${files[0]}\`) and check your change against its Decisions and Traps; fix the code, or the note where your change makes it wrong.`,
       ),
     );
   }
@@ -159,7 +159,7 @@ function checkUncovered(touching, code, notes, repoFiles, minFiles) {
       finding(
         'note-uncovered', n.file,
         `This task changed ${list}, but the note never names ${found.size > 1 ? 'them' : 'it'}, so the next agent gets the note and still explores ${found.size > 1 ? 'those folders' : 'that folder'} from scratch.`,
-        `Add ${found.size > 1 ? 'them' : 'it'} to the note's Map: what lives there and how it fits the module (in Claude Code: /reins-notes). A large area can get a note of its own: \`npx reins notes new <folder>\`.`,
+        `Add ${found.size > 1 ? 'them' : 'it'} to the note's Map: what lives there and how it fits the module (in Claude Code: /reins-notes). A large area can get a note of its own: \`npx @agentreins/cli notes new <folder>\`.`,
       ),
     );
   }
@@ -228,7 +228,7 @@ function checkDead(notes, repoFiles) {
       'note-dead-paths', deadPaths,
       (i) => `${i.all ? 'None of its paths match' : 'Some of its paths match'} a file of the repo (${i.detail})${i.all ? ', so the note reaches nobody: not the hook, not `reins notes <path>`.' : '.'}`,
       (count, list) => `${count} notes have paths that match no file of the repo (${list}). A note whose paths match nothing reaches nobody.`,
-      'The module was probably moved or renamed: update `paths` in the frontmatter, or delete the note if the module is gone. Then run `npx reins sync`.',
+      'The module was probably moved or renamed: update `paths` in the frontmatter, or delete the note if the module is gone. Then run `npx @agentreins/cli sync`.',
     ),
     ...grouped(
       'note-dead-refs', deadRefList,
@@ -276,7 +276,7 @@ function checkLayout(n, notes) {
   if (!parentFile) return [];
   const parent = notes.find((x) => x.file === parentFile);
   if (!parent) {
-    return [finding('note-layout', n.file, `It sits in a module folder, but ${parentFile} does not exist, so nothing gives the shared context of this part.`, `Create ${parentFile} (\`npx reins notes new <domain|folder>\`), or move this note to the top level if it is a module of its own.`)];
+    return [finding('note-layout', n.file, `It sits in a module folder, but ${parentFile} does not exist, so nothing gives the shared context of this part.`, `Create ${parentFile} (\`npx @agentreins/cli notes new <domain|folder>\`), or move this note to the top level if it is a module of its own.`)];
   }
   if (!pathsInside(n, parent)) {
     return [finding('note-layout', n.file, `Its paths (${n.paths.join(', ')}) are not inside the folders of ${parentFile}, so it is not a part of that module.`, `Fix its paths, add the folder to ${parentFile}, or move the note to the top level.`)];

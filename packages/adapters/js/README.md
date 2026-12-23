@@ -17,8 +17,8 @@ npm install -D @agentreins/cli @agentreins/adapter-js
 # pnpm add -D @agentreins/cli @agentreins/adapter-js
 # yarn add -D @agentreins/cli @agentreins/adapter-js
 
-npx reins install
-npx reins init
+npx @agentreins/cli install
+npx @agentreins/cli init
 ```
 
 You never import this package yourself: the `reins` command finds it from `adapters: [js]` in `.reins/architecture.yml`.

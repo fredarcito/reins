@@ -15,7 +15,7 @@ The agent runs every command. You don't type any, but you make the decisions: it
 - `git rev-parse --show-toplevel`: work from that folder. Not a git repo → stop and tell the person.
 - `git status --porcelain`: not empty → ask the person whether to go on (their changes would end up in the setup commit) or wait.
 - `node -v`: 22 or newer. Older → stop and tell the person reins needs Node 22.
-- `.reins/architecture.yml` already exists → reins is already installed: ask the person whether to update it (`npx reins update`, then `npx reins check`) instead.
+- `.reins/architecture.yml` already exists → reins is already installed: ask the person whether to update it (`npx @agentreins/cli update`, then `npx @agentreins/cli check`) instead.
 
 ## 2 · Find the stack
 
@@ -34,14 +34,14 @@ With the OK:
 ```bash
 git switch -c reins-setup
 npx @agentreins/cli@latest setup --yes    # installs, then runs reins install and reins init
-npx reins triage "set up reins" --files .reins/architecture.yml   # logs the task and its level (gitignored); doctor asks for it at the end
+npx @agentreins/cli triage "set up reins" --files .reins/architecture.yml   # logs the task and its level (gitignored); doctor asks for it at the end
 ```
 
 `setup --yes` accepts every step, the hook tool included: add `--skip-hook-tool` if the person declined it. A step that fails stops setup and says what it was doing: fix it and run setup again.
 
 Then check that the install only added packages: `git diff --stat` shows `package.json` and a few lockfile lines. A lockfile rewritten far beyond the new packages, or new package-manager files (`.pnp.cjs`, `.yarn/`), means the package manager migrated the repo: stop, tell the person, and offer to undo it (`git checkout` the lockfile, delete the new files) before going on.
 
-From here on, run reins the way the repo runs its tools: `npx reins …` works with npm, pnpm and Yarn 1; with Yarn 2 or later use `yarn reins …`.
+From here on, run reins as `npx @agentreins/cli …`: with the packages installed, npx runs the repo's own copy (npm, pnpm and Yarn 1; with Yarn 2 or later use `yarn reins …`). Never `npx reins`: npx would look for a package called `reins`, which is not this one.
 
 `triage` may measure the setup as a large task (it touches `architecture.yml`): the decisions are the Asks of this page. If `init` says the adapter did not recognize the repo, go on: the draft uses a default preset, and the plan review fixes what it can.
 
@@ -61,8 +61,8 @@ Prepare the proposal: open the files involved to confirm each item, the way `.re
 Apply only what they approved, then:
 
 ```bash
-npx reins check --update-baseline   # only with their OK
-npx reins check                     # must end with: Result: pass
+npx @agentreins/cli check --update-baseline   # only with their OK
+npx @agentreins/cli check                     # must end with: Result: pass
 ```
 
 Never edit `.reins/baseline.json` by hand. Reference of the plan file: https://github.com/fredarcito/reins/blob/main/docs/architecture-yml.md
@@ -71,7 +71,7 @@ Never edit `.reins/baseline.json` by hand. Reference of the plan file: https://g
 
 No domains in the plan (`.reins/notes/` has only `_template.md`) → there is nothing to fill in: say so in Ask 3 and skip to step 6.
 
-Each domain got a note in `.reins/notes/` with `TODO` lines. Fill them in following `.reins/core/skills/notes/SKILL.md` (in Claude Code it is also the `/reins-notes` skill): purpose, map, how it works and traps, from the code. Never invent decisions. What you can't tell from the code or the git history, such as why something is the way it is, goes as a question: list those questions for the person in Ask 3, where they can answer or skip them. An answer goes into the note as a decision; a skipped one stays as a `- ? question` line. Then run `npx reins doctor` and fix what it reports about the notes.
+Each domain got a note in `.reins/notes/` with `TODO` lines. Fill them in following `.reins/core/skills/notes/SKILL.md` (in Claude Code it is also the `/reins-notes` skill): purpose, map, how it works and traps, from the code. Never invent decisions. What you can't tell from the code or the git history, such as why something is the way it is, goes as a question: list those questions for the person in Ask 3, where they can answer or skip them. An answer goes into the note as a decision; a skipped one stays as a `- ? question` line. Then run `npx @agentreins/cli doctor` and fix what it reports about the notes.
 
 ## 6 · Commit and open the pull request
 
@@ -98,7 +98,7 @@ gh pr create --title "Add reins" --body-file <the summary, as Markdown>
 **Ask 4 · GitHub settings.** Two settings need GitHub permissions. Offer both and do only what the person accepts:
 
 - Making the **reins** check required on the main branch (branch protection), so a pull request that breaks the plan can't merge.
-- The optional AI review of pull requests: `npx reins install --review`, then a provider API key as a repo secret. The person must give you the key, or add the secret themselves.
+- The optional AI review of pull requests: `npx @agentreins/cli install --review`, then a provider API key as a repo secret. The person must give you the key, or add the secret themselves.
 
 ## 8 · Close
 

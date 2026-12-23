@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { cli, exampleRepo, git } from './helpers.js';
 
@@ -18,6 +20,30 @@ function huskyRepo() {
   mkdirSync(path.join(dir, '.husky'));
   return dir;
 }
+
+test('pre-commit hook: runs the installed copy and never npx; without an install it stops and says what to do', () => {
+  const dir = huskyRepo();
+  const executable = (file, text) => {
+    write(dir, file, `#!/bin/sh\n${text}\n`);
+    chmodSync(path.join(dir, file), 0o755);
+  };
+  executable('fake-bin/npx', 'echo "npx was called: $*"; exit 9');
+  const script = fileURLToPath(new URL('../../../templates/.reins/hooks/pre-commit.sh', import.meta.url));
+  const commit = () => spawnSync('sh', [script], { cwd: dir, encoding: 'utf8', env: { ...process.env, PATH: `${path.join(dir, 'fake-bin')}:${process.env.PATH}` } });
+  assert.equal(commit().status, 0, 'nothing staged, nothing to check');
+
+  write(dir, 'src/new.js', 'export const a = 1;\n');
+  git(dir, 'add', 'src/new.js');
+  const missing = commit();
+  assert.equal(missing.status, 1);
+  assert.equal(missing.stdout, '');
+  assert.match(missing.stderr, /^reins is not installed here \(node_modules\/\.bin\/reins is missing\), so the staged files were not checked\.\nFix: install the repo's dependencies/);
+
+  executable('node_modules/.bin/reins', 'echo "installed copy: $*"; exit 1');
+  const installed = commit();
+  assert.equal(installed.status, 1, 'the result of the check is the result of the hook');
+  assert.equal(installed.stdout, 'installed copy: check --files src/new.js\n');
+});
 
 test('husky repo: sources, .gitignore, script, hook, CI workflow and sync, in one go', async () => {
   const dir = huskyRepo();
@@ -36,13 +62,13 @@ test('husky repo: sources, .gitignore, script, hook, CI workflow and sync, in on
   const wf = parse(read(dir, '.github/workflows/reins.yml'));
   assert.deepEqual(wf.on, { pull_request: { types: ['opened', 'synchronize', 'reopened', 'ready_for_review'] }, push: { branches: ['main'] } });
   const runs = wf.jobs.reins.steps.map((s) => s.run ?? s.uses);
-  assert.deepEqual(runs.slice(0, 4), ['actions/checkout@v4', 'actions/setup-node@v4', 'npm ci', 'npx reins check']);
+  assert.deepEqual(runs.slice(0, 4), ['actions/checkout@v4', 'actions/setup-node@v4', 'npm ci', 'npx @agentreins/cli check']);
   assert.deepEqual(wf.permissions, { contents: 'read', 'pull-requests': 'write', issues: 'write' });
   const map = wf.jobs.reins.steps.find((s) => s.name === 'Architecture map comment');
   assert.equal(map.name, 'Architecture map comment');
   assert.equal(map['continue-on-error'], true);
   assert.match(map.if, /reins:no-map/);
-  assert.match(map.run, /npx reins review --map --base "origin\/\$BASE_REF" > "\$RUNNER_TEMP\/pr-map\.md"/);
+  assert.match(map.run, /npx @agentreins\/cli review --map --base "origin\/\$BASE_REF" > "\$RUNNER_TEMP\/pr-map\.md"/);
   assert.equal(map.env.BASE_REF, '${{ github.base_ref }}', 'untrusted values go through env, never into the script');
   assert.doesNotMatch(map.run, /\$\{\{/);
   assert.match(map.if, /!cancelled\(\)/);
@@ -59,7 +85,7 @@ test('husky repo: sources, .gitignore, script, hook, CI workflow and sync, in on
   const tools = wf.jobs.reins.steps.find((s) => s.name === 'AI review tools');
   assert.equal(tools.env.REINS_REVIEW, '${{ vars.REINS_REVIEW }}');
   assert.match(tools.run, /^case "\$\(printf %s "\$REINS_REVIEW" .*\)" in off\|false\|no\|disabled\|paused\)/, 'paused: nothing to install');
-  assert.match(aiReview.run, /npx reins review "\$@"/);
+  assert.match(aiReview.run, /npx @agentreins\/cli review "\$@"/);
   assert.match(aiReview.run, /git checkout -q "\$HEAD_SHA"/, 'inline comments use the PR head lines');
   assert.doesNotMatch(aiReview.run, /resolveReviewThread/, 'this job runs the PR code: it never gets the token that resolves');
   assert.match(aiReview.run, /echo "resolve=\$threads" >> "\$GITHUB_OUTPUT"/);
@@ -79,7 +105,7 @@ test('husky repo: sources, .gitignore, script, hook, CI workflow and sync, in on
   assert.doesNotMatch(aiReview.run, /\$\{\{/, 'untrusted values go through env');
   assert.equal(wf.jobs.reins.steps[0].with['fetch-depth'], 0);
 
-  assert.match(r.stdout, /No \.reins\/architecture\.yml yet: run `npx reins init`/);
+  assert.match(r.stdout, /No \.reins\/architecture\.yml yet: run `npx @agentreins\/cli init`/);
   assert.match(r.stdout, /protect the main branch/);
   assert.doesNotMatch(r.stdout, /@agentreins\/cli is not in package\.json: install it/);
 });

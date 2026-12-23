@@ -39,7 +39,7 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: npx reins check
+      - run: npx @agentreins/cli check
       - name: Architecture map comment
         if: "!cancelled() && github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'reins:no-map')"
         continue-on-error: true # PRs from forks get a read-only token: the comment fails, the job does not
@@ -50,7 +50,7 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           gh label create reins:no-map --description "Skip the reins architecture map comment" --color ededed 2>/dev/null || true
-          npx reins review --map --base "origin/$BASE_REF" > "$RUNNER_TEMP/pr-map.md"
+          npx @agentreins/cli review --map --base "origin/$BASE_REF" > "$RUNNER_TEMP/pr-map.md"
           # the first comment that starts with the marker (sed, not head: head would end the pipe early under pipefail)
           id=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --paginate \
             --jq '.[] | select(.body | startswith("<!-- reins:pr-map -->")) | .id' | sed -n 1p)
@@ -133,7 +133,7 @@ jobs:
             echo "No provider key (forks get no secrets): AI review skipped."; exit 0
           fi
           if [ "${REINS_TOOLS_NO_KEY:-}" = true ]; then
-            echo "::warning::reins: the AI review tools step checks another secret than the one this step maps, so opencode is installed without the cache on every run. Make its REINS_HAS_KEY line name this step's secret (npx reins install --review does it)."
+            echo "::warning::reins: the AI review tools step checks another secret than the one this step maps, so opencode is installed without the cache on every run. Make its REINS_HAS_KEY line name this step's secret (npx @agentreins/cli install --review does it)."
           fi
           gh label create reins:skip-review --description "Skip the reins AI review" --color ededed 2>/dev/null || true
           gh label create reins:full-review --description "reins AI review of the whole PR, not only the last push" --color ededed 2>/dev/null || true
@@ -220,7 +220,7 @@ jobs:
             set -- "$@" --dismissed "$RUNNER_TEMP/review-dismissed.json"
           fi
           status=0
-          npx reins review "$@" > "$RUNNER_TEMP/review.json" || status=$?
+          npx @agentreins/cli review "$@" > "$RUNNER_TEMP/review.json" || status=$?
           if ! jq -er .summary "$RUNNER_TEMP/review.json" > "$RUNNER_TEMP/review.md" 2> /dev/null; then
             # reins stopped before writing a summary (a config error, a crash): the last push's summary would look current
             note_failure "it stopped before writing a summary"

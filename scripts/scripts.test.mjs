@@ -1,8 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { lint, importSpecifiers } from './lint.mjs';
 import { renameScope } from './rename-scope.mjs';
 import { releaseNotes } from './release-notes.mjs';
@@ -25,6 +27,15 @@ const base = () => ({
   'packages/adapters/js/package.json': { name: '@h/adapter-js', type: 'module', peerDependencies: { '@h/core': 'workspace:^' }, reins: { contract: 1 } },
   'packages/adapters/js/src/index.js': "import { CONTRACT_VERSION } from '@h/core/contract';\nexport default CONTRACT_VERSION;\n",
   'AGENTS.md': '# repo\n',
+});
+
+test('texts run reins by its package name: `npx reins …` would look on npm for a package that is not ours', () => {
+  // history keeps the commands of its time; tests and their fixtures cover repos that still have the old one
+  const history = ['CHANGELOG.md', 'docs/VERIFIED.md', 'docs/decisions', 'docs/proposals', 'scripts', 'packages/*/test/*'];
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const search = spawnSync('git', ['grep', '-nE', 'npx (-[a-z-]+ )*reins [a-z-]', '--', '.', ...history.map((file) => `:!${file}`)], { cwd: root, encoding: 'utf8' });
+  assert.equal(search.stdout, '', 'write `npx @agentreins/cli …` (docs/decisions/2026-12-22-npx-names-the-package.md)');
+  assert.equal(search.status, 1, `git grep ran and found nothing: ${search.stderr}`);
 });
 
 test('importSpecifiers finds static, re-export, side-effect and dynamic imports', () => {

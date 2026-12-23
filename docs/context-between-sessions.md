@@ -37,7 +37,7 @@ flowchart LR
     any --> agent
 ```
 
-**Starting a task.** Before reading code, the agent runs `npx reins triage "add a coupon field to the cart"`. reins matches those words against the notes (names, paths, the folders they cover, their text) and prints the likely modules with their notes; nothing is recorded yet. The agent explores from there, and runs triage again with `--files` once it knows what it will touch. The notes guide; when one disagrees with the code, the code wins and the agent says so, so the note gets fixed.
+**Starting a task.** Before reading code, the agent runs `npx @agentreins/cli triage "add a coupon field to the cart"`. reins matches those words against the notes (names, paths, the folders they cover, their text) and prints the likely modules with their notes; nothing is recorded yet. The agent explores from there, and runs triage again with `--files` once it knows what it will touch. The notes guide; when one disagrees with the code, the code wins and the agent says so, so the note gets fixed.
 
 **Coming back to a module a week later.** The agent opens `src/features/cart/cartStore.js` and, before it edits anything, receives:
 
@@ -69,7 +69,7 @@ Cart state and totals for the checkout.
 
 A **decision** answers "why is it like this?"; a **trap** warns "careful: this looks wrong, and it isn't". When a decision is reversed, update or delete its line: an outdated note is worse than none.
 
-**A conversation gets compacted.** Claude Code fires the `SessionStart` hook with `compact`; `reins resume --hook` puts back the session's task notebook, the files the task changed and their module notes. Verified with Claude Code: after a compaction the model quoted a notebook and a note that had changed on disk in the meantime ([details](VERIFIED.md#p9-sessionstart-hook-after-a-compaction--pass)). Other agents get the same text with `npx reins resume`.
+**A conversation gets compacted.** Claude Code fires the `SessionStart` hook with `compact`; `reins resume --hook` puts back the session's task notebook, the files the task changed and their module notes. Verified with Claude Code: after a compaction the model quoted a notebook and a note that had changed on disk in the meantime ([details](VERIFIED.md#p9-sessionstart-hook-after-a-compaction--pass)). Other agents get the same text with `npx @agentreins/cli resume`.
 
 **Several tasks on one branch.** Talk normally. To work in parallel, open another session and tell it which part is its own ("you do the CSS, the other session is on the JS"). Each task gets its own notebook, so the agents keep the books for you:
 

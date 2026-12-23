@@ -71,7 +71,7 @@ export function validateConfig(raw, opts = {}) {
   if (!isObj(raw)) return { config: null, problems: ['the file must be a YAML mapping (key: value)'] };
 
   for (const k of Object.keys(raw)) {
-    if (k === 'adapter') p('adapter: this key is now a list, e.g. "adapters: [js]". Run `npx reins update` (it rewrites the line), or change it by hand');
+    if (k === 'adapter') p('adapter: this key is now a list, e.g. "adapters: [js]". Run `npx @agentreins/cli update` (it rewrites the line), or change it by hand');
     else if (!TOP_KEYS.includes(k)) p(`${k}: unknown key (expected one of: ${TOP_KEYS.join(', ')})`);
   }
 

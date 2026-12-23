@@ -11,7 +11,7 @@ The steps and their reasons are in `docs/publishing.md`; this skill runs them in
 2. Propose the version from the current one (root `package.json`): minor when Unreleased adds something (a command, a skill, an option), patch when it only fixes. Show the Unreleased items and the number, and wait for the person's OK.
 3. Write the release:
    - `"version"` in `package.json`, `packages/core`, `packages/cli`, `packages/adapters/js`, `packages/adapters/rails` and `packages/adapters/rust` (their `package.json`), all the same number;
-   - in `CHANGELOG.md`, `## Unreleased` becomes `## 0.x.y · <today, YYYY-MM-DD>`, followed by a one-paragraph summary and the update block, like the previous release: `npx reins update`, plus any command a change asks for (`npx reins install --review`, say).
+   - in `CHANGELOG.md`, `## Unreleased` becomes `## 0.x.y · <today, YYYY-MM-DD>`, followed by a one-paragraph summary and the update block, like the previous release: `npx @agentreins/cli update`, plus any command a change asks for (`npx @agentreins/cli install --review`, say).
    Show the diff.
 4. Run `pnpm install && pnpm lint && pnpm test && pnpm self-check`. A failure → show it and stop.
 5. Show the commit message `release 0.x.y` and, with the person's OK, commit everything (`git commit -am`).

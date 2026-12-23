@@ -24,7 +24,7 @@ export const OPENCODE_CONFIG = {
     webfetch: 'deny',
     skill: 'deny',
     external_directory: 'deny',
-    bash: { '*': 'deny', 'npx reins impact *': 'allow' },
+    bash: { '*': 'deny', 'npx @agentreins/cli impact *': 'allow' },
   },
 };
 

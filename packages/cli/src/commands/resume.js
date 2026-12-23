@@ -126,12 +126,12 @@ function taskLine(g) {
   if (!g.task) {
     if (!g.measured) return null;
     const { level, reasons } = g.measured;
-    const plan = level === 'small' ? '' : ` It is ${level}: read .reins/core/policies/progress.md and keep a notebook (\`npx reins progress new <task>${level === 'large' ? ' --hot' : ''}\`).`;
-    return `## Task level: not measured\nThe changes on ${g.branch} look ${level} (${reasons.join('; ')}) and no task was measured on this branch. Before continuing, run \`npx reins triage "<reason>" --files <paths>\` and state the level.${plan}`;
+    const plan = level === 'small' ? '' : ` It is ${level}: read .reins/core/policies/progress.md and keep a notebook (\`npx @agentreins/cli progress new <task>${level === 'large' ? ' --hot' : ''}\`).`;
+    return `## Task level: not measured\nThe changes on ${g.branch} look ${level} (${reasons.join('; ')}) and no task was measured on this branch. Before continuing, run \`npx @agentreins/cli triage "<reason>" --files <paths>\` and state the level.${plan}`;
   }
-  if (g.task.closed) return `The last task on ${g.branch}${name} was closed on ${g.task.date}. A new request is a new task: measure it with \`npx reins triage "<reason>" --files <paths>\`.`;
+  if (g.task.closed) return `The last task on ${g.branch}${name} was closed on ${g.task.date}. A new request is a new task: measure it with \`npx @agentreins/cli triage "<reason>" --files <paths>\`.`;
   if (g.task.level === 'small' || !g.measured) return null; // no counted change: nothing open to act on
-  return `Task${name} is open (${g.task.level}) and has no notebook: create it with \`npx reins progress new <task>${g.task.level === 'large' ? ' --hot' : ''}\` and write its done criteria before continuing.`;
+  return `Task${name} is open (${g.task.level}) and has no notebook: create it with \`npx @agentreins/cli progress new <task>${g.task.level === 'large' ? ' --hot' : ''}\` and write its done criteria before continuing.`;
 }
 
 /** One or two lines for another session's task. */
@@ -144,10 +144,10 @@ export function render(g, notes = g.notes) {
   const parts = [`Context to resume the work on branch ${g.branch} (from reins resume). Read it before continuing.`];
   if (g.notebook) {
     const name = g.notebook.task ? `task ${g.notebook.task}` : 'notebook';
-    parts.push(`## Your ${name}: ${g.notebook.file}\nResume from its "Next step"; keep it updated with \`npx reins progress\`.\n\n${g.notebook.text}`);
+    parts.push(`## Your ${name}: ${g.notebook.file}\nResume from its "Next step"; keep it updated with \`npx @agentreins/cli progress\`.\n\n${g.notebook.text}`);
     if (g.coldDir) parts.push(`Decisions, verification and reports of this task: ${g.coldDir}/ (read them when needed).`);
     if (g.guessed) {
-      parts.push(`This session has not claimed this task: it was picked because it is the ${g.notebook.task ? 'only open task' : 'older one-per-branch notebook'}. If the request is a different task, create a new one with \`npx reins progress new <task>\`.`);
+      parts.push(`This session has not claimed this task: it was picked because it is the ${g.notebook.task ? 'only open task' : 'older one-per-branch notebook'}. If the request is a different task, create a new one with \`npx @agentreins/cli progress new <task>\`.`);
     }
   } else if (!g.others.length) {
     const line = taskLine(g);
@@ -158,12 +158,12 @@ export function render(g, notes = g.notes) {
     if (g.others.length > MAX_OTHERS) shown.push(`- … and ${g.others.length - MAX_OTHERS} more`);
     parts.push(`## Other open tasks on this branch (other sessions' work: read them, never edit them)\n${shown.join('\n')}${g.closed.length ? `\nDone: ${g.closed.join(', ')}.` : ''}`);
     if (!g.notebook) {
-      parts.push('No task chosen for this session yet. If the request continues one of these tasks, continue it: pass `--task <name>` to `npx reins progress` (its first edit claims it; `show` only reads). If it is new, create one with `npx reins progress new <task>`. If it overlaps one of them, or it is unclear, ask the person first.');
+      parts.push('No task chosen for this session yet. If the request continues one of these tasks, continue it: pass `--task <name>` to `npx @agentreins/cli progress` (its first edit claims it; `show` only reads). If it is new, create one with `npx @agentreins/cli progress new <task>`. If it overlaps one of them, or it is unclear, ask the person first.');
     }
   }
   for (const m of g.merged) parts.push(`Closed task ${m.task} of branch ${m.branch}: ${m.evidence}. Nothing to do; reins deletes its notebook 7 days from now.`);
   if (g.finished.length) {
-    parts.push(`## Tasks that look finished\n${g.finished.map((t) => `- ${t}`).join('\n')}\nEvery item is done or dropped and the notebook has not changed for 7 days, but the task is still open. Ask the person whether it is done; if so, close it with \`npx reins progress close --task <name>\` (it checks the done steps).`);
+    parts.push(`## Tasks that look finished\n${g.finished.map((t) => `- ${t}`).join('\n')}\nEvery item is done or dropped and the notebook has not changed for 7 days, but the task is still open. Ask the person whether it is done; if so, close it with \`npx @agentreins/cli progress close --task <name>\` (it checks the done steps).`);
   }
   for (const r of g.removed) parts.push(`Removed the open notebook of task ${r.task}: branch ${r.branch} no longer exists and the notebook had not changed for 7 days.`);
   if (g.files.length) {

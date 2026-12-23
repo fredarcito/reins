@@ -212,7 +212,7 @@ const REVIEW_HINTS = { anthropic: 'Claude Haiku, about $0.03 per push · ', open
 /** The AI review's providers to pick from, "Not now" selected: it costs per push and needs a key, so it is opt-in. */
 function reviewChoices() {
   return [
-    { value: 'none', label: 'Not now', hint: 'later: npx reins install --review', selected: true },
+    { value: 'none', label: 'Not now', hint: 'later: npx @agentreins/cli install --review', selected: true },
     ...Object.entries(PROVIDERS).map(([value, { key }]) => ({
       value,
       label: REVIEW_LABELS[value] ?? value,
@@ -337,7 +337,7 @@ export async function setup(ctx) {
   const { root, values, out } = ctx;
   if (!isGitRepo(root)) throw new CliError('reins setup needs a git repository: run it at the root of your project (git init first if it is new).');
   if (existsSync(path.join(root, ARCHITECTURE_FILE))) {
-    throw new CliError(`reins is already set up here (${ARCHITECTURE_FILE} exists). To update it: npx reins update`);
+    throw new CliError(`reins is already set up here (${ARCHITECTURE_FILE} exists). To update it: npx @agentreins/cli update`);
   }
   const choices = { ...parseChoices(values), ...(ctx.env?.REINS_PACKAGES_FROM ? { packagesFrom: ctx.env.REINS_PACKAGES_FROM } : {}) };
   let plan = planSetup(root, choices);

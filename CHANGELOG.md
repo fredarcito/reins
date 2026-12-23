@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Agents run reins as `npx @agentreins/cli`, not `npx reins`.** `reins` is the name of the command, not of the package. In a fresh clone or a new worktree without its dependencies, `npx reins` looked on npm for a package called `reins`, which is not ours and which anyone could register: npx would have downloaded and run it, without asking when an agent or CI starts it. The rules, skills, messages, docs and CI workflow now name the package: with the dependencies installed it runs the repo's copy, as before; without them, it runs reins. `reins update` brings the new texts. Claude Code will ask for permission again, because the command changed (a saved `Bash(npx reins *)` no longer matches).
+- **The pre-commit hook runs the installed copy** (`node_modules/.bin/reins`), never npx. When the dependencies are not installed it says so, instead of showing npm's 404.
+- When package.json already lists the adapter but it is not installed, `check` says to install the dependencies (`pnpm install`) instead of adding the adapter again, which changed package.json.
+
+`update` leaves your own files as they are. To finish the change in a repo that already has reins: delete `.reins/hooks/pre-commit.sh` and run `npx @agentreins/cli install` for the new hook, and replace `npx reins` in the `Commands:` line of `AGENTS.md`. `.github/workflows/reins.yml` can wait: it runs after the install step.
+
 ## 0.30.0 · 2026-12-20
 
 `reins impact` can now answer "who uses this export?", not only "who imports this file?": `--export <name>` keeps the importers that use that export, follows the change one more hop, and lists files that may load the target through a path built at run time. In a JavaScript/TypeScript repo, a dynamic import with a computed path now gets a warning instead of a silent gap in the graph.

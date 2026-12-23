@@ -147,7 +147,7 @@ function notesOf(root, files, env) {
 function suggest(ctx, reason, env) {
   const { root, out } = ctx;
   const { notes: all } = loadNotes(root);
-  const measure = `npx reins triage "${reason}" --files <paths you expect to touch>`;
+  const measure = `npx @agentreins/cli triage "${reason}" --files <paths you expect to touch>`;
   if (!all.length) {
     out(`This repo has no module notes yet. Explore the code, then run \`${measure}\` to measure the level.`);
     return 0;
@@ -159,7 +159,7 @@ function suggest(ctx, reason, env) {
   const found = suggestNotes(reason, all, [...folders].filter((d) => !matchesAny(`${d}/x.js`, skip)));
   if (!found.length) {
     out(`No module note matches "${reason}" (plain word matching: use the names the code uses).`);
-    out(`Pick the area from the notes index in AGENTS.md and run \`npx reins notes <folder>\`, then \`${measure}\` to measure the level.`);
+    out(`Pick the area from the notes index in AGENTS.md and run \`npx @agentreins/cli notes <folder>\`, then \`${measure}\` to measure the level.`);
     return 0;
   }
   out(`Likely areas for "${reason}" (word matching, not measured; check them against the code):`);

@@ -922,7 +922,7 @@ html.js [data-reveal].revealed {
     <ul class="review-points" role="list">
       <li><b>Your provider, your cost</b><span>Anthropic, OpenRouter, OpenAI, Google, Groq, DeepSeek, Qwen or any other that <a href="https://opencode.ai" target="_blank" rel="noreferrer">opencode</a> supports. With the default model, $0.01–0.04 per push on reins' own pull requests: a team pays dollars a month, not a seat per developer. Pause it any day with one repository variable.</span></li>
       <li><b>Your team's rules</b><span>Add the items your team cares about to <span class="mono">.reins/review/checklist.md</span>, one line each (<i>"user-facing text goes through t()"</i>). They are checked on every push, on top of reins' own.</span></li>
-      <li><b>One command to turn it on</b><span>pick a provider when the installer asks (or <span class="mono">npx reins install --review</span> later), then the API key as a GitHub secret. <a href="https://github.com/fredarcito/reins/blob/main/docs/getting-started.md#part-2--turn-on-the-ai-review" target="_blank" rel="noreferrer">Step by step ↗</a></span></li>
+      <li><b>One command to turn it on</b><span>pick a provider when the installer asks (or <span class="mono">npx @agentreins/cli install --review</span> later), then the API key as a GitHub secret. <a href="https://github.com/fredarcito/reins/blob/main/docs/getting-started.md#part-2--turn-on-the-ai-review" target="_blank" rel="noreferrer">Step by step ↗</a></span></li>
     </ul>
   </section>
 
@@ -1177,7 +1177,7 @@ html.js [data-reveal].revealed {
       </div>
     </div>
     <p class="qs-note" style="margin-top:24px"><b>After that, you don't learn commands: you ask your agent.</b> <i>"Add to the cart note: prices are integer cents"</i>, <i>"let's go through the PR comments"</i>, <i>"close the task"</i>. It runs reins for you.</p>
-    <p class="qs-note" style="margin-top:12px"><b>Updating later:</b> run <span class="mono">npx reins update</span>, then <span class="mono">npx reins doctor</span>, and commit what changed. Your notes, plan and baseline are never touched: <span class="mono">install</span> and <span class="mono">init</span> only add files or ask first.</p>
+    <p class="qs-note" style="margin-top:12px"><b>Updating later:</b> run <span class="mono">npx @agentreins/cli update</span>, then <span class="mono">npx @agentreins/cli doctor</span>, and commit what changed. Your notes, plan and baseline are never touched: <span class="mono">install</span> and <span class="mono">init</span> only add files or ask first.</p>
   </section>
 
   <!-- CTA -->

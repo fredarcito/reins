@@ -15,7 +15,7 @@ Source of truth for the design: [`DESIGN.md`](DESIGN.md). One file per decision 
 | 2026-11-04 | [Phase 3 defaults (adapter-js)](decisions/2026-11-04-phase-3-defaults.md) | Partly superseded by [Presets are JS modules](decisions/2026-11-10-presets-are-js-modules.md): presets as YAML |
 | 2026-11-04 | [Phase 4 defaults (CLI `check` and `init`)](decisions/2026-11-04-phase-4-defaults.md) |  |
 | 2026-11-04 | [Phase 5 defaults (`doctor`, experimental)](decisions/2026-11-04-phase-5-defaults.md) |  |
-| 2026-11-04 | [Phase 6 defaults (templates, `sync`, `notes`, `scope`; experimental)](decisions/2026-11-04-phase-6-defaults.md) |  |
+| 2026-11-04 | [Phase 6 defaults (templates, `sync`, `notes`, `scope`; experimental)](decisions/2026-11-04-phase-6-defaults.md) | Partly superseded by [`npx @agentreins/cli`, never `npx reins`](decisions/2026-12-22-npx-names-the-package.md): the command the pre-commit hook runs |
 | 2026-11-04 | [Phase 7 defaults (`audit`, `progress`, `review`; experimental)](decisions/2026-11-04-phase-7-defaults.md) |  |
 | 2026-11-04 | [Phase 8 defaults (`install`, distribution; experimental)](decisions/2026-11-04-phase-8-defaults.md) |  |
 | 2026-11-04 | [Phase 9 defaults (docs, self-check, 0.1.0)](decisions/2026-11-04-phase-9-defaults.md) |  |
@@ -51,6 +51,7 @@ Source of truth for the design: [`DESIGN.md`](DESIGN.md). One file per decision 
 | 2026-12-07 | [AI review through opencode, in two passes, incremental](decisions/2026-12-07-ai-review-through-opencode.md) |  |
 | 2026-12-07 | [Commit and push ask the person instead of being denied](decisions/2026-12-07-commit-asks-permission.md) |  |
 | 2026-12-18 | [An installer that installs packages: `reins setup` (2026-12-18)](decisions/2026-12-18-setup-installs-packages.md) | Partly supersedes "the CLI never installs packages" (phase 4) |
+| 2026-12-22 | [`npx @agentreins/cli`, never `npx reins` (2026-12-22)](decisions/2026-12-22-npx-names-the-package.md) | Partly supersedes the pre-commit hook of phase 6 |
 
 ## Dependencies
 

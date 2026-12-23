@@ -17,8 +17,8 @@ npm install -D @agentreins/cli @agentreins/adapter-rails
 # Rails + Inertia + React: add the JavaScript adapter too
 # npm install -D @agentreins/cli @agentreins/adapter-rails @agentreins/adapter-js
 
-npx reins install
-npx reins init
+npx @agentreins/cli install
+npx @agentreins/cli init
 ```
 
 `reins init` writes `adapters: [rails]` in `.reins/architecture.yml`. In an app with a Vite frontend (Inertia) and both adapters installed, it writes `adapters: [rails, js]` and drafts one plan for both: one baseline covers the Ruby code and the frontend.

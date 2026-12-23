@@ -1,6 +1,6 @@
 ---
 # Paths this note applies to (globs, relative to the repo root). Files starting with "_" are not notes.
-# Draft a new one from the import graph: npx reins notes new <domain|folder>
+# Draft a new one from the import graph: npx @agentreins/cli notes new <domain|folder>
 paths: ["src/features/example/**"]
 ---
 # example

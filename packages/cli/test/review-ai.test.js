@@ -9,11 +9,11 @@ import { cli, git, tempDir } from './helpers.js';
 import { parseReviewConfig } from '../src/review/config.js';
 import { hashFileDiff, parseMarker, planRange, renderMarker, splitDiff, unquoteGitPath } from '../src/review/marker.js';
 import { OPENCODE_CONFIG, describeError, parseEvents } from '../src/review/opencode.js';
-import { extractJson, findInstructions, findingId, overviewOf, singleInstructions, validateFindings, verifyInstructions } from '../src/review/passes.js';
+import { extractJson, findInstructions, findingId, overviewOf, singleInstructions, stablePrefix, validateFindings, verifyInstructions } from '../src/review/passes.js';
 import { ASSETS_URL, blocks, renderFindingsList, renderSummary, neutralize, themedImage, usageLine } from '../src/review/render.js';
 import { hunksOf, inlinePlan, placeAnchor } from '../src/review/inline.js';
 import { budgetDiff } from '../src/review/run.js';
-import { MODELS_CATALOG_URL, READY_TYPES, setupFromCatalog, upgradeToolsSteps, withReadyTrigger } from '../src/install-review.js';
+import { MODELS_CATALOG_URL, READY_TYPES, addReviewStep, setupFromCatalog, upgradeToolsSteps, withReadyTrigger } from '../src/install-review.js';
 import { reviewChecklist } from '../src/commands/review.js';
 
 const CONFIG = 'models:\n  find: google/gemini-3.8-flash\n  verify: google/gemini-3.8-flash\nopencode: 1.1.31\n';
@@ -83,7 +83,9 @@ test('git paths: quoted names (octal UTF-8 bytes, C escapes) back to text; the r
   assert.equal(unquoteGitPath('a\\"b\\tc\\\\d.js'), 'a"b\tc\\d.js');
   const chunks = splitDiff('diff --git "a/caf\\303\\251.js" "b/caf\\303\\251.js"\n+x\ndiff --git a/plain.js b/plain.js\n+y\n');
   assert.deepEqual([...chunks.keys()], ['café.js', 'plain.js']);
-  assert.deepEqual(OPENCODE_CONFIG.permission.bash, { '*': 'deny', 'npx reins impact *': 'allow' }, 'reins notes new --force writes');
+  assert.deepEqual(OPENCODE_CONFIG.permission.bash, { '*': 'deny', 'npx @agentreins/cli impact *': 'allow' }, 'reins notes new --force writes');
+  const [, command] = /You may run `(.+) <file>`/.exec(stablePrefix({ checklist: '', notes: [], language: 'English' }));
+  assert.equal(OPENCODE_CONFIG.permission.bash[`${command} *`], 'allow', 'the instructions name the command the permission allows');
   assert.equal(OPENCODE_CONFIG.agent.title.disable, true, 'the title calls resend the instructions and are not counted');
   assert.equal(OPENCODE_CONFIG.tools.skill, false, 'opencode 1.19 loads skills from ~/.agents/skills');
   assert.equal(OPENCODE_CONFIG.permission.skill, 'deny');
@@ -683,7 +685,7 @@ test('install --review: config for the provider and the step added to an existin
     '    runs-on: ubuntu-latest',
     '    steps:',
     '    - uses: actions/checkout@v4',
-    '    - run: npx reins check   # the gate',
+    '    - run: npx @agentreins/cli check   # the gate',
     '',
     '# trailing comment',
     '',
@@ -713,7 +715,7 @@ test('install --review: config for the provider and the step added to an existin
   assert.equal(step.name, 'AI review');
   assert.equal(step.env.GOOGLE_GENERATIVE_AI_API_KEY, '${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}');
   assert.equal(step.env.ANTHROPIC_API_KEY, undefined);
-  assert.match(step.run, /npx reins review "\$@"/);
+  assert.match(step.run, /npx @agentreins\/cli review "\$@"/);
   assert.deepEqual(Object.keys(wf.jobs), ['lint', 'reins', 'reins-resolve'], 'the job that resolves threads comes last');
   assert.equal(wf.jobs['reins-resolve'].needs, 'reins');
   assert.equal(wf.jobs.reins.outputs.resolve, '${{ steps.ai-review.outputs.resolve }}');
@@ -818,9 +820,20 @@ test('install --review: config for the provider and the step added to an existin
   assert.match((await cli(tempDir(), ['install', '--review'])).stderr, /No \.github\/workflows\/reins\.yml: run `reins install` first/);
 });
 
+test('install --review: the step goes to the job that runs the check, whichever way the repo runs reins', async () => {
+  const { parse } = await import('yaml');
+  for (const command of ['npx @agentreins/cli check', 'npx reins check', 'pnpm reins check']) {
+    const job = (name, run) => [`  ${name}:`, '    runs-on: ubuntu-latest', '    steps:', `      - run: ${run}`];
+    const own = ['name: ci', 'on: [pull_request]', 'jobs:', ...job('lint', 'npm run lint'), ...job('architecture', command), ''].join('\n');
+    const { jobs } = parse(addReviewStep(own, 'anthropic').text);
+    assert.equal(jobs.lint.steps.length, 1, command);
+    assert.equal(jobs.architecture.steps.at(-1).name, 'AI review', command);
+  }
+});
+
 test('install --review: a job whose outputs are written on one line gets valid YAML, or nothing written', async () => {
   const { parse } = await import('yaml');
-  const workflow = (outputs) => ['name: ci', 'on: [pull_request]', 'jobs:', '  reins:', '    runs-on: ubuntu-latest', `    ${outputs}`, '    steps:', '      - run: npx reins check', ''].join('\n');
+  const workflow = (outputs) => ['name: ci', 'on: [pull_request]', 'jobs:', '  reins:', '    runs-on: ubuntu-latest', `    ${outputs}`, '    steps:', '      - run: npx @agentreins/cli check', ''].join('\n');
   // each form and the outputs line it must leave above the review's line (a comment or an anchor stays as written)
   const kept = {
     'outputs: {}': 'outputs:',
@@ -985,7 +998,7 @@ test('install --review --model: model and key variable from models.dev, closest 
   writeFileSync(handFile, byHand.replace('DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}', 'ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}'));
   assert.notEqual((await cli(handDir, ['install', '--review', '--provider', 'openai'])).code, 0);
   assert.doesNotMatch(readFileSync(handFile, 'utf8'), /OPENAI_API_KEY: \$\{\{|secrets\.OPENAI_API_KEY != ''/, 'the template line is not switched either');
-  writeFileSync(handFile, 'name: ci\non: [pull_request]\njobs:\n  reins:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npx reins check\n');
+  writeFileSync(handFile, 'name: ci\non: [pull_request]\njobs:\n  reins:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npx @agentreins/cli check\n');
   assert.notEqual((await cli(handDir, ['install', '--review', '--provider', 'openai'])).code, 0);
   assert.doesNotMatch(readFileSync(handFile, 'utf8'), /AI review/, 'no step added with the named provider\'s key');
   // and with no provider named: a new step would map the default key, so it stops too

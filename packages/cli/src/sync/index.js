@@ -330,7 +330,7 @@ export function renderNotesIndex(notes) {
  */
 export function fitNotesIndex(notes, budget) {
   if (notes.length === 0) return { block: '', compact: false };
-  const how = 'Before reading or searching the code of an area, get its notes: `npx reins triage "<reason>"` finds them from the task, `npx reins notes <path…>` from a path (the hook brings them when you read, search or edit, shell commands included)';
+  const how = 'Before reading or searching the code of an area, get its notes: `npx @agentreins/cli triage "<reason>"` finds them from the task, `npx @agentreins/cli notes <path…>` from a path (the hook brings them when you read, search or edit, shell commands included)';
   const index = renderNotesIndex(notes);
   if (1 + index.split('\n').length - 1 <= Math.max(budget, 1)) return { block: `- ${how}. By path:\n${index}`, compact: false };
   return { block: `- ${how}. ${notes.length} notes in \`${REINS_DIR}/notes/\`, too many to list here.\n`, compact: true };

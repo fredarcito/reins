@@ -156,7 +156,7 @@ export function checkTriage({ branch, changedFiles, log, logFile, signals, thres
   const mine = (log?.entries ?? []).filter((e) => e.branch === branch);
   if (!mine.length) {
     add('triage-missing', branch, `Branch ${branch} has ${changedFiles.length} changed file(s) but no line in ${logFile}.`,
-      'When announcing the task level, run `npx reins triage <small|medium|large> "<reason>"`.');
+      'When announcing the task level, run `npx @agentreins/cli triage <small|medium|large> "<reason>"`.');
     return out;
   }
   // Tasks anchored at the same commit share the uncommitted diff, so the diff is compared with the highest level
@@ -172,7 +172,7 @@ export function checkTriage({ branch, changedFiles, log, logFile, signals, thres
     const diff = window.length ? `its diff (since ${anchor.slice(0, 7)})` : 'the diff';
     add('triage-mismatch', branch,
       `${what} is ${declared.level} (line ${declared.line}: "${declared.reason}"), but ${diff} looks ${suggested.level}: ${suggested.reasons.join('; ')}.`,
-      `If the task grew, say so and run \`npx reins triage ${suggested.level} "<reason>"\`. If the thresholds are wrong for this repo, tune .reins/doctor.yml.`);
+      `If the task grew, say so and run \`npx @agentreins/cli triage ${suggested.level} "<reason>"\`. If the thresholds are wrong for this repo, tune .reins/doctor.yml.`);
   }
   return out;
 }

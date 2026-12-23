@@ -133,7 +133,7 @@ The message says which step failed and why. Fix that and run `npx @agentreins/cl
 
 <br>
 
-The installer runs these steps. To run them yourself (with npm: `npm install -D` and `npx reins`; with yarn: `yarn add -D` and `yarn reins`):
+The installer runs these steps. To run them yourself (with npm: `npm install -D` and `npx @agentreins/cli`; with yarn: `yarn add -D` and `yarn reins`):
 
 1. **Install the packages** for your project:
 
@@ -183,14 +183,14 @@ Your agent has no `/` commands (Codex, Cursor…)? Ask: *"Review .reins/init-rep
 
 The agent proposes each change with its evidence and **applies nothing until you say yes**. Not sure a change is right? Ask a teammate who knows that code: the plan becomes a rule for the whole team.
 
-✅ **You should see:** `.reins/architecture.yml` with the changes you approved, and `npx reins check` ending in `Result: pass`.
+✅ **You should see:** `.reins/architecture.yml` with the changes you approved, and `npx @agentreins/cli check` ending in `Result: pass`.
 
 <details>
 <summary><b>It says <code>Result: fail</code></b></summary>
 
 <br>
 
-A change to the plan can reveal problems the code already had. To accept them as existing debt, ask your agent to freeze them (`npx reins check --update-baseline`). Otherwise copy the message to your agent and ask: *"why does reins check fail?"*. Each error says the rule, the reason and the fix.
+A change to the plan can reveal problems the code already had. To accept them as existing debt, ask your agent to freeze them (`npx @agentreins/cli check --update-baseline`). Otherwise copy the message to your agent and ask: *"why does reins check fail?"*. Each error says the rule, the reason and the fix.
 
 </details>
 
@@ -272,11 +272,11 @@ The AI runs on your own account with an AI provider. You pay them directly, usua
 
 | Provider | Model it uses | Command for step 2 | Secret name for step 4 |
 | --- | --- | --- | --- |
-| **Anthropic** ⭐ | Claude Haiku | `npx reins install --review` | `ANTHROPIC_API_KEY` |
-| OpenAI | GPT-6 Luna | `npx reins install --review --provider openai` | `OPENAI_API_KEY` |
-| Google | Gemini Flash | `npx reins install --review --provider google` | `GOOGLE_GENERATIVE_AI_API_KEY` |
-| Groq | GPT-OSS 120B | `npx reins install --review --provider groq` | `GROQ_API_KEY` |
-| OpenRouter | Claude Haiku, through one key for many models | `npx reins install --review --provider openrouter` | `OPENROUTER_API_KEY` |
+| **Anthropic** ⭐ | Claude Haiku | `npx @agentreins/cli install --review` | `ANTHROPIC_API_KEY` |
+| OpenAI | GPT-6 Luna | `npx @agentreins/cli install --review --provider openai` | `OPENAI_API_KEY` |
+| Google | Gemini Flash | `npx @agentreins/cli install --review --provider google` | `GOOGLE_GENERATIVE_AI_API_KEY` |
+| Groq | GPT-OSS 120B | `npx @agentreins/cli install --review --provider groq` | `GROQ_API_KEY` |
+| OpenRouter | Claude Haiku, through one key for many models | `npx @agentreins/cli install --review --provider openrouter` | `OPENROUTER_API_KEY` |
 | DeepSeek, Qwen, Kimi, GLM… | The one you choose | See [part 3](#part-3--another-ai-provider-deepseek-qwen-kimi) | |
 
 > [!TIP]
@@ -289,7 +289,7 @@ Start a new branch and run the command from the table:
 ```bash
 git checkout main && git pull
 git checkout -b ai-review
-npx reins install --review          # or: --provider openai / google / groq / openrouter
+npx @agentreins/cli install --review          # or: --provider openai / google / groq / openrouter
 ```
 
 ✅ **You should see:**
@@ -407,7 +407,7 @@ Another provider, or a newer model? Search for it on [models.dev](https://models
 Instead of [part 2, step 2](#step-2--turn-it-on-in-the-repo), run (or ask your agent to *"set up the AI review with DeepSeek"*):
 
 ```bash
-npx reins install --review --model deepseek/deepseek-v4-flash
+npx @agentreins/cli install --review --model deepseek/deepseek-v4-flash
 ```
 
 reins checks the model in models.dev's catalog (it needs internet), writes it in `.reins/review/config.yml` and puts the provider's key in the workflow.
@@ -442,7 +442,7 @@ Do [part 2](#part-2--turn-on-the-ai-review) from step 3: get the key from your p
 1. **Turn the review on** with the plain command, which writes the config and the workflow step for Anthropic:
 
    ```bash
-   npx reins install --review
+   npx @agentreins/cli install --review
    ```
 
 2. **Find the key's name.** models.dev's table does not show it; its catalog does, in the provider's `env` field. Open [models.dev/api.json](https://models.dev/api.json) in the browser and search for `"env"` under your provider, or in a terminal:
@@ -576,7 +576,7 @@ They are in `.reins/review/config.yml`. Ask your agent (*"don't let a review cos
 `reins check` and the architecture map keep running while the review is paused or off: they cost nothing.
 
 > [!NOTE]
-> The pause needs the workflow of reins 0.24 or later. A repo that turned the review on with an older version: delete the AI review steps from `.github/workflows/reins.yml` (from their `# AI review (optional)` comment to the end of the `AI review` step, keeping any step after it) and run `npx reins install --review` again; it adds them back with the pause, and says so when they are missing it.
+> The pause needs the workflow of reins 0.24 or later. A repo that turned the review on with an older version: delete the AI review steps from `.github/workflows/reins.yml` (from their `# AI review (optional)` comment to the end of the `AI review` step, keeping any step after it) and run `npx @agentreins/cli install --review` again; it adds them back with the pause, and says so when they are missing it.
 
 > [!NOTE]
 > Every settings change goes in a pull request like any other code, so the team sees it.
@@ -659,8 +659,8 @@ It asks what it can't guess, writes the recipe and runs `reins sync`.
 
 | Cause | Do this |
 | --- | --- |
-| `.claude/` is in `.gitignore` | Each person runs `npx reins sync --local` once (installing dependencies usually does it; `reins check` says when it is missing) |
-| reins was installed with `--skip-claude` | `npx reins sync --claude` turns the Claude Code copies back on |
+| `.claude/` is in `.gitignore` | Each person runs `npx @agentreins/cli sync --local` once (installing dependencies usually does it; `reins check` says when it is missing) |
+| reins was installed with `--skip-claude` | `npx @agentreins/cli sync --claude` turns the Claude Code copies back on |
 | The skill was skipped with a warning | Its `description` broke the YAML: keep it in double quotes. Ask your agent to fix it and sync again |
 
 </details>
@@ -706,5 +706,5 @@ Open a pull request: the team sees the rules before they apply, and after the me
 | --- | --- |
 | 👥 **Your team's day to day** | The [team guide](team-guide.md). Share it with everyone |
 | ❓ **Quick answers** | [reins in 10 questions](faq.md): task sizes, whose files, where a rule goes, skills and agents |
-| ⬆️ **A new version is out** | `npx reins update`, then commit what changed ([updating](updating.md)) |
+| ⬆️ **A new version is out** | `npx @agentreins/cli update`, then commit what changed ([updating](updating.md)) |
 | 📚 **Every other guide** | The [documentation map](README.md) |

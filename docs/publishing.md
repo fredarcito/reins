@@ -80,7 +80,7 @@ If one fails halfway, the ones before it are already published: continue from th
 ```bash
 mkdir /tmp/reins-try && cd /tmp/reins-try && npm init -y
 npm install -D @agentreins/cli @agentreins/adapter-js
-npx reins --help
+npx @agentreins/cli --help
 ```
 
 ## Try a build before publishing

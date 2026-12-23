@@ -67,7 +67,7 @@ export async function doctor(ctx) {
  */
 export function readyToClose(state, violations, env) {
   if (env.CI || !state || state.closed || state.level === 'small' || violations.length) return null;
-  return `Ready to close${state.task ? ` task ${state.task}` : ''} (${state.level}): nothing left for check or doctor to flag. When the person confirms it works, follow the done skill (\`reins-done\`) and close it with \`npx reins progress close\`.`;
+  return `Ready to close${state.task ? ` task ${state.task}` : ''} (${state.level}): nothing left for check or doctor to flag. When the person confirms it works, follow the done skill (\`reins-done\`) and close it with \`npx @agentreins/cli progress close\`.`;
 }
 
 /**

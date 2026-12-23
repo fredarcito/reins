@@ -1,5 +1,7 @@
 # Phase 6 defaults (templates, `sync`, `notes`, `scope`; experimental)
 
+> Partly superseded by [`npx @agentreins/cli`, never `npx reins`](2026-12-22-npx-names-the-package.md): the pre-commit hook runs the installed copy, not npx.
+
 | Topic | Decision | Why |
 | --- | --- | --- |
 | Template texts | English translations of the design's texts; `[quick]`/`/quick` and `[deep]`/`/plan` overrides; backlog file `optimizations.md` | Everything in English |

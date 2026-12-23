@@ -31,13 +31,13 @@ async function branch() {
 test('resume: an untriaged branch is measured and told what to run, never "fine for a small task"', async () => {
   const dir = await branch();
   const r = await cli(dir, ['resume'], { env });
-  assert.match(r.stdout, /## Task level: not measured\nThe changes on feat\/status look medium \(4 files \(small allows 3\)\) and no task was measured on this branch\. Before continuing, run `npx reins triage "<reason>" --files <paths>`/);
-  assert.match(r.stdout, /read \.reins\/core\/policies\/progress\.md and keep a notebook \(`npx reins progress new <task>`\)/);
+  assert.match(r.stdout, /## Task level: not measured\nThe changes on feat\/status look medium \(4 files \(small allows 3\)\) and no task was measured on this branch\. Before continuing, run `npx @agentreins\/cli triage "<reason>" --files <paths>`/);
+  assert.match(r.stdout, /read \.reins\/core\/policies\/progress\.md and keep a notebook \(`npx @agentreins\/cli progress new <task>`\)/);
   assert.doesNotMatch(r.stdout, /fine for a small task/);
   assert.equal(JSON.parse((await cli(dir, ['resume', '--json'], { env })).stdout).measured.level, 'medium');
 
   write(dir, LOG, `2026-11-04 | feat/status | medium | filter by status | commit:${git(dir, 'rev-parse', '--short=12', 'HEAD').trim()}\n`);
-  assert.match((await cli(dir, ['resume'], { env })).stdout, /Task is open \(medium\) and has no notebook: create it with `npx reins progress new <task>`/);
+  assert.match((await cli(dir, ['resume'], { env })).stdout, /Task is open \(medium\) and has no notebook: create it with `npx @agentreins\/cli progress new <task>`/);
 });
 
 test('doctor and check propose the close for a clean medium task; progress close records it without a notebook', async () => {

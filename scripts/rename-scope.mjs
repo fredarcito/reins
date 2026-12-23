@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Renames the npm scope of every reins package (e.g. @reins -> @acme).
 // The current scope is read from packages/core/package.json, which is the single source of truth.
-// Runtime code never hardcodes the scope except in import specifiers, which this script rewrites.
+// Runtime code hardcodes the scope only in import specifiers and in the commands its texts show
+// (`npx @agentreins/cli …`); this script rewrites both.
 //
 // Usage: node scripts/rename-scope.mjs <@new-scope> [--dry-run]
 // After a real run: pnpm install (to refresh pnpm-lock.yaml) and pnpm test.
