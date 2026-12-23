@@ -2,7 +2,7 @@
 export { CONTRACT_VERSION, EDGE_KINDS, validateAdapter, validateEdges, normalizeGraph } from './contract/index.js';
 export { CONFIG_VERSION, CORE_RULES, SEVERITIES, ConfigError, validateConfig, parseConfig, loadConfig, adapterNamesOf } from './config/index.js';
 export { RULES, evaluate, runCheck } from './check/index.js';
-export { BASELINE_VERSION, createBaseline, serializeBaseline, parseBaseline, emptyBaseline } from './check/baseline.js';
+export { BASELINE_VERSION, alreadyIn, createBaseline, serializeBaseline, parseBaseline, emptyBaseline } from './check/baseline.js';
 export { compareIntegrity, checkIntegrity } from './check/integrity.js';
 export { planFit } from './check/plan.js';
 export { REPORT_SCHEMA, formatText, formatJson } from './report/index.js';

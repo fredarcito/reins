@@ -89,7 +89,7 @@ function shortestCycle(start, members, adj) {
 /**
  * Reports each group of files that import each other in a loop (one violation per strongly connected component).
  * Edges covered by `allow` (rule unset or no-cycles) or by ignore_kinds don't count.
- * The baseline key is the sorted member list: if the cycle grows, it counts as new.
+ * The baseline key is the sorted member list: if the cycle grows, it counts as new; if it shrinks, it doesn't (`alreadyIn`).
  * @param {import('../shared.js').MergedEdge[]} edges
  * @param {import('../../config/index.js').Config} config
  * @returns {import('../shared.js').Violation[]}

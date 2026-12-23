@@ -246,6 +246,28 @@ test('a package of the repo that leads to its build is followed to its source, i
   await answer('not built, in the copy');
 });
 
+test('taking a file out of a frozen cycle: the commit passes, the PR map shows nothing new, and the baseline can be updated', async () => {
+  const cycle = (next) => `import './${next}.js';\n`;
+  const dir = repo({ '.reins/architecture.yml': `${PLAN}rules:\n  - { id: no-cycles, severity: error }\n  - { id: integrity, severity: error }\n`, 'src/ui/a.js': cycle('b'), 'src/ui/b.js': cycle('c'), 'src/ui/c.js': cycle('d'), 'src/ui/d.js': cycle('a') });
+  await cli(dir, ['check', '--update-baseline']);
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-qm', 'freeze');
+  git(dir, 'checkout', '-qb', 'better');
+  write(dir, 'src/ui/c.js', cycle('a'));
+  git(dir, 'add', 'src');
+  assert.equal((await staged(dir)).code, 0);
+  git(dir, 'commit', '-qm', 'd is out of the cycle');
+  const map = await cli(dir, ['review', '--map', '--base', 'main']);
+  assert.equal(map.code, 0, map.stderr);
+  assert.doesNotMatch(map.stdout, /Import cycle/);
+  const updated = await cli(dir, ['check', '--update-baseline']);
+  assert.match(updated.stdout, /updated: 1 violation\(s\) \(\+0 frozen/);
+  const after = await cli(dir, ['check', '--base', 'main']);
+  assert.equal(after.code, 0, after.stdout);
+  write(dir, 'src/ui/c.js', cycle('d'));
+  assert.equal((await cli(dir, ['check', '--base', 'main'])).code, 1, 'once updated, the file can not come back');
+});
+
 const STRICT_PLAN = `${PLAN}rules:\n  - { id: integrity, severity: error }\n`;
 
 test('generated files are judged as the commit will have them', async () => {

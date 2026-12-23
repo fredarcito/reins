@@ -5,6 +5,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, mkdirSync } from 'node:f
 import path from 'node:path';
 import {
   parseConfig, ConfigError, runCheck, emptyBaseline, impactOf, prStructure, renderPrMap,
+  alreadyIn,
 } from '@agentreins/core';
 import { ARCHITECTURE_FILE, REINS_DIR, CliError, isOtherRepo } from './context.js';
 import { analyze, knownRulesOf } from './commands/check.js';
@@ -150,8 +151,8 @@ export async function buildPrMap(ctx) {
   warnings.push(...base.graph.warnings.map((w) => `base: ${w}`));
 
   const violationsOf = (a) => runCheck({ edges: a.graph.edges, config: head.config, baseline: emptyBaseline(), extra: a.extra }).violations;
-  const baseKeys = new Set(violationsOf(base).map((v) => v.key));
-  const newViolations = violationsOf(head).filter((v) => !baseKeys.has(v.key));
+  const wasThere = alreadyIn(violationsOf(base).map((v) => v.key));
+  const newViolations = violationsOf(head).filter((v) => !wasThere(v.key));
 
   const impacts = changed.filter((c) => c.status !== 'D').map((c) => ({
     file: c.path,

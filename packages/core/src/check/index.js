@@ -3,6 +3,7 @@
 import * as layerDirection from './rules/layer-direction.js';
 import * as domainBoundary from './rules/domain-boundary.js';
 import * as noCycles from './rules/no-cycles.js';
+import { alreadyIn } from './baseline.js';
 import { mergeEdges, cmp } from './shared.js';
 import { matchesAny } from '../glob.js';
 
@@ -41,7 +42,7 @@ export function evaluate(edges, config) {
  * @returns {CheckResult}
  */
 export function runCheck({ edges, config, baseline, extra = [], files }) {
-  const frozen = new Set(baseline.violations.map((v) => v.key));
+  const isFrozen = alreadyIn(baseline.violations.map((v) => v.key));
   const all = [...evaluate(edges, config), ...extra];
   const touched = files ? new Set(files) : null;
   const involved = (v) => !touched || [v.from, v.to, ...(v.files ?? [])].some((f) => f && touched.has(f)) || v.rule === 'integrity';
@@ -49,9 +50,10 @@ export function runCheck({ edges, config, baseline, extra = [], files }) {
   /** @type {CheckedViolation[]} */
   const violations = all
     .filter(involved)
-    .map((v) => ({ ...v, status: v.rule !== 'integrity' && frozen.has(v.key) ? 'baseline' : 'new' }))
+    .map((v) => ({ ...v, status: v.rule !== 'integrity' && isFrozen(v.key) ? 'baseline' : 'new' }))
     .sort((a, b) => (a.status === b.status ? cmp(a.key, b.key) : a.status === 'new' ? -1 : 1));
 
+  // a cycle that lost files leaves its old entry stale: updating the baseline then freezes only what is left
   const present = new Set(all.map((v) => v.key));
   const stale = touched ? [] : baseline.violations.filter((b) => !present.has(b.key));
   const fresh = violations.filter((v) => v.status === 'new');

@@ -73,6 +73,21 @@ test('no-cycles: self import, two separate cycles, and a cycle that grows gets a
   assert.deepEqual(grown, ['no-cycles|src/lib/a.js|src/lib/b.js|src/lib/c.js|src/lib/d.js']);
 });
 
+test('a frozen cycle that loses files is not new; one that gets another file is', () => {
+  const loop = (...names) => names.map((name, index) => ({ from: `src/lib/${name}.js`, to: `src/lib/${names[(index + 1) % names.length]}.js`, kind: 'static' }));
+  const baseline = createBaseline(evaluate([...loop('p', 'q', 'r', 's'), ...loop('x', 'y')], config));
+  const check = (...loops) => {
+    const { ok, summary, stale } = runCheck({ edges: loops.flat(), config, baseline });
+    return { ok, new: summary.new, baseline: summary.baseline, stale: stale.length };
+  };
+  assert.deepEqual(check(loop('p', 'q', 'r'), loop('x', 'y')), { ok: true, new: 0, baseline: 2, stale: 1 }, 'smaller; its old entry can be updated');
+  assert.deepEqual(check(loop('p', 'q'), loop('r', 's'), loop('x', 'y')), { ok: true, new: 0, baseline: 3, stale: 1 }, 'split in two');
+  assert.deepEqual(check(loop('p', 'q', 'new'), loop('x', 'y')), { ok: false, new: 1, baseline: 1, stale: 1 }, 'one file out, another in');
+  assert.deepEqual(check(loop('p', 'q', 'x', 'y')), { ok: false, new: 1, baseline: 0, stale: 2 }, 'two cycles joined');
+  const layer = { from: 'src/lib/p.js', to: 'src/app/page.js', kind: 'static' };
+  assert.equal(runCheck({ edges: [layer], config, baseline }).summary.baseline, 0, 'another rule between files of a cycle is new');
+});
+
 test('no-cycles handles a long chain without overflowing the stack', () => {
   const n = 20000;
   const chain = Array.from({ length: n }, (_, i) => ({ from: `src/lib/m${i}.js`, to: `src/lib/m${(i + 1) % n}.js`, kind: 'static' }));

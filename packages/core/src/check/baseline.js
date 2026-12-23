@@ -50,5 +50,20 @@ export function parseBaseline(text) {
   return data;
 }
 
+const CYCLE = 'no-cycles|';
+
+/**
+ * Says whether a violation was already there: it has the same key, or it is a cycle whose files were all in one of the
+ * cycles. That one is what is left of it after somebody took files out, not a new one. With a file more, it is new.
+ * @param {Iterable<string>} keys the keys of the violations that were there
+ * @returns {(key: string) => boolean}
+ */
+export function alreadyIn(keys) {
+  const known = new Set(keys);
+  const filesOf = (key) => key.slice(CYCLE.length).split('|');
+  const cycles = [...known].filter((key) => key.startsWith(CYCLE)).map((key) => new Set(filesOf(key)));
+  return (key) => known.has(key) || (key.startsWith(CYCLE) && cycles.some((files) => filesOf(key).every((file) => files.has(file))));
+}
+
 /** An empty baseline, for repos that don't have the file yet. */
 export const emptyBaseline = () => ({ version: BASELINE_VERSION, violations: [] });

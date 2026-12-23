@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Taking a file out of a frozen import cycle no longer fails `check`.** What was left of the cycle counted as a new violation, so an improvement stopped the commit. Now it stays frozen, also when the cycle splits in two, and the pull request map doesn't show it as new. A cycle that gets another file is still new. `npx @agentreins/cli check --update-baseline` freezes only what is left.
+
 ## 0.32.0 · 2026-12-23
 
 In a monorepo, `check` now sees the imports between packages whose `package.json` leads to their build. Until now it passed without looking at them.

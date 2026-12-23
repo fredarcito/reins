@@ -4,7 +4,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { mergeBase, showFile } from '../git.js';
-import { parseBaseline } from './baseline.js';
+import { alreadyIn, parseBaseline } from './baseline.js';
 import { render } from './shared.js';
 
 export const id = 'integrity';
@@ -60,15 +60,17 @@ export function compareIntegrity({ base, head, files, baseLabel, severity }) {
       add('baselineInvalid', files.baseline, { error: e.message });
       return out;
     }
-    let baseKeys = new Set();
+    /** @type {string[]} */
+    let baseKeys = [];
     if (base.baseline !== null) {
       try {
-        baseKeys = new Set(parseBaseline(base.baseline).violations.map((v) => v.key));
+        baseKeys = parseBaseline(base.baseline).violations.map((v) => v.key);
       } catch {
-        baseKeys = new Set(); // a broken base baseline: every current entry counts as added
+        baseKeys = []; // a broken base baseline: every current entry counts as added
       }
     }
-    const added = headKeys.filter((k) => !baseKeys.has(k));
+    const wasThere = alreadyIn(baseKeys);
+    const added = headKeys.filter((key) => !wasThere(key));
     if (base.baseline !== null && added.length) {
       const sample = added.slice(0, 3).join('; ') + (added.length > 3 ? '; …' : '');
       add('baselineGrew', files.baseline, { count: String(added.length), sample });

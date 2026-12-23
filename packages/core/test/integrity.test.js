@@ -31,6 +31,8 @@ test('a baseline that grows is reported; one that shrinks is not', () => {
   const [v] = compare({ architecture: null, baseline: bl('k1') }, { architecture: null, baseline: bl('k1', 'k2', 'k3') });
   assert.equal(v.message, '.reins/baseline.json gained 2 violation(s) compared to origin/main: k2; k3.');
   assert.deepEqual(compare({ architecture: null, baseline: bl('k1', 'k2') }, { architecture: null, baseline: bl('k1') }), []);
+  assert.deepEqual(compare({ architecture: null, baseline: bl('no-cycles|a|b|c') }, { architecture: null, baseline: bl('no-cycles|a|b') }), [], 'nor a cycle that lost files');
+  assert.equal(compare({ architecture: null, baseline: bl('no-cycles|a|b') }, { architecture: null, baseline: bl('no-cycles|a|b|c') }).length, 1);
 });
 
 test('first adoption (files missing at the base) is not reported', () => {

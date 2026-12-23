@@ -5,7 +5,7 @@ import path from 'node:path';
 import { parseDocument } from 'yaml';
 import {
   CORE_RULES, adapterNamesOf, parseConfig, ConfigError, runCheck, normalizeGraph, validateEdges,
-  parseBaseline, emptyBaseline, createBaseline, serializeBaseline, checkIntegrity, planFit, formatText, formatJson,
+  alreadyIn, parseBaseline, emptyBaseline, createBaseline, serializeBaseline, checkIntegrity, planFit, formatText, formatJson,
 } from '@agentreins/core';
 import { resolveAdapter } from '../adapter.js';
 import { comparison } from '../base.js';
@@ -315,8 +315,9 @@ async function checkFrom(ctx, source) {
     const next = createBaseline(runCheck({ edges: graph.edges, config, baseline: emptyBaseline(), extra }).violations);
     writeFileSync(path.join(root, BASELINE_FILE), serializeBaseline(next));
     const old = new Set(before.violations.map((v) => v.key));
+    const wasThere = alreadyIn(old);
     const now = new Set(next.violations.map((v) => v.key));
-    const added = [...now].filter((k) => !old.has(k)).length;
+    const added = [...now].filter((key) => !wasThere(key)).length;
     const removed = [...old].filter((k) => !now.has(k)).length;
     out(`${BASELINE_FILE} updated: ${next.violations.length} violation(s) (+${added} frozen, -${removed} fixed).`);
     if (added) out('Frozen violations are debt: the integrity rule will flag the growth in the PR. Review the diff before committing.');
