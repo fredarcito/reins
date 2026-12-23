@@ -1,8 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.32.1 · 2026-12-23
+
+Making a frozen import cycle smaller no longer stops your commit.
+
+```bash
+npx @agentreins/cli update
+```
 
 - **Taking a file out of a frozen import cycle no longer fails `check`.** What was left of the cycle counted as a new violation, so an improvement stopped the commit. Now it stays frozen, also when the cycle splits in two, and the pull request map doesn't show it as new. A cycle that gets another file is still new. `npx @agentreins/cli check --update-baseline` freezes only what is left.
+- The team guide says who can reach the AI review's provider key, and how to limit the damage: a key only for the review, with a spending limit.
 
 ## 0.32.0 · 2026-12-23
 
