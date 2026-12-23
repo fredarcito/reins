@@ -4,7 +4,7 @@
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { matchesAny, notesFor, NOTES_DIR, rankStaleNotes, textSize } from '@agentreins/core';
-import { checkoutOf, CliError, hookEventName, isGitRepo, toRepoPath } from '../context.js';
+import { checkoutOf, CliError, hookEventName, isGitRepo, pathArgument, toRepoPath } from '../context.js';
 import { impactHint, untriagedHint } from '../impact-map.js';
 import { sessionId } from '../notebooks.js';
 import { COMMAND_LIMIT, hookAnswer, printedNotes } from '../notes-delivery.js';
@@ -60,7 +60,7 @@ async function newNote(ctx, target) {
     paths = domain.paths;
     api = domain.publicApi;
   } else {
-    const rel = toRepoPath(root, cwd, target).replace(/\/$/, '');
+    const rel = pathArgument(root, cwd, target);
     if (!existsSync(path.join(root, rel)) || !statSync(path.join(root, rel)).isDirectory()) {
       const known = domains.map((d) => d.name).join(', ');
       throw new CliError(`"${target}" is not a domain of architecture.yml nor a folder.${known ? ` Domains: ${known}.` : ''}`);
@@ -421,7 +421,7 @@ export async function notes(ctx) {
   }
   if (ctx.positionals[0] === 'stale' && ctx.positionals.length === 1) return staleNotes(ctx);
   const { notes: all, problems } = loadNotes(root);
-  const files = ctx.positionals.map((p) => toRepoPath(root, cwd, p));
+  const files = ctx.positionals.map((given) => pathArgument(root, cwd, given));
   if (values.json) {
     out(JSON.stringify({ problems, paths: files.map((file) => ({ path: file, notes: notesFor(file, all) })) }, null, 2));
     return 0;

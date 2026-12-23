@@ -54,6 +54,7 @@ Source of truth for the design: [`DESIGN.md`](DESIGN.md). One file per decision 
 | 2026-12-22 | [`npx @agentreins/cli`, never `npx reins` (2026-12-22)](decisions/2026-12-22-npx-names-the-package.md) | Partly supersedes the pre-commit hook of phase 6 |
 | 2026-12-22 | [Notes arrive whole](decisions/2026-12-22-notes-arrive-whole.md) | Changes "notes back after a compaction" (phase 10): at session start only their purpose and traps |
 | 2026-12-23 | [The pre-commit hook checks what is staged; `check` says when a part of the plan is empty](decisions/2026-12-23-the-hook-checks-what-is-staged.md) | Partly supersedes the pre-commit hook of phase 6 and of `npx @agentreins/cli`, never `npx reins` |
+| 2026-12-23 | [`check` says what it can't follow, and never reads another checkout](decisions/2026-12-23-check-says-what-it-cannot-follow.md) | |
 
 ## Dependencies
 

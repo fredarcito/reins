@@ -1,6 +1,6 @@
 // Where things live in a consumer repo, and small path helpers.
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 
 export const REINS_DIR = '.reins';
@@ -51,8 +51,45 @@ export function checkoutOf(root, target) {
   return root;
 }
 
+/**
+ * The other checkouts of this repo that are inside its folder, as globs for `ignore`: Claude Code makes a git worktree in
+ * `.claude/worktrees/` for each agent that works apart, and some teams keep theirs in `.worktrees/`. Their files are the
+ * code of another branch, so no analysis of this one may read them.
+ * @param {string} root real path
+ * @returns {string[]}
+ */
+export function otherCheckoutsInside(root) {
+  let list;
+  try {
+    list = execFileSync('git', ['worktree', 'list', '--porcelain'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  } catch {
+    return []; // not a git repo
+  }
+  return list.split('\n').filter((line) => line.startsWith('worktree ')).map((line) => line.slice('worktree '.length))
+    .filter(isGitRepo) // git keeps one that was deleted by hand, and that folder may be code of this checkout now
+    .map((folder) => path.relative(root, folder))
+    .filter((folder) => folder && folder.split(path.sep)[0] !== '..' && !path.isAbsolute(folder))
+    .map((folder) => `${folder.split(path.sep).join('/').replace(/[*{]/g, '?')}/**`); // a glob can't quote these two: `?` is any one character
+}
+
+/** Git lists a repo inside this one (a worktree, a clone) as an untracked folder: its files are not of this repo. */
+export const isOtherRepo = (untracked) => untracked.endsWith('/');
+
 /** Repo-relative POSIX path. */
 export const toRepoPath = (root, cwd, file) => path.relative(root, path.resolve(cwd, file)).split(path.sep).join('/');
+
+/**
+ * The repo-relative path of a file or folder given to a command. One in another checkout of the repo is refused: the graph,
+ * the plan and the notes here say nothing of it, and "imported by nobody" or a pass would be a wrong answer.
+ * @param {string} root real path
+ * @param {string} cwd
+ * @param {string} given
+ */
+export function pathArgument(root, cwd, given) {
+  const checkout = checkoutOf(root, path.resolve(cwd, given));
+  if (checkout !== root && realpathSync(checkout) !== root) throw new CliError(`"${given}" is in another checkout of this repo. Run the command from that one: ${path.relative(cwd, checkout)}`);
+  return toRepoPath(root, cwd, given).replace(/\/$/, '');
+}
 
 export const PACKAGE_MANAGERS = ['npm', 'pnpm', 'yarn', 'bun'];
 

@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import adapter, { prepareCheckout } from '../src/index.js';
+import adapter, { graph, prepareCheckout } from '../src/index.js';
 
 const mk = (...segments) => mkdirSync(path.join(...segments), { recursive: true });
 const tmp = () => realpathSync(mkdtempSync(path.join(tmpdir(), 'reins-checkout-')));
@@ -103,6 +103,37 @@ test('prepareCheckout: follows a root node_modules that is a link; skips build a
   assert.equal(realpathSync(path.join(checkout, 'node_modules/ws')), path.join(checkout, 'packages/b'), 'a workspace link inside a linked node_modules still resolves to the checkout');
   assert.equal(realpathSync(path.join(checkout, 'node_modules/.pnpm')), path.join(linked, '.pnpm'));
   assert.ok(!existsSync(path.join(checkout, 'packages/a/dist/node_modules')), 'build folders are skipped');
+});
+
+test('prepareCheckout: a config that a tool generated and git ignores is linked, so its aliases lead to the code of the copy', async () => {
+  const main = path.join(tmp(), 'main');
+  const write = (root, files) => {
+    for (const [file, content] of Object.entries(files)) {
+      mk(root, path.dirname(file));
+      writeFileSync(path.join(root, file), typeof content === 'string' ? content : JSON.stringify(content));
+    }
+  };
+  const config = (up) => ({ compilerOptions: { paths: { '@ui/*': [`${up}/src/ui/*`], '#made': ['./made.js'] } } });
+  write(main, { '../outside.json': {}, '.nuxt/made.js': '', '.nuxt/tsconfig.json': config('..'), '.nuxt/tsconfig.node.json': config('..'), 'config/made/made.js': '', 'config/made/tsconfig.json': config('../..'), 'made.js': '', 'tsconfig.made.json': config('.') });
+  const cases = [
+    [['.nuxt/tsconfig.json', '.nuxt/tsconfig.node.json'], ['src/ui/Row.js'], []],
+    [['config/made/tsconfig.json'], ['config/made/made.js', 'src/ui/Row.js'], []], // its whole folder is there, with the other files it names
+    [['tsconfig.made.json'], ['src/ui/Row.js'], ["1 local import(s) could not be resolved, so they are not checked: '#made' in src/main.js."]],
+  ];
+  for (const [named, imported, said] of cases) {
+    const checkout = path.join(tmp(), 'copy');
+    const code = {
+      'package.json': {}, 'config/app.json': {}, 'src/ui/Row.js': '', 'src/main.js': "import '@ui/Row.js';\nimport '#made';\n",
+      'tsconfig.json': { extends: ['../outside.json', './nowhere.json'], files: [], references: named.map((file) => ({ path: `./${file}` })) },
+    };
+    for (const root of [main, checkout]) write(root, code);
+    assert.deepEqual(prepareCheckout(checkout, main).warnings, [], named[0]);
+    const { edges, warnings } = await graph(checkout);
+    assert.deepEqual(edges.map(({ from, to }) => `${from} -> ${to}`).sort(), imported.map((file) => `src/main.js -> ${file}`), named[0]);
+    assert.deepEqual(warnings.map((text) => text.split('main.js.')[0] + 'main.js.'), said, named[0]);
+    assert.ok(!existsSync(path.join(checkout, '../outside.json')), 'nothing is written outside the copy');
+    assert.ok(!readdirSync(checkout).includes('nowhere.json'), 'nor a link to a file that nobody has');
+  }
 });
 
 test('the adapter exposes prepareCheckout (optional contract field)', () => {

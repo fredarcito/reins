@@ -11,7 +11,7 @@ Language adapter for Rust (a Cargo package or workspace, or the `src-tauri/` hal
 - `src/index.js`: the adapter object (`name: 'rust'`, `detect`, `graph`, `suggestPreset`, presets). No adapter rules, no `prepareCheckout` (nothing installed is needed to read Rust).
 - `src/rust.js`: `tokenize` (identifiers, strings, `::` and punctuation; comments, chars, lifetimes and numbers dropped) and `readRust` (one file → `Scope`: `mods` with `#[path]` and inline scopes, `uses` as flattened use trees with alias/glob, `refs` as paths in code). Dispatch through lookup tables (`LEXERS`, `LITERAL_PREFIXES`, `PUNCT_HANDLERS`, `KEYWORD_HANDLERS`, `TOKEN_HANDLERS`).
 - `src/cargo.js`: `readManifest` (Cargo.toml as text: sections and string/bool pairs, dotted keys) and `readPackage` (crate roots: lib with `[lib] name`/`path`, bins, build script, tests, examples, benches; edition, `edition.workspace` → 2021).
-- `src/graph.js`: walks `.rs` files and Cargo.toml folders, builds each crate's module tree, resolves uses and paths, emits edges and warnings.
+- `src/graph.js`: walks `.rs` files and Cargo.toml folders (none of what `ignore` leaves out), builds each crate's module tree, resolves uses and paths, emits edges and warnings.
 - `presets/cargo.js` (exports `RUST`, the shared language fields, and the `cargo` preset), `presets/tauri.js`; `src/presets.js` lists them. `src/detect.js`: root `Cargo.toml` → `cargo`; `src-tauri/Cargo.toml` → `tauri`.
 
 ## How it works

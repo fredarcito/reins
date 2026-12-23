@@ -9,7 +9,7 @@ The `reins` command line: wires the provider-neutral core and language adapter t
 ## Map
 - Used by: nothing outside the module. Depends on: domain core, only through `@agentreins/core`; adapters are loaded at runtime, never imported.
 - `src/main.js`: `run(argv, io)` — command table, `parseArgs`, repo root, `CliError` -> exit code. Everything in `io` is injectable for tests. `src/commands/*.js`: one file per command exporting `options`, `help` and the run function.
-- `src/context.js`: `.reins/` file paths, repo root, the checkouts of a repo with git worktrees (`mainCheckout`, `checkoutOf`), package-manager commands, `CliError`.
+- `src/context.js`: `.reins/` file paths, repo root, the checkouts of a repo with git worktrees (`mainCheckout`, `checkoutOf`, `otherCheckoutsInside`), `pathArgument` (every path a person or agent gives to a command), package-manager commands, `CliError`.
 - `src/project.js`: reads `architecture.yml` domains, `doctor.yml` and notes without loading the adapter; `listRepoFiles` (git ls-files, or a walk without git), `readHistory` and `dirtyFiles` for doctor's `note-dead-*` and `notes stale`; `changedFiles` (since a commit or the merge base); `liveBranches` (local + remote-tracking refs + the current branch).
 - The rest has a note per area in `.reins/notes/cli/`: `delivery`, `notebooks`, `triage`, `check`, `sync`, `setup`, `init` and `review*`.
 
@@ -19,6 +19,7 @@ The `reins` command line: wires the provider-neutral core and language adapter t
 ## Decisions
 - 2026-11-04: no CLI framework, `node:util` `parseArgs`.
 - The npm scope is derived from the package's own name (`scope.js`); only the commands that texts show write it out: `npx @agentreins/cli …`, never `npx reins`, which is not our package (2026-12-22, `docs/decisions/2026-12-22-npx-names-the-package.md`; `pnpm rename-scope` rewrites them, a scripts test finds the old form).
+- 2026-12-23: a git worktree inside the repo (Claude Code makes one per agent, in .claude/worktrees) is another branch's code: no command reads it (`otherCheckoutsInside` goes in the adapters' `ignore`; `isOtherRepo` filters git's lists) and a path in it is refused. `test/other-checkouts.test.js` runs every command with and without one: add new commands there.
 
 ## Traps
 - Commands read the session from `ctx.env`, never `process.env`: tests run inside Claude Code sessions that set `CLAUDE_CODE_SESSION_ID`.

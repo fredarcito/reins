@@ -9,7 +9,7 @@ import {
 } from '@agentreins/core';
 import { resolveAdapter } from '../adapter.js';
 import { comparison } from '../base.js';
-import { ARCHITECTURE_FILE, BASELINE_FILE, CliError, isGitRepo, toRepoPath } from '../context.js';
+import { ARCHITECTURE_FILE, BASELINE_FILE, CliError, isGitRepo, otherCheckoutsInside, pathArgument } from '../context.js';
 import { isSynced, sync as runSync, MANIFEST_FILE } from '../sync/index.js';
 import { computeCoverage, formatCoverage } from '../coverage.js';
 import { conventions, presetsOf } from '../init/conventions.js';
@@ -58,7 +58,8 @@ Options:
  * @returns {Promise<{ config: import('@agentreins/core').Config, loaded: LoadedAdapter[], graph: ReturnType<typeof normalizeGraph>, extra: any[] }>}
  */
 export async function analyze(root, adapterOpts, over = {}) {
-  if (over.loaded && over.config) return analyzeWith(root, over.loaded, over.config);
+  const otherCheckouts = otherCheckoutsInside(root);
+  if (over.loaded && over.config) return analyzeWith(root, over.loaded, over.config, otherCheckouts);
   const folder = over.folder ?? root;
   const file = path.join(folderWith(ARCHITECTURE_FILE, folder, root), ARCHITECTURE_FILE);
   if (over.configText === undefined && !existsSync(file)) {
@@ -82,7 +83,7 @@ export async function analyze(root, adapterOpts, over = {}) {
     for (const { adapter } of loaded) problems.push(...((await adapter.prepareCheckout?.(folder, root))?.warnings ?? []));
     problems.push(...linkMissing(root, folder, over.entries ?? []));
   }
-  const analysis = await analyzeWith(folder, loaded, config);
+  const analysis = await analyzeWith(folder, loaded, config, otherCheckouts);
   analysis.graph.warnings.unshift(...problems);
   return analysis;
 }
@@ -128,13 +129,16 @@ function checkPreset(config, loaded) {
 }
 
 /**
- * The config one adapter sees: `preset` names one adapter's preset, so the others don't get it.
+ * The config one adapter sees: `preset` names one adapter's preset, so the others don't get it, and `ignore` also has the
+ * other checkouts of the repo.
  * @param {import('@agentreins/core/contract').Adapter} adapter
  * @param {import('@agentreins/core').Config} config
+ * @param {string[]} otherCheckouts globs
  */
-function configFor(adapter, config) {
-  if (!config.preset || config.adapters.length < 2 || (adapter.presets ?? []).includes(config.preset)) return config;
-  const { preset, ...rest } = config;
+function configFor(adapter, config, otherCheckouts) {
+  const own = { ...config, ignore: [...(config.ignore ?? []), ...otherCheckouts] };
+  if (!config.preset || config.adapters.length < 2 || (adapter.presets ?? []).includes(config.preset)) return own;
+  const { preset, ...rest } = own;
   return rest;
 }
 
@@ -143,14 +147,15 @@ function configFor(adapter, config) {
  * @param {string} root
  * @param {LoadedAdapter[]} loaded
  * @param {import('@agentreins/core').Config} config
+ * @param {string[]} otherCheckouts globs
  */
-async function analyzeWith(root, loaded, config) {
+async function analyzeWith(root, loaded, config, otherCheckouts) {
   const graph = { edges: [], files: [], entries: [], warnings: [], barrels: [], uses: [], names: [], dynamicLoads: [] };
   const extra = [];
   /** @type {{ name: string, files: string[] }[]} which adapter read which files (the PR map keeps languages apart) */
   const byAdapter = [];
   for (const { adapter, packageName } of loaded) {
-    const own = configFor(adapter, config);
+    const own = configFor(adapter, config, otherCheckouts);
     let g;
     try {
       g = normalizeGraph(await adapter.graph(root, own));
@@ -232,7 +237,7 @@ export function planWarning({ active, covered, empty }, files) {
 export async function check(ctx) {
   const { root, cwd, values, out } = ctx;
   if (!values.staged) {
-    const files = values.files?.flatMap((f) => f.split(',')).map((f) => f.trim()).filter(Boolean).map((f) => toRepoPath(root, cwd, f));
+    const files = values.files?.flatMap((f) => f.split(',')).map((f) => f.trim()).filter(Boolean).map((f) => pathArgument(root, cwd, f));
     if (values['update-baseline'] && files) throw new CliError('--update-baseline needs the whole project: run it without --files.');
     return checkFrom(ctx, { folder: root, files });
   }

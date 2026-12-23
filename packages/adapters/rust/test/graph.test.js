@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -62,6 +62,16 @@ test('ignore: ignored files leave the graph', async () => {
   assert.ok(!ignored.edges.some((edge) => edge.to.startsWith(`${LIB}/gen/`)));
   // the file exists, so its mod declaration is not reported as missing
   assert.equal(ignored.warnings.length, 1);
+});
+
+test('ignore: a Cargo package in a folder left out is no package of the repo, so its Rust files still warn', async () => {
+  const repo = mkdtempSync(path.join(tmpdir(), 'reins-rust-'));
+  mkdirSync(path.join(repo, 'legacy/kit'), { recursive: true });
+  writeFileSync(path.join(repo, 'main.rs'), 'fn main() {}');
+  writeFileSync(path.join(repo, 'legacy/kit/Cargo.toml'), '[package]\nname = "kit"\n');
+  const { files, warnings } = await adapter.graph(repo, { ignore: ['legacy/**'] });
+  assert.deepEqual(files, ['main.rs']);
+  assert.match(warnings.join('\n'), /Found Rust files but no Cargo\.toml/);
 });
 
 test('tauri: the Rust crate in src-tauri/, the lib named in [lib]', async () => {

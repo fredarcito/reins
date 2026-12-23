@@ -2,7 +2,7 @@
 // the commit the task starts from (HEAD), so doctor and resume can look at this task's diff only.
 import { execFileSync } from 'node:child_process';
 import { LEVELS, TASK_RE, formatTriageLine, matchesAny, noteDigest, scopeSignals, suggestLevel, suggestNotes, textSize } from '@agentreins/core';
-import { ARCHITECTURE_FILE, CliError, isGitRepo, toRepoPath } from '../context.js';
+import { ARCHITECTURE_FILE, CliError, isGitRepo, pathArgument } from '../context.js';
 import { branchTasks, explicitTask, resolveTask, sessionId } from '../notebooks.js';
 import { COMMAND_LIMIT, listed, printedNotes } from '../notes-delivery.js';
 import { agentRunning } from '../notes-seen.js';
@@ -77,7 +77,7 @@ export async function triage(ctx) {
   const notes = [];
   let level = declared;
   let files = [];
-  if (paths.length) files = [...new Set(paths.flatMap((p) => expand(root, toRepoPath(root, ctx.cwd ?? root, p).replace(/\/$/, ''))))];
+  if (paths.length) files = [...new Set(paths.flatMap((given) => expand(root, pathArgument(root, ctx.cwd ?? root, given))))];
   if (paths.length && !values.override) {
     const thresholds = readDoctorConfig(root).triage;
     const measured = suggestLevel(scopeSignals(files, readDomains(root, []), ARCHITECTURE_FILE, thresholds.not_counted, readImporters(root)), thresholds);

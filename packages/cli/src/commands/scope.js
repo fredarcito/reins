@@ -3,7 +3,7 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { UNCOVERED_FIX, describeUncovered, notesFor, scopeSignals, suggestLevel, uncoveredFolders } from '@agentreins/core';
-import { ARCHITECTURE_FILE, toRepoPath } from '../context.js';
+import { ARCHITECTURE_FILE, checkoutOf, isGitRepo, pathArgument } from '../context.js';
 import { readImporters } from '../impact-map.js';
 import { listRepoFiles, loadNotes, readDoctorConfig, readDomains } from '../project.js';
 
@@ -22,10 +22,11 @@ Docs and tests are not counted. Thresholds and what is not counted come from .re
 A folder in no domain whose sibling folders are domains (a new feature folder left out) is named, with the fix.
 reins triage --files <paths> measures the same and records the level.`;
 
-/** Expands folders into the files they contain (repo-relative). */
+/** Expands folders into the files they contain (repo-relative), without the ones of another checkout of the repo. */
 export function expand(root, rel) {
   const abs = path.join(root, rel);
   if (!existsSync(abs) || !statSync(abs).isDirectory()) return [rel];
+  if (isGitRepo(abs) && checkoutOf(root, abs) !== root) return [];
   const out = [];
   for (const name of readdirSync(abs).sort()) {
     if (SKIP.has(name)) continue;
@@ -41,7 +42,7 @@ export async function scope(ctx) {
     out(help);
     return 2;
   }
-  const files = [...new Set(ctx.positionals.flatMap((p) => expand(root, toRepoPath(root, cwd, p).replace(/\/$/, ''))))].sort();
+  const files = [...new Set(ctx.positionals.flatMap((given) => expand(root, pathArgument(root, cwd, given))))].sort();
   const notesInfo = [];
   const domains = readDomains(root, notesInfo);
   const thresholds = readDoctorConfig(root).triage;

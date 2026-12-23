@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -51,6 +51,7 @@ test('TypeScript files without the typescript package fail loudly instead of bei
   writeFileSync(path.join(jsRepo, 'a.jsx'), 'export const a = 1;');
   writeFileSync(path.join(jsRepo, 'types.d.ts'), 'export {};');
   assert.equal(typeScriptProblem(jsRepo, false), null, 'plain JS projects (even with .d.ts files) need no TypeScript');
+  assert.equal(typeScriptProblem(tsRepo, false, (file) => file === 'a.ts'), null, 'nor do files the plan leaves out');
 });
 
 test('monorepo workspaces: imports of "exports"-only packages resolve to their real path (regression)', async () => {
@@ -110,6 +111,38 @@ test('ignore: files matching architecture.yml "ignore" leave the graph, warnings
   assert.deepEqual(result.edges, []);
   assert.ok(!result.files.includes('src/main.js'));
   assert.ok(!result.warnings.some((warning) => warning.includes('could not be resolved')));
+});
+
+/** A temporary repo with these files. */
+function repo(files) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'reins-graph-'));
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    writeFileSync(path.join(dir, file), text);
+  }
+  return dir;
+}
+
+test('ignore: a whole folder is not even opened, and the rest is the same as without it', async () => {
+  const own = { 'package.json': '{ "type": "module" }', 'src/main.js': "import './part.js';\nimport '../a.b/[id]/old.js';\n", 'src/part.js': '', 'a-b/[id]/near.js': '', 'a.b/[id]-old/near.js': '' };
+  const dir = repo({ ...own, 'a.b/[id]/old.js': "import '../../src/main.js';\n", 'a.b/[id]/closed/x.js': '' });
+  const closed = path.join(dir, 'a.b/[id]/closed');
+  chmodSync(closed, 0o000); // reading it would throw
+  try {
+    const { edges, files, warnings } = await graph(dir, { ignore: ['a.b/[id]/**'] });
+    assert.deepEqual(edges.map(({ from, to }) => `${from} -> ${to}`), ['src/main.js -> src/part.js']);
+    assert.deepEqual(files, ['a-b/[id]/near.js', 'a.b/[id]-old/near.js', 'src/main.js', 'src/part.js'], 'the name of the folder is no pattern, and it is whole');
+    assert.deepEqual(warnings, []);
+  } finally {
+    chmodSync(closed, 0o755);
+  }
+});
+
+test('ignore: a link in a folder left out gives no name to the files outside the repo', async () => {
+  const outside = repo({ 'util.js': '' });
+  const dir = repo({ 'src/main.js': "import './shared/util.js';\n", 'other/readme.md': '' });
+  for (const folder of ['other', 'src']) symlinkSync(outside, path.join(dir, folder, 'shared'), 'junction');
+  assert.deepEqual(edgesOf(await graph(dir, { ignore: ['other/**'] })), ['static src/main.js -> src/shared/util.js'], 'other/shared comes first, and it is left out');
 });
 
 test('React Native: platform files resolve and every variant is linked; ios/ and android/ are skipped', async () => {

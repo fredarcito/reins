@@ -9,10 +9,16 @@ import { detectFramework } from './detect.js';
 import { isOutside, namesInRepo } from './links.js';
 import { loadPreset } from './presets.js';
 import { computedImportPrefixes } from './source.js';
+import { importsOfThisRepo, looksLocal, unresolvedWarning } from './unresolved.js';
 
-/** Folders never scanned. */
-export const IGNORED_DIRS = ['node_modules', '.git', '.next', '.reins', 'dist', 'build', 'out', 'coverage', '.turbo', '.vercel', '.cache', 'storybook-static'];
+/** Folders never scanned: packages, builds, and what a framework generates (a config there is still read for its aliases). */
+export const IGNORED_DIRS = ['node_modules', '.git', '.next', '.nuxt', '.svelte-kit', '.wxt', '.output', '.reins', 'dist', 'build', 'out', 'coverage', '.turbo', '.vercel', '.cache', 'storybook-static'];
 const EXCLUDE = `(^|/)(${IGNORED_DIRS.map((dirName) => dirName.replace(/\./g, '\\.')).join('|')})(/|$)`;
+/** A glob that leaves out a whole folder (`legacy/**`), which dependency-cruiser can skip without reading it. */
+const WHOLE_FOLDER = /^([^*?{]+)\/\*\*$/;
+const escapeRegExp = (text) => text.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
+/** @param {string[]} globs @returns {string[]} */
+const skippedFolders = (globs) => globs.flatMap((glob) => WHOLE_FOLDER.exec(glob)?.[1] ?? []).map((folder) => `^${escapeRegExp(folder)}(/|$)`);
 const TS_FILE = /\.(ts|tsx|mts|cts)$/;
 
 /**
@@ -42,12 +48,14 @@ const PLAIN_FILE = /^(.+)\.(?:tsx?|jsx?)$/;
 const toPosix = (filePath) => filePath.split(path.sep).join('/');
 
 /** True if the repo has TypeScript sources (stops at the first one). */
-function hasTypeScript(dir, depth = 0) {
+function hasTypeScript(root, isIgnored, folder = '', depth = 0) {
   if (depth > 12) return false;
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+  for (const entry of readdirSync(path.join(root, folder), { withFileTypes: true })) {
+    const file = folder ? `${folder}/${entry.name}` : entry.name;
+    if (isIgnored(file)) continue;
     if (entry.isDirectory()) {
       if (IGNORED_DIRS.includes(entry.name)) continue;
-      if (hasTypeScript(path.join(dir, entry.name), depth + 1)) return true;
+      if (hasTypeScript(root, isIgnored, file, depth + 1)) return true;
     } else if (TS_FILE.test(entry.name) && !entry.name.endsWith('.d.ts')) return true;
   }
   return false;
@@ -57,29 +65,23 @@ function hasTypeScript(dir, depth = 0) {
  * Without the `typescript` package, dependency-cruiser silently skips .ts/.tsx files, and check would pass
  * without looking at them. Fail loudly instead.
  */
-function assertTypeScriptAvailable(repoPath) {
-  const problem = typeScriptProblem(repoPath, Boolean(getAvailableTranspilers().find((transpiler) => transpiler.name === 'typescript')?.available));
+function assertTypeScriptAvailable(repoPath, isIgnored) {
+  const problem = typeScriptProblem(repoPath, Boolean(getAvailableTranspilers().find((transpiler) => transpiler.name === 'typescript')?.available), isIgnored);
   if (problem) throw new Error(problem);
 }
 
 /**
  * @param {string} repoPath
  * @param {boolean} available whether dependency-cruiser can load the typescript package
+ * @param {(file: string) => boolean} [isIgnored] what the plan leaves out
  * @returns {string | null} error message, or null when there is no problem
  */
-export function typeScriptProblem(repoPath, available) {
-  if (available || !hasTypeScript(repoPath)) return null;
+export function typeScriptProblem(repoPath, available, isIgnored = () => false) {
+  if (available || !hasTypeScript(repoPath, isIgnored)) return null;
   return (
     'adapter-js: this repo has TypeScript files, but the "typescript" package is not available, so they would be skipped silently.\n' +
     'Fix: install it in the repo (e.g. `pnpm add -D typescript`) and run again.'
   );
-}
-
-/** Imports that look local (relative, absolute or an alias-like prefix) as opposed to npm packages. */
-function looksLocal(specifier, aliasNames) {
-  if (/^[./]/.test(specifier)) return true;
-  if (/^[~#]/.test(specifier) || specifier.startsWith('@/')) return true;
-  return aliasNames.some((alias) => specifier === alias || specifier.startsWith(`${alias}/`));
 }
 
 /**
@@ -179,7 +181,9 @@ function kindOf(dependencyTypes) {
 export async function graph(repoPath, config = {}) {
   // Real path: symlinked workspaces resolve to real paths, which must stay inside the root (macOS /var -> /private/var).
   const root = realpathSync(path.resolve(repoPath));
-  assertTypeScriptAvailable(root);
+  const ignore = config.ignore ?? [];
+  const ignored = (file) => ignore.length > 0 && matchesAny(file, ignore);
+  assertTypeScriptAvailable(root, ignored);
   const aliases = readAliases(root);
   const warnings = [...aliases.warnings];
   const aliasNames = Object.keys(aliases.alias).map((alias) => alias.replace(/\$$/, ''));
@@ -190,7 +194,7 @@ export async function graph(repoPath, config = {}) {
     ['.'],
     {
       baseDir: root,
-      exclude: { path: reactNative ? [EXCLUDE, REACT_NATIVE_EXCLUDE] : EXCLUDE },
+      exclude: { path: [EXCLUDE, ...(reactNative ? [REACT_NATIVE_EXCLUDE] : []), ...skippedFolders(ignore)] },
       doNotFollow: { path: 'node_modules' },
       tsPreCompilationDeps: true,
       // Packages that only declare "exports" (e.g. workspace packages in a monorepo) don't resolve without this,
@@ -201,13 +205,12 @@ export async function graph(repoPath, config = {}) {
   );
   const output = /** @type {import('dependency-cruiser').ICruiseResult} */ (result.output);
 
-  const ignore = config.ignore ?? [];
-  const ignored = (file) => ignore.length > 0 && matchesAny(file, ignore);
-  const nameInRepo = namesInRepo(root, IGNORED_DIRS);
+  const nameInRepo = namesInRepo(root, IGNORED_DIRS, ignored);
   // a file outside the root is also read by its name in the repo when a link leads to it, so this one is left out
   const isLocalFile = (cruised) => !cruised.coreModule && !cruised.couldNotResolve && !/(^|\/)node_modules\//.test(cruised.source) && !isOutside(cruised.source) && !ignored(toPosix(cruised.source));
   const files = output.modules.filter(isLocalFile).map((cruised) => toPosix(cruised.source)).sort();
   const edges = [];
+  /** @type {import('./unresolved.js').UnresolvedImport[]} */
   const unresolved = [];
   /** @type {Map<string, Map<string, string>>} per file: import specifier -> local file it resolves to */
   const specs = new Map();
@@ -217,7 +220,8 @@ export async function graph(repoPath, config = {}) {
     for (const dependency of cruised.dependencies) {
       if (dependency.coreModule) continue;
       if (dependency.couldNotResolve) {
-        if (looksLocal(dependency.module, aliasNames)) unresolved.push(`'${dependency.module}' in ${from}`);
+        const isComment = dependency.moduleSystem === 'tsd'; // `/// <reference path="types/app.d.ts" />`: no alias works there
+        if (!isComment || dependency.module.startsWith('.')) unresolved.push({ from, specifier: dependency.module });
         continue;
       }
       if (/(^|\/)node_modules\//.test(dependency.resolved)) continue;
@@ -229,13 +233,9 @@ export async function graph(repoPath, config = {}) {
     }
   }
   if (reactNative) linkPlatformVariants(edges, files);
-  if (unresolved.length) {
-    const shown = unresolved.slice(0, 5).join(', ') + (unresolved.length > 5 ? `, and ${unresolved.length - 5} more` : '');
-    warnings.push(
-      `${unresolved.length} local import(s) could not be resolved, so they are not checked: ${shown}. ` +
-        'If they use an alias, declare it in jsconfig.json/tsconfig.json "paths" or in vite.config resolve.alias.',
-    );
-  }
+  const byPlatform = reactNative ? files.flatMap((file) => PLATFORM_FILE.exec(file)?.[1] ?? []) : []; // an import names Button.ios.tsx as Button
+  const notFollowed = importsOfThisRepo(root, [...files, ...byPlatform], unresolved, aliasNames);
+  if (notFollowed.length) warnings.push(unresolvedWarning(notFollowed, aliases.missing));
 
   const read = textReader(root);
   const computed = computedLocalImports(read, files, aliasNames);

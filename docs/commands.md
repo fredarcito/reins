@@ -79,6 +79,10 @@ Exit codes: **0** no new errors · **1** new errors · **2** could not run (conf
 
 **A plan that no longer fits the folders.** Rename `src` to `app` and the paths in `architecture.yml` match nothing: no rule can fail. `check` warns when a layer or a domain has no files, and names it. When none of them has any, the last line says it too: `Result: pass, but nothing was compared with the plan`. It is a warning, not an error, because the plan may be ahead of the code.
 
+**Aliases it can't follow.** When the alias of an import leads nowhere, `check` can't compare that import with the plan: it counts them and names the first ones. The alias may be only in webpack's config, or in a `tsconfig.json` that a tool generates and is not there yet (`nuxt prepare`, `svelte-kit sync`, `wxt prepare`): run it before `check`, in CI too.
+
+**Worktrees inside the repo.** Claude Code makes one in `.claude/worktrees/` for each agent that works apart. No command reads them from outside: run reins in the worktree to check its code. A path of another worktree is refused, with the folder to run the command from.
+
 ### What the pre-commit hook checks
 
 `.reins/hooks/pre-commit.sh` runs `reins check --staged`, which answers for the commit and not for your working folder:

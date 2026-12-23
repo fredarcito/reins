@@ -4,7 +4,7 @@
 import { existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { emptyBaseline, impactOf, indirectConsumers, notesFor, runCheck, scopeSignals, suggestLevel } from '@agentreins/core';
-import { ARCHITECTURE_FILE, CliError, toRepoPath } from '../context.js';
+import { ARCHITECTURE_FILE, CliError, pathArgument } from '../context.js';
 import { loadNotes, readDoctorConfig } from '../project.js';
 import { analyze, readBaseline } from './check.js';
 import { IMPACT_MAP, impactMap, importersOf, writeImpactMap } from '../impact-map.js';
@@ -57,7 +57,7 @@ export async function impact(ctx) {
     out(help);
     return 2;
   }
-  const file = toRepoPath(root, cwd, ctx.positionals[0]).replace(/\/$/, '');
+  const file = pathArgument(root, cwd, ctx.positionals[0]);
   const abs = path.join(root, file);
   if (!existsSync(abs)) throw new CliError(`"${file}" does not exist in the repo.`);
   const isFolder = statSync(abs).isDirectory();

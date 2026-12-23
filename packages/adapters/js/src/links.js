@@ -12,12 +12,13 @@ export const isOutside = (file) => toPosix(file).startsWith('../') || path.isAbs
 const contains = (folder, file) => file === folder || file.startsWith(folder + path.sep);
 
 /** Links whose target is outside the repo, the longest target first. */
-function linksToOutside(root, skippedDirs) {
+function linksToOutside(root, skippedDirs, isIgnored) {
   const links = [];
   const visit = (dir) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (skippedDirs.includes(entry.name)) continue;
       const file = path.join(dir, entry.name);
+      if (isIgnored(toPosix(path.relative(root, file)))) continue;
       if (entry.isDirectory()) visit(file);
       else if (entry.isSymbolicLink()) {
         let target;
@@ -35,14 +36,15 @@ function linksToOutside(root, skippedDirs) {
  * a link it is not part of the repo, like any package: null.
  * @param {string} root real path
  * @param {string[]} skippedDirs folders the graph never reads
+ * @param {(file: string) => boolean} isIgnored what the plan leaves out: a link there names nothing
  * @returns {(file: string) => string | null}
  */
-export function namesInRepo(root, skippedDirs) {
+export function namesInRepo(root, skippedDirs, isIgnored) {
   /** @type {{ name: string, target: string }[] | undefined} */
   let links; // looked for only when a file is outside: most repos have none
   return (file) => {
     if (!isOutside(file)) return toPosix(file);
-    links ??= linksToOutside(root, skippedDirs);
+    links ??= linksToOutside(root, skippedDirs, isIgnored);
     const absolute = path.resolve(root, file);
     const link = links.find(({ target }) => contains(target, absolute));
     return link ? toPosix(path.join(link.name, path.relative(link.target, absolute))) : null;

@@ -34,8 +34,9 @@ function walk(repoRoot, isIgnored) {
       const relative = relativeDir ? `${relativeDir}/${entry.name}` : entry.name;
       if (entry.isDirectory()) {
         if (!IGNORED_DIRS.includes(entry.name) && !entry.name.startsWith('.')) visit(path.join(absoluteDir, entry.name), relative);
-      } else if (entry.name === 'Cargo.toml') manifestDirs.push(relativeDir);
-      else if (entry.name.endsWith('.rs') && !isIgnored(relative)) files.push(relative);
+      } else if (isIgnored(relative)) continue;
+      else if (entry.name === 'Cargo.toml') manifestDirs.push(relativeDir);
+      else if (entry.name.endsWith('.rs')) files.push(relative);
     }
   };
   visit(repoRoot, '');

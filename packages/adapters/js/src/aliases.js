@@ -15,8 +15,11 @@ import { VITE_CONFIGS } from './detect.js';
  * @property {Record<string, string[]>} alias  enhanced-resolve aliases: name (or "name$" for exact) -> absolute targets
  * @property {string[]} modules  extra absolute folders to resolve bare imports from (tsconfig baseUrl)
  * @property {string[]} sources  repo-relative files the aliases came from
+ * @property {MissingConfig[]} missing  config files that others name and are not on disk, so their aliases are not known
  * @property {string[]} warnings
  */
+
+/** @typedef {{ file: string, neededBy: string, how: 'extends' | 'refers to' }} MissingConfig repo-relative paths */
 
 /**
  * Parses JSON with comments and trailing commas (tsconfig/jsconfig style). String-aware, so "@/*" survives.
@@ -51,9 +54,13 @@ const toPosix = (filePath) => filePath.split(path.sep).join('/');
 /**
  * Loads a tsconfig-like file following `extends`, returning merged compilerOptions with
  * the folder each relevant option is relative to.
+ * @param {string} file
+ * @param {string[]} warnings
+ * @param {(file: string, neededBy: string, how: MissingConfig['how']) => void} onMissing
+ * @param {Set<string>} [seen]
  * @returns {{ paths?: Record<string, string[]>, pathsBase?: string, baseUrl?: string, references: string[], chain: string[] } | null}
  */
-function loadTsconfig(file, warnings, seen = new Set()) {
+function loadTsconfig(file, warnings, onMissing, seen = new Set()) {
   if (seen.has(file) || !existsSync(file)) return null;
   seen.add(file);
   let json;
@@ -71,7 +78,8 @@ function loadTsconfig(file, warnings, seen = new Set()) {
     if (typeof ext !== 'string' || !(ext.startsWith('.') || ext.startsWith('/'))) continue; // package configs carry no project aliases
     let target = path.resolve(dir, ext);
     if (!target.endsWith('.json') && !existsSync(target)) target += '.json';
-    const parent = loadTsconfig(target, warnings, seen);
+    if (!existsSync(target)) onMissing(target, file, 'extends');
+    const parent = loadTsconfig(target, warnings, onMissing, seen);
     if (parent) merged = { ...merged, ...parent, references: merged.references, chain: [...merged.chain, ...parent.chain] };
   }
   const options = json.compilerOptions ?? {};
@@ -84,7 +92,8 @@ function loadTsconfig(file, warnings, seen = new Set()) {
     if (!reference || typeof reference.path !== 'string') continue;
     let target = path.resolve(dir, reference.path);
     if (existsSync(target) && statSync(target).isDirectory()) target = path.join(target, 'tsconfig.json');
-    merged.references.push(target);
+    if (existsSync(target)) merged.references.push(target);
+    else onMissing(target, file, 'refers to');
   }
   return merged;
 }
@@ -220,16 +229,18 @@ function viteAliases(repoPath, alias, warnings, sources) {
  */
 export function readAliases(repoPath) {
   /** @type {AliasInfo} */
-  const info = { alias: {}, modules: [], sources: [], warnings: [] };
+  const info = { alias: {}, modules: [], sources: [], missing: [], warnings: [] };
+  const inRepo = (file) => toPosix(path.relative(repoPath, file));
+  const onMissing = (file, neededBy, how) => info.missing.push({ file: inRepo(file), neededBy: inRepo(neededBy), how });
   const queue = ['tsconfig.json', 'jsconfig.json'].map((name) => path.join(repoPath, name));
   const visited = new Set();
   while (queue.length) {
     const file = queue.shift();
     if (visited.has(file)) continue;
     visited.add(file);
-    const config = loadTsconfig(file, info.warnings);
+    const config = loadTsconfig(file, info.warnings, onMissing);
     if (!config) continue;
-    const relativeFile = toPosix(path.relative(repoPath, file));
+    const relativeFile = inRepo(file);
     if (config.paths) {
       pathsToAlias(config.paths, config.baseUrl ?? config.pathsBase, info.alias, info.warnings, relativeFile);
       info.sources.push(relativeFile);

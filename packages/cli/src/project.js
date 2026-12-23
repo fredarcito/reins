@@ -5,7 +5,7 @@ import path from 'node:path';
 import {
   CORE_RULES, ConfigError, parseConfig, parseDoctorConfig, parseNote, isNoteFile, NOTES_DIR, PROGRESS_DIR, NOTEBOOK_NAME, branchFolder,
 } from '@agentreins/core';
-import { ARCHITECTURE_FILE, CliError, REINS_DIR, isGitRepo } from './context.js';
+import { ARCHITECTURE_FILE, CliError, REINS_DIR, isGitRepo, isOtherRepo } from './context.js';
 
 export const DOCTOR_FILE = `${REINS_DIR}/doctor.yml`;
 
@@ -86,7 +86,7 @@ const git = (root, args) => execFileSync('git', ['-c', 'core.quotepath=off', ...
 /** Files of the repo: tracked and untracked but not ignored (git), or a walk of the folder (no git). */
 export function listRepoFiles(root) {
   if (!isGitRepo(root)) return walk(root);
-  return git(root, ['ls-files', '--cached', '--others', '--exclude-standard']).split('\n').filter((f) => f && existsSync(path.join(root, f)));
+  return git(root, ['ls-files', '--cached', '--others', '--exclude-standard']).split('\n').filter((f) => f && !isOtherRepo(f) && existsSync(path.join(root, f)));
 }
 
 /**
@@ -128,7 +128,7 @@ export function ignoredPaths(root, paths) {
 /** Files with uncommitted changes (staged, unstaged or untracked). */
 export function dirtyFiles(root) {
   if (!isGitRepo(root)) return [];
-  return git(root, ['status', '--porcelain', '--untracked-files=all']).split('\n').filter(Boolean).map((l) => l.slice(3).replace(/^.* -> /, ''));
+  return git(root, ['status', '--porcelain', '--untracked-files=all']).split('\n').filter(Boolean).map((l) => l.slice(3).replace(/^.* -> /, '')).filter((f) => !isOtherRepo(f));
 }
 
 const LOCAL_DIRS = [`${REINS_DIR}/progress/`, `${REINS_DIR}/backlog/`];
@@ -143,7 +143,7 @@ export function changedFiles(root, { base = null, since } = {}) {
   const start = since ?? (base ? git(root, ['merge-base', 'HEAD', base]).trim() : 'HEAD');
   const tracked = git(root, ['diff', '--name-only', start]).split('\n');
   const untracked = git(root, ['ls-files', '--others', '--exclude-standard']).split('\n');
-  return [...new Set([...tracked, ...untracked])].filter((f) => f && !LOCAL_DIRS.some((d) => f.startsWith(d))).sort();
+  return [...new Set([...tracked, ...untracked])].filter((f) => f && !isOtherRepo(f) && !LOCAL_DIRS.some((d) => f.startsWith(d))).sort();
 }
 
 /**

@@ -101,6 +101,8 @@ Either an array of edges, or an object:
 
 **Never drop edges silently.** If the adapter can't read part of the repo (an unresolved alias, a missing parser), it must say so in `warnings` or throw. A missing edge means a violation `check` can't see.
 
+**Leave out what `config.ignore` says**, from everything: files, edges, warnings, and the manifests the adapter reads (a `Cargo.toml` there is no package of the repo). Besides the globs of the plan, the CLI puts there the other checkouts that are inside the repo (`.claude/worktrees/agent/**`), which hold the code of other branches.
+
 ## Adapter rules: `evaluate()`
 
 Rules that need more than edges (file contents, directives) live in the adapter. `evaluate(repoPath, config, graph)` receives the parsed `architecture.yml` and the normalized graph, and returns findings with the same fields as core violations:
@@ -129,7 +131,7 @@ adapter-js parses each requested file with the TypeScript parser (no type checki
 
 In the staged copy the CLI then links what the index doesn't have (code git ignores, files nobody staged, submodules), so a real path may lead outside `repoPath`. `graph()` must return the name the file has in the repo: the JS adapter gives a file reached through such a link the link's name, and treats any other file outside as a package.
 
-The JS adapter mirrors every `node_modules` entry by entry: workspace links are recreated so they resolve to the checkout's own packages (the base version), and everything else points at the main checkout's install. With Yarn Plug'n'Play it only warns. Details and why not whole folders: [proposals/pr-map.md](proposals/pr-map.md), section 5. An adapter whose language needs nothing (no installed dependencies to resolve) omits it.
+The JS adapter mirrors every `node_modules` entry by entry: workspace links are recreated so they resolve to the checkout's own packages (the base version), and everything else points at the main checkout's install. It also links the config files with aliases that a tool generates and git ignores. With Yarn Plug'n'Play it only warns. Details and why not whole folders: [proposals/pr-map.md](proposals/pr-map.md), section 5. An adapter whose language needs nothing (no installed dependencies to resolve) omits it.
 
 ## What adapters may import from the core
 
@@ -174,8 +176,8 @@ Rust imports modules, not files, so the adapter first builds each crate's module
 | Piece | What it does |
 | --- | --- |
 | `detect` | `vite.config.*` → Vite; `next.config.*` → Next (app, pages or both routers) |
-| aliases | Reads `jsconfig.json`/`tsconfig.json` `paths` and `baseUrl` (following `extends` and `references`) and `resolve.alias` in `vite.config.*`, statically. No TypeScript needed for JS projects |
+| aliases | Reads `jsconfig.json`/`tsconfig.json` `paths` and `baseUrl` (following `extends` and `references`) and `resolve.alias` in `vite.config.*`, statically. No TypeScript needed for JS projects. An import that doesn't resolve is reported when it is of the repo's own code, also with an alias it doesn't know |
 | `graph` | dependency-cruiser with those aliases. Edge kinds: `type` (type-only imports), `dynamic` (`import()`), `static` |
 | presets | `vite-react`, `next-app`, `next-pages`, `inertia-react` (Vite inside a Rails app), `react-native`, `expo-router`, `node-api`, `nest`: starting layers for `init`, entry-point globs, and what `init` needs to know about JS (sources, tests, index files) |
-| `prepareCheckout` | Mirrors `node_modules` into a worktree of another commit (pnpm workspace links stay relative); warns with Yarn PnP |
+| `prepareCheckout` | Mirrors `node_modules` into a worktree of another commit (pnpm workspace links stay relative) and links the generated configs that have aliases (`.nuxt/tsconfig.json`); warns with Yarn PnP |
 | `next-server-client` | Optional rule: a `'use client'` component must not reach a module that imports `server-only` or `next/headers` |

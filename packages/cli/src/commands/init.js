@@ -6,7 +6,7 @@ import path from 'node:path';
 import { parseDocument } from 'yaml';
 import { adapterNamesOf, normalizeGraph, runCheck, emptyBaseline, createBaseline, serializeBaseline, matchesAny, notesFor, parentNoteFile, pathsInside, NOTES_DIR } from '@agentreins/core';
 import { candidates as adapterPackages, guessAdapterNames, resolveAdapter } from '../adapter.js';
-import { ARCHITECTURE_FILE, BASELINE_FILE, CliError, REINS_DIR, INIT_REPORT_FILE } from '../context.js';
+import { ARCHITECTURE_FILE, BASELINE_FILE, CliError, otherCheckoutsInside, REINS_DIR, INIT_REPORT_FILE } from '../context.js';
 import { analyze } from './check.js';
 import { planBase, suggestBase, suggestBaseHint } from '../base.js';
 import { conventions, presetsOf } from '../init/conventions.js';
@@ -116,9 +116,10 @@ export async function init(ctx) {
 
   // 3. Graph and inference
   const graph = { edges: [], files: [], entries: [], warnings: [], barrels: [], uses: [] };
+  const ignore = otherCheckoutsInside(root);
   for (const [i, { adapter }] of loaded.entries()) {
     try {
-      const g = normalizeGraph(await adapter.graph(root, { ...(picks[i].name ? { preset: picks[i].name } : {}), rules: {} }));
+      const g = normalizeGraph(await adapter.graph(root, { ...(picks[i].name ? { preset: picks[i].name } : {}), rules: {}, ignore }));
       for (const k of Object.keys(graph)) graph[k].push(...g[k]);
     } catch (e) {
       throw new CliError(e.message);

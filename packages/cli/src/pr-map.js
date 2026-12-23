@@ -6,7 +6,7 @@ import path from 'node:path';
 import {
   parseConfig, ConfigError, runCheck, emptyBaseline, impactOf, prStructure, renderPrMap,
 } from '@agentreins/core';
-import { ARCHITECTURE_FILE, REINS_DIR, CliError } from './context.js';
+import { ARCHITECTURE_FILE, REINS_DIR, CliError, isOtherRepo } from './context.js';
 import { analyze, knownRulesOf } from './commands/check.js';
 import { comparison } from './base.js';
 import { cleaningUp } from './cleanup.js';
@@ -60,7 +60,7 @@ export function changedSince(root, base) {
   const tracked = parseNameStatus(git(root, ['diff', '--name-status', '-M', '-z', base]));
   const seen = new Set(tracked.map((c) => c.path));
   const untracked = git(root, ['ls-files', '-z', '--others', '--exclude-standard']).split('\0')
-    .filter((f) => f && !seen.has(f)).map((f) => ({ path: f, status: /** @type {const} */ ('A') }));
+    .filter((f) => f && !isOtherRepo(f) && !seen.has(f)).map((f) => ({ path: f, status: /** @type {const} */ ('A') }));
   return [...tracked, ...untracked].filter((c) => !LOCAL_PREFIXES.some((p) => c.path.startsWith(p) || c.oldPath?.startsWith(p)));
 }
 

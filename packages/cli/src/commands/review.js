@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { notesFor } from '@agentreins/core';
-import { CliError, isGitRepo } from '../context.js';
+import { CliError, isGitRepo, isOtherRepo } from '../context.js';
 import { loadNotes, readText } from '../project.js';
 import { readTemplate } from '../templates.js';
 import { comparison } from '../base.js';
@@ -179,7 +179,7 @@ export async function review(ctx) {
   for (const w of cmp.warnings) ctx.err?.(`! warning  ${w}`);
   const base = cmp.commit ?? 'HEAD';
   const label = cmp.commit ? cmp.label : 'HEAD';
-  const untracked = git(root, ['ls-files', '--others', '--exclude-standard']).split('\n').filter((f) => f && !f.startsWith('.reins/progress/') && !f.startsWith('.reins/backlog/'));
+  const untracked = git(root, ['ls-files', '--others', '--exclude-standard']).split('\n').filter((f) => f && !isOtherRepo(f) && !f.startsWith('.reins/progress/') && !f.startsWith('.reins/backlog/'));
   let diff = git(root, ['diff', base]);
   for (const f of untracked) {
     try {
