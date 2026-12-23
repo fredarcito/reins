@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.32.0 · 2026-12-23
+
+In a monorepo, `check` now sees the imports between packages whose `package.json` leads to their build. Until now it passed without looking at them.
+
+```bash
+npx @agentreins/cli update
+```
+
+Then run `npx @agentreins/cli check`: it may find violations that were already there.
 
 - **`check` follows the imports between the packages of a monorepo when their `package.json` leads to the build** (`"main": "dist/index.js"`), and a package's own `#` names (`"#src/*": "./build/*"`). They were left out and nothing said so. Now they lead to the source, built or not, in the pre-commit hook and in the pull request map too. **New violations can appear in a repo that passes today:** they were there, unseen. Fix them, or freeze them with `npx @agentreins/cli check --update-baseline`.
 - When nothing tells which source a build comes from, `check` says so, with what to write in `package.json`.
