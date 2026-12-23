@@ -14,7 +14,7 @@ const ALLOWED = 'export const value = 1;\n';
 const FORBIDDEN = "import { Page } from '../ui/Page.js';\nexport const value = Page;\n"; // data is below ui
 const PLAN = 'version: 1\nadapters: [js]\nlayers:\n  - { name: ui, paths: ["src/ui/**"] }\n  - { name: generated, paths: ["src/generated/**"] }\n  - { name: data, paths: ["src/data/**"] }\n';
 const FILES = {
-  '.gitignore': 'node_modules\nsrc/generated/\n.generated/\n',
+  '.gitignore': 'node_modules\nsrc/generated/\n.generated/\n.reins/progress/\n', // the last one, as `reins install` writes it
   'package.json': { name: 'app', type: 'module' },
   'README.md': 'one\n',
   'src/ui/Page.js': 'export const Page = () => null;\n',

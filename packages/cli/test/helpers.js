@@ -45,6 +45,7 @@ export async function cli(cwd, args, extra = {}) {
     adapterSearchPaths: [cliDir],
     env: {},
     today: '2026-11-04',
+    buildImpactMap: () => {}, // in real life, a process of its own that outlives the command
     ...extra,
   });
   return { code, stdout, stderr };

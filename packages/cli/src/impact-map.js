@@ -134,14 +134,14 @@ export function declaredLevel(root, session = null) {
 /**
  * What the notes hook says before an edit when this session has not measured its task: once per session, so the
  * agent runs `reins triage --files` before changing code, whatever file it starts with (new files included).
- * Null when the level is known, the session is unknown, or the file is reins' own state.
+ * Null when the level is known, the session is unknown, or the files are reins' own state.
  * @param {string} root
  * @param {string | null} session
- * @param {string} file repo-relative
+ * @param {string[]} files repo-relative, the ones of one call
  * @returns {{ text: string, key: string } | null}
  */
-export function untriagedHint(root, session, file) {
-  if (!session || file.startsWith(`${REINS_DIR}/`)) return null;
+export function untriagedHint(root, session, files) {
+  if (!session || files.every((file) => file.startsWith(`${REINS_DIR}/`))) return null;
   if (declaredLevel(root, session) !== null) return null;
   return {
     text: 'No level is measured for this task yet: before editing code, run `npx @agentreins/cli triage "<reason>" --files <paths you expect to touch>`, then state the level reins measured and why, in one line. Don\'t give a level yourself, only raise it.',
@@ -152,25 +152,31 @@ export function untriagedHint(root, session, file) {
 /**
  * What the notes hook says about a shared file, or null: only when the file has importers and the task has no
  * declared level, or one lower than the minimum. Silent without a map. `key` is what the hook delivers once per
- * session: per file under a declared level; per minimum level while the task is untriaged, so the reminder is
- * not repeated for every file but comes back when a file needs more.
+ * session: one per minimum level when the agent opens a shared file, and one more when it changes one. One per file was
+ * noise: in one session, two subagents that were only reading got 18 (VERIFIED P18).
  * @param {string} root
- * @param {string} file repo-relative
+ * @param {string[]} files repo-relative, the ones of one call: a Codex patch can change several, and the one that needs
+ *   the highest level counts
  * @param {string | null} [session] the hook's session: its own task's level, see declaredLevel
+ * @param {boolean} [changes] whether the call changes them
  * @returns {{ text: string, key: string } | null}
  */
-export function impactHint(root, file, session = null) {
+export function impactHint(root, files, session = null, changes = false) {
   const abs = path.join(root, IMPACT_MAP);
   if (!existsSync(abs)) return null;
-  /** @type {ImpactEntry | undefined} */
-  const entry = JSON.parse(readFileSync(abs, 'utf8')).files?.[file];
-  if (!entry) return null;
+  /** @type {Record<string, ImpactEntry>} */
+  const map = JSON.parse(readFileSync(abs, 'utf8')).files ?? {};
+  const [file] = files.filter((candidate) => map[candidate]).sort((one, other) => rank(map[other].level) - rank(map[one].level));
+  if (!file) return null;
+  const entry = map[file];
   const declared = declaredLevel(root, session);
   if (declared && rank(declared) >= rank(entry.level)) return null;
+  // nothing measured, and it may well be small: untriagedHint asks to measure it, and this would add nothing
+  if (!declared && changes && entry.level === 'small') return null;
   const who = `imported by ${entry.consumers} file${entry.consumers === 1 ? '' : 's'}${entry.domains.length ? ` (domains: ${entry.domains.join(', ')})` : ''}`;
   const head = `Impact of changing ${file} (from reins impact): ${who}. Minimum level if the change breaks its importers: ${entry.level} (${entry.reasons.join('; ')}).`;
   const action = declared
     ? `This task is declared ${declared}. Before editing it: tell the person the task is ${entry.level}, run \`npx @agentreins/cli triage ${entry.level} "<reason>"${entry.level === 'large' ? '' : ` --files ${file}`}\`${entry.level === 'large' ? ' and present the plan; wait for confirmation' : ''}. Run \`npx @agentreins/cli impact ${file}\` for the details.`
     : `No level is declared for this task yet: triage it first (\`npx @agentreins/cli triage "<reason>" --files <paths you expect to touch>\`); it is at least ${entry.level}.`;
-  return { text: `${head}\n${action}`, key: declared ? `impact:${file}` : `impact:untriaged:${entry.level}` };
+  return { text: `${head}\n${action}`, key: `impact:${changes ? 'change' : 'open'}:${declared ?? 'untriaged'}:${entry.level}` };
 }

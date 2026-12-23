@@ -44,8 +44,7 @@
     "AGENTS.md#notes": "c208cad5e726c7c56c7a04cf3a2dd50c428dc67c2174464787e9b2deeaef161d"
   },
   "adapters": {
-    "claude": true,
-    "codex": false
+    "claude": true
   },
   "settings": {
     "deny": [],
@@ -57,12 +56,12 @@
       {
         "event": "PreToolUse",
         "matcher": "Read|Edit|Write|MultiEdit|Grep|Glob|Bash|Shell",
-        "command": "\"${CLAUDE_PROJECT_DIR%%/.claude/worktrees/*}\"/node_modules/.bin/reins notes --hook"
+        "command": "repo=\"${CLAUDE_PROJECT_DIR:-$PWD}\"; [ ! -d \"$repo/.reins\" ] || \"${repo%%/.claude/worktrees/*}\"/node_modules/.bin/reins notes --hook"
       },
       {
         "event": "SessionStart",
         "matcher": "startup|compact|clear",
-        "command": "\"${CLAUDE_PROJECT_DIR%%/.claude/worktrees/*}\"/node_modules/.bin/reins resume --hook"
+        "command": "repo=\"${CLAUDE_PROJECT_DIR:-$PWD}\"; [ ! -d \"$repo/.reins\" ] || \"${repo%%/.claude/worktrees/*}\"/node_modules/.bin/reins resume --hook || echo \"reins could not start in this checkout (are its dependencies installed?), so module notes do not arrive on their own. Tell the person, and before you change code read the notes of its module in .reins/notes/.\""
       }
     ]
   },

@@ -33,7 +33,8 @@ Work as usual. A few habits make the numbers possible:
 
 | Metric | How to measure | Why |
 | --- | --- | --- |
-| Architecture violations reaching the PR | CI `reins` job failures per PR; before the pilot, count by hand in recent PRs (`reins check` on old commits helps) | The core promise: problems caught before review |
+| Architecture violations reaching the PR | CI `reins` job failures per PR; for the changes before the pilot, `node scripts/verify/history.mjs <repo> <first day> <day reins arrived>` in a clone of reins counts them with today's plan | The core promise: problems caught before review |
+| Violations caught before the PR | The lines of `.reins/progress/caught.log` on each person's machine (`reins doctor` says how many) | What the hook and the agent's own `check` stop leaves no other trace |
 | Review rounds per PR | Count in the PR history | Does guidance (notes, policies) reduce back-and-forth? |
 | Times a task had to be re-explained | Tally in `PILOT.md` | Does the notebook survive pauses and context compaction? |
 | Triage hits and misses | `triage.log` vs. `reins doctor` (`triage-mismatch`, `triage-missing`) | Is the level the agent picks right? It drives token use |
@@ -53,5 +54,9 @@ For each piece, before the pilot, write down what result means **keep**, **simpl
 | Notebook | Re-explanations go down | Nobody resumes from it, or it costs more tokens than it saves |
 | Module notes | Fewer review comments on the noted modules | Notes go stale |
 | Audit backlog | The second audit reuses the first | Nobody runs audits |
+
+Does the agent work better with the notes? `scripts/verify/with-and-without.mjs` gives it the same task without reins, with your notes as Claude Code's own rules, and with reins, and has the three changes graded blind. It costs a few dollars per task: pick tasks where a note warns about the files that change.
+
+reins itself uses the same questions for its own pieces: [what stable means](STATUS.md).
 
 Everything except `check` is optional by design: dropping a piece doesn't break the others (delete its files and run `reins sync`).

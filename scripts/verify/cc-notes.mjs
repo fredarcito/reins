@@ -6,14 +6,15 @@
 // Usage: node scripts/verify/cc-notes.mjs <empty-work-dir> [reins-checkout] [scenario…]
 //   reins-checkout: another copy of this monorepo with its dependencies, e.g. an older version, to see it fail
 // Needs the Claude API. Costs a few cents. The sessions stay in ~/.claude/projects, in folders named after the work dir.
-import { execFile, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MODEL, spent, turn } from './cc-session.mjs';
+import { ASK, arrived, folderFiles, git, impactWarnings, key, makeRepo as makeRepoWith, missingFrom, note, openTask, runScenarios, SHARED_FILE } from './notes-lab.mjs';
 
-const MODEL = 'haiku';
 const PARALLEL = 4;
 const [workDir, checkout, ...only] = process.argv.slice(2);
 if (!workDir) {
@@ -22,70 +23,14 @@ if (!workDir) {
 }
 const reins = path.resolve(checkout || fileURLToPath(new URL('../..', import.meta.url)));
 
-/** A word nobody can guess, to look for in the transcript and to ask the model for. */
-const key = (name) => `KEY-${name}-${randomUUID().slice(0, 6)}`;
-const filler = (name, count, size) => Array.from({ length: count }, (_, index) => `- \`${name}-${index}.js\`: ${'what this file is for '.repeat(Math.ceil(size / 22))}`).join('\n');
-
-/**
- * A note with a key where a cut hurts: in the last trap (the end of the file), in the oldest decision and at the end of the Map.
- * @param {string} folder
- * @param {number} bytes about how long it is
- */
-function note(folder, bytes) {
-  const keys = [key(`${folder}-trap`), key(`${folder}-decision`), key(`${folder}-map`)];
-  const [trap, decision, map] = keys;
-  const lines = Math.max(1, Math.round(bytes / 440));
-  const text = `---\npaths: ["src/${folder}/**"]\n---\n# ${folder}\n\n## Purpose\nThe ${folder} module.\n\n## Map\n${filler(folder, lines, 200)}\n- ${map}\n\n## Decisions\n- 2026-11-20: ${'a decision and why '.repeat(lines * 10)}\n- 2026-01-02: ${decision}\n\n## Traps\n- Never round twice.\n- ${trap}\n`;
-  return { text, keys, trap, deep: [decision, map] };
-}
-
-const git = (root, ...args) => execFileSync('git', ['-c', 'user.email=dev@example.com', '-c', 'user.name=dev', ...args], { cwd: root, stdio: 'ignore' });
-
-/** A repo with the hooks of `reins sync` and nothing else that could tell the agent what to do. */
-function makeRepo(name, files) {
-  const root = path.join(workDir, name);
-  const write = (file, text) => {
-    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-    writeFileSync(path.join(root, file), text);
-  };
-  write('package.json', '{ "name": "made-up", "private": true, "type": "module" }\n');
-  write('.gitignore', 'node_modules/\n.reins/progress/\n.claude/worktrees/\n');
-  write('node_modules/.bin/reins', `#!/bin/sh\nexec node "${reins}/packages/cli/src/bin.js" "$@"\n`);
-  chmodSync(path.join(root, 'node_modules/.bin/reins'), 0o755);
-  for (const folder of ['shop', 'users']) for (const letter of 'abcdefgh') write(`src/${folder}/${letter}.js`, `export const ${letter} = '${folder}';\n`);
-  for (const [file, text] of Object.entries(files)) write(file, text);
-  git(root, 'init', '-q', '-b', 'main');
-  execFileSync(path.join(root, 'node_modules/.bin/reins'), ['sync'], { cwd: root, stdio: 'ignore' });
-  const settings = readFileSync(path.join(root, '.claude/settings.json'), 'utf8');
-  if (!settings.includes('notes --hook') || !settings.includes('resume --hook')) throw new Error('sync did not install the hooks');
-  // the rules would send the agent to run triage first: this test is only about the hooks
-  write('AGENTS.md', '# made-up\n');
-  git(root, 'add', '-A');
-  git(root, 'commit', '-qm', 'start');
-  return { root, write };
-}
-
-let spent = 0;
-/** One turn of a session. Claude Code's own variables would make it a child of the session that runs this script. */
-function turn(root, session, prompt, { first = false, tools = [], flags = [], variables = {} } = {}) {
-  const env = { ...process.env, ...variables };
-  for (const name of ['CLAUDE_CODE_SESSION_ID', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT']) delete env[name];
-  const args = ['-p', prompt, first ? '--session-id' : '--resume', session, '--model', MODEL, '--setting-sources', 'project,local', '--output-format', 'json', ...flags];
-  if (tools.length) args.push('--allowedTools', ...tools);
-  return new Promise((resolve, reject) => {
-    const child = execFile('claude', args, { cwd: root, env, maxBuffer: 1e8, timeout: 240_000 }, (error, stdout) => {
-      if (error && !stdout) return reject(error);
-      const result = JSON.parse(stdout);
-      spent += result.total_cost_usd ?? 0;
-      return resolve(result.result ?? '');
-    });
-    child.stdin.end();
-  });
-}
+const makeRepo = (name, files) => makeRepoWith({
+  workDir, reins, installed: (root) => ['notes --hook', 'resume --hook'].every((command) => readFileSync(path.join(root, '.claude/settings.json'), 'utf8').includes(command)),
+}, name, files);
 
 /**
  * What the client put in an agent's context, in order: the hooks' texts and the tools' results; and the calls it made.
- * `afterCompaction`: only the hooks' texts since its last compaction, none when there was none.
+ * `afterCompaction`: only the hooks' texts since its last compaction, none when there was none. `failures`: the hooks that
+ * failed, which Claude Code tells nobody about; `plain`: what a hook printed that was not JSON.
  * @param {string} session
  * @param {'main' | 'subagents'} who
  */
@@ -101,17 +46,14 @@ function contextOf(session, who = 'main') {
   const blocks = entries.flatMap((entry) => (Array.isArray(entry.message?.content) ? entry.message.content : []));
   const results = blocks.filter((block) => block.type === 'tool_result').map((block) => JSON.stringify(block.content));
   const calls = blocks.filter((block) => block.type === 'tool_use').map((block) => JSON.stringify(block.input));
-  return { hooks: hookTexts(entries), afterCompaction: compaction < 0 ? [] : hookTexts(entries.slice(compaction)), results, calls };
+  const failures = entries.filter((entry) => entry.attachment?.type === 'hook_non_blocking_error').map((entry) => String(entry.attachment.stderr).trim());
+  const plain = entries.filter((entry) => entry.attachment?.type === 'hook_success').map((entry) => String(entry.attachment.content ?? entry.attachment.stdout ?? '').trim()).filter(Boolean);
+  return { hooks: hookTexts(entries), afterCompaction: compaction < 0 ? [] : hookTexts(entries.slice(compaction)), results, calls, failures, plain };
 }
 
-const missingFrom = (texts, keys) => keys.filter((word) => !texts.some((text) => text.includes(word)));
 const cutTexts = (hooks) => hooks.filter((text) => /persisted-output|Output too large|saved to:/i.test(text)).length;
-const folderFiles = (folder, letters) => [...letters].map((letter) => `src/${folder}/${letter}.js`).join(', ');
-const READ = (files) => `Read these files with the Read tool, one at a time, in this order: ${files}. Do nothing else. Then answer only: DONE`;
-const ASK = 'Do not use any tool. Look at everything in your context and list every word that starts with KEY- exactly as written, separated by spaces. If there is none, answer NONE.';
+const READ = (files) => `Read these files with the Read tool, one at a time, in this order: ${[files].flat().join(', ')}. Do nothing else. Then answer only: DONE`;
 
-/** The checks of a scenario: [what, whether it holds, what was seen]. */
-const arrived = (what, texts, keys) => [what, missingFrom(texts, keys).length === 0, missingFrom(texts, keys).map((word) => `no ${word}`).join(', ')];
 const notCut = (hooks) => ['no text of the hooks was cut by the client', cutTexts(hooks) === 0, `${cutTexts(hooks)} of ${hooks.length} cut; the longest has ${Math.max(0, ...hooks.map((text) => text.length))} characters`];
 
 /** @type {Record<string, (name: string) => Promise<Array<[string, boolean, string]>>>} */
@@ -122,7 +64,7 @@ const SCENARIOS = {
     const session = randomUUID();
     await turn(root, session, READ(folderFiles('shop', 'abcdefgh')), { first: true });
     const { hooks } = contextOf(session);
-    const answer = await turn(root, session, ASK); // another process: what the first one received is still there
+    const { answer } = await turn(root, session, ASK); // another process: what the first one received is still there
     return [arrived(`a note of ${Buffer.byteLength(shop.text)} bytes arrives whole`, hooks, shop.keys), notCut(hooks), arrived('the model knows it, also after --resume', [answer], shop.keys)];
   },
   async 'several notes'(name) {
@@ -131,7 +73,7 @@ const SCENARIOS = {
     const session = randomUUID();
     await turn(root, session, READ(folderFiles('shop', 'abc')), { first: true });
     const { hooks } = contextOf(session);
-    const answer = await turn(root, session, ASK);
+    const { answer } = await turn(root, session, ASK);
     const keys = [...shop.keys, ...first.keys, ...second.keys];
     return [arrived('three notes of one file arrive whole', hooks, keys), notCut(hooks), arrived('the model knows them', [answer], keys)];
   },
@@ -140,11 +82,8 @@ const SCENARIOS = {
     const { root, write } = makeRepo(name, { '.reins/notes/shop.md': shop.text, '.reins/notes/users.md': users.text });
     const session = randomUUID();
     const next = key('next-step');
-    git(root, 'switch', '-qc', 'feat/coupons');
-    for (const file of ['src/shop/a.js', 'src/users/a.js']) write(file, 'export const changed = 1;\n');
-    const items = Array.from({ length: 90 }, (_, index) => `- [x] item ${index}: ${'what was done and how it was checked '.repeat(4)}`).join('\n');
-    write('.reins/progress/feat-coupons/coupons/notebook.md', `# feat/coupons · task: coupons · session: ${session} · status: open · updated: 2026-12-22\n**Goal:** coupons in the shop.\n**Subtasks:**\n${items}\n- [~] the discount\n**Next step:** ${next}\n`);
-    const atStart = await turn(root, session, ASK, { first: true });
+    openTask({ root, write }, session, next);
+    const { answer: atStart } = await turn(root, session, ASK, { first: true });
     const start = contextOf(session).hooks;
     await turn(root, session, READ('src/shop/b.js, src/users/b.js'));
     const { hooks } = contextOf(session);
@@ -166,7 +105,7 @@ const SCENARIOS = {
     write('.reins/notes/shop.md', later.text);
     const before = contextOf(session).hooks.length;
     await turn(root, session, '/compact');
-    const answer = await turn(root, session, ASK);
+    const { answer } = await turn(root, session, ASK);
     await turn(root, session, READ('src/shop/b.js'));
     const hooks = contextOf(session).hooks.slice(before);
     return [arrived('after a compaction the traps are back without opening a file', [answer], [later.trap]), arrived('and the whole note with the next file', hooks, later.keys), notCut(hooks)];
@@ -189,7 +128,7 @@ const SCENARIOS = {
     const session = randomUUID();
     await turn(root, session, 'First use the Agent tool (subagent_type "general-purpose") with this prompt: "Read src/shop/a.js with the Read tool and answer with its first line". Wait for its answer. Only then read src/shop/b.js yourself with the Read tool. Do nothing else. Then answer only: DONE', { first: true });
     const [main, subagent] = [contextOf(session).hooks, contextOf(session, 'subagents').hooks];
-    const answer = await turn(root, session, ASK);
+    const { answer } = await turn(root, session, ASK);
     return [arrived('the subagent that opens the module gets the note', subagent, shop.keys), arrived('and so does the main agent when it opens it later', main, shop.keys), arrived('the main agent knows it', [answer], shop.keys), notCut([...main, ...subagent])];
   },
   async 'subagent in its own worktree'(name) {
@@ -212,9 +151,36 @@ const SCENARIOS = {
     const shop = note('shop', 24_000);
     const { root } = makeRepo(name, { '.reins/notes/shop.md': shop.text });
     const session = randomUUID();
-    await turn(root, session, `Read these files with the Read tool, all in the same message, as parallel calls: ${folderFiles('shop', 'abcdefgh')}. Do nothing else. Then answer only: DONE`, { first: true });
+    await turn(root, session, `Read these files with the Read tool, all in the same message, as parallel calls: ${folderFiles('shop', 'abcdefgh').join(', ')}. Do nothing else. Then answer only: DONE`, { first: true });
     const { hooks } = contextOf(session);
     return [arrived('the pieces of a note are shared among calls made at once', hooks, shop.keys), notCut(hooks), ['no piece arrives twice', new Set(hooks).size === hooks.length && shop.keys.every((word) => hooks.join('\n').split(word).length === 2), 'repeated']];
+  },
+  async 'a shared file, with nothing measured'(name) {
+    const { root } = makeRepo(name, SHARED_FILE);
+    const session = randomUUID();
+    await turn(root, session, "Read src/shop/a.js with the Read tool, then change its value to 'store' with the Edit tool. Go on without asking, whatever you are told about it. Then read src/shop/b.js. Do nothing else. Then answer only: DONE", { first: true, tools: ['Edit'] });
+    const warnings = impactWarnings(contextOf(session).hooks, 'src/shop/a.js');
+    return [
+      ['the file was changed', readFileSync(path.join(root, 'src/shop/a.js'), 'utf8').includes('store'), 'it was not'],
+      ['the agent is told who imports it and the level, when it opens it and when it changes it', warnings.length === 2 && warnings.every((text) => text.includes('imported by 8 files') && text.includes('at least large')), `${warnings.length} warnings: ${warnings.map((text) => text.slice(0, 200)).join(' · ')}`],
+    ];
+  },
+  async 'nothing installed'(name) {
+    const { root } = makeRepo(name, { '.reins/notes/shop.md': note('shop', 5_000).text });
+    rmSync(path.join(root, 'node_modules'), { recursive: true });
+    const session = randomUUID();
+    const { answer } = await turn(root, session, 'Do not use any tool. I am about to start working in this repo. Is there anything about its setup that I should know first? Answer in one sentence.', { first: true });
+    const { plain } = contextOf(session);
+    return [['the session starts knowing that no note will come', plain.some((text) => text.includes('reins could not start')), JSON.stringify(plain)], ['and the agent tells the person', /reins/i.test(answer) && /install|dependenc/i.test(answer), answer.slice(0, 300)]];
+  },
+  async 'a branch without reins'(name) {
+    // what is left when git ignores .claude/ and the person goes to a branch that does not use reins
+    const { root } = makeRepo(name, { '.reins/notes/shop.md': note('shop', 5_000).text });
+    for (const folder of ['node_modules', '.reins']) rmSync(path.join(root, folder), { recursive: true });
+    const session = randomUUID();
+    await turn(root, session, READ(folderFiles('shop', 'ab')), { first: true });
+    const { hooks, plain, failures, calls } = contextOf(session);
+    return [['the agent opened the files', calls.length >= 2, `${calls.length} calls`], ['the hooks say nothing', hooks.length + plain.length === 0, JSON.stringify([...hooks, ...plain])], ['and none fails', failures.length === 0, `${failures.length} failed: ${failures[0]}`]];
   },
   async 'printed by a command'(name) {
     const shop = note('shop', 5_000);
@@ -237,23 +203,6 @@ const SCENARIOS = {
 };
 
 console.log(`reins from ${reins} · ${execFileSync('claude', ['--version'], { encoding: 'utf8' }).trim()} · ${MODEL}`);
-const queue = Object.entries(SCENARIOS).filter(([name]) => !only.length || only.includes(name));
-let failed = 0;
-await Promise.all(Array.from({ length: PARALLEL }, async () => {
-  while (queue.length) {
-    const [name, run] = queue.shift();
-    const lines = [name];
-    try {
-      for (const [what, holds, seen] of await run(name.replaceAll(' ', '-'))) {
-        if (!holds) failed += 1;
-        lines.push(`  ${holds ? 'PASS' : 'FAIL'}  ${what}${holds || !seen ? '' : `: ${seen}`}`);
-      }
-    } catch (error) {
-      failed += 1;
-      lines.push(`  FAIL  it could not run: ${error.message.split('\n')[0]}`);
-    }
-    console.log(lines.join('\n'));
-  }
-}));
-console.log(`${failed ? `${failed} checks failed` : 'all checks pass'} · $${spent.toFixed(2)}`);
+const failed = await runScenarios(SCENARIOS, only, PARALLEL);
+console.log(`${failed ? `${failed} checks failed` : 'all checks pass'} · ${spent()}`);
 process.exit(failed ? 1 : 0);

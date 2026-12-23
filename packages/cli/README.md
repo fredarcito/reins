@@ -146,7 +146,7 @@ What `install` sets up, in the order the agent hits it:
 | `reins doctor` | Local workflow checks: declared task level vs the branch diff, the notebook, the notes, `AGENTS.md` size. Warns, never blocks, never in CI |
 | `reins audit`, `reins progress`, `reins review` | Local backlog of findings; one notebook per task (`close` refuses while something is pending or a touched module's note is behind); review prompt, and `review --map` prints the pull request architecture map |
 
-`reins <command> --help` explains each one. Every command except `check` and `init` is still experimental.
+`reins <command> --help` explains each one. `check`, `init`, `sync`, `impact` and `review --map` are stable. The rest is in daily use and still experimental: [what each piece is missing](https://github.com/fredarcito/reins/blob/main/docs/STATUS.md).
 
 ## Skills for your agent
 

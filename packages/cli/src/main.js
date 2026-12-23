@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { fstatSync, realpathSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { CliError, findRepoRoot } from './context.js';
+import { buildImpactMapInBackground } from './impact-map.js';
 import { pkg, SCOPE } from './scope.js';
 import { terminalChoose } from './prompt.js';
 import * as checkCmd from './commands/check.js';
@@ -80,7 +81,7 @@ async function terminalConfirm(question) {
   }
 }
 
-/** Whether another program reads this output first (`| head`) and may cut it. An agent's own shell gives a file. */
+/** Whether another program reads this output first (`| head`) and may cut it. Claude Code's own shell gives a file, Codex's a pipe. */
 function stdoutIsPipe() {
   try {
     return fstatSync(1).isFIFO();
@@ -94,7 +95,7 @@ function stdoutIsPipe() {
  * @param {string[]} argv arguments without node and script path
  * @param {{ out?: (s: string) => void, err?: (s: string) => void, cwd?: string, env?: NodeJS.ProcessEnv,
  *   adapterSearchPaths?: string[], confirm?: (q: string) => Promise<boolean>, choose?: import('./prompt.js').Choose,
- *   exec?: (cmd: string, args: string[], opts: { cwd: string }) => void, today?: string, stdin?: string, piped?: boolean }} [io]
+ *   exec?: (cmd: string, args: string[], opts: { cwd: string }) => void, today?: string, stdin?: string, piped?: boolean, buildImpactMap?: (root: string) => void }} [io]
  *   Everything in io is injectable for tests.
  * @returns {Promise<number>} exit code
  */
@@ -137,7 +138,7 @@ export async function run(argv, io = {}) {
   const confirm = io.confirm ?? (terminal ? terminalConfirm : undefined);
   const choose = io.choose ?? (terminal ? terminalChoose : undefined);
   try {
-    return await cmd.run({ root: realpathSync(findRepoRoot(cwd)), cwd, values, positionals, argv, piped: io.piped ?? stdoutIsPipe(), stdin: io.stdin, out, err, env: io.env ?? process.env, fetch: io.fetch ?? globalThis.fetch, adapterSearchPaths: io.adapterSearchPaths, confirm, choose, today: io.today, exec: io.exec ?? runInherited });
+    return await cmd.run({ root: realpathSync(findRepoRoot(cwd)), cwd, values, positionals, argv, piped: io.piped ?? stdoutIsPipe(), stdin: io.stdin, out, err, env: io.env ?? process.env, fetch: io.fetch ?? globalThis.fetch, adapterSearchPaths: io.adapterSearchPaths, confirm, choose, today: io.today, exec: io.exec ?? runInherited, buildImpactMap: io.buildImpactMap ?? buildImpactMapInBackground });
   } catch (e) {
     if (e instanceof CliError) {
       err(e.message);

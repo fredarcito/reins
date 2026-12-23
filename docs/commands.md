@@ -83,6 +83,8 @@ Exit codes: **0** no new errors · **1** new errors · **2** could not run (conf
 
 **Worktrees inside the repo.** Claude Code makes one in `.claude/worktrees/` for each agent that works apart. No command reads them from outside: run reins in the worktree to check its code. A path of another worktree is refused, with the folder to run the command from.
 
+**What it has caught.** A violation that is fixed before the commit leaves no trace in git. So `check` writes each new error down, the first time it finds it on a branch, in `.reins/progress/caught.log` of your machine: the date, whether it was in a commit it stopped, the branch, the rule and the import. Not in CI, where the pull request shows it, and not when a new rule finds it in code you didn't change. `reins doctor` says how many there are. It is how a team finds out [whether reins pays off](team-adoption.md).
+
 ### What the pre-commit hook checks
 
 `.reins/hooks/pre-commit.sh` runs `reins check --staged`, which answers for the commit and not for your working folder:
@@ -90,7 +92,7 @@ Exit codes: **0** no new errors · **1** new errors · **2** could not run (conf
 - A fix you didn't stage doesn't count, and unfinished work you didn't stage doesn't block. This includes the plan and the baseline: the staged ones are used.
 - `git commit -a`, `git commit <path>`, amending, worktrees and any file name work.
 - Files you told git not to look at (`assume-unchanged`, `skip-worktree`) are judged by what is staged too.
-- When every tracked file is on disk as it is staged, it reads the disk. Otherwise it writes a temporary copy of what is staged (0.3 to 0.6 s more in repos of 300 to 3,000 files) and removes it at the end. Your files and git's index are never changed.
+- When every tracked file is on disk as it is staged, it reads the disk. Otherwise it writes a temporary copy of what is staged (0.3 to 0.6 s more in repos of 300 to 3,000 files) and removes it at the end. Your files and git's index are never changed; the only file it writes is `caught.log`.
 - What git doesn't have (generated code it ignores, files nobody staged, submodules) is read from disk: a staged file that imports it is checked.
 - The files reins generates (the notes index in `AGENTS.md`, `.claude/`…) are judged as the commit will have them: one you left out counts as missing or out of date, as it will in CI.
 
@@ -258,15 +260,17 @@ sequenceDiagram
 - an agent that works in a git worktree (Claude Code makes them in `.claude/worktrees/`) gets the notes of its own branch, with nothing to install there;
 - when a session starts, after `/clear` and after a compaction, the agent gets the task notebook, the files it changed, and the purpose and traps of their modules (the ones with most changes first, the others by name). Each whole note comes with the first file it opens there.
 
+When reins is not installed (a fresh clone before `npm install`), the session starts with one line that says so, and the agent tells you: a hook that fails says nothing by itself. In a branch without reins the hooks do nothing.
+
 Checked with real Claude Code sessions ([details](VERIFIED.md#p15-how-much-of-a-hooks-text-reaches-the-agent--cut-over-10000-characters)).
 
-**The same hook guards shared files.** At session start reins builds an impact map in the background (who imports each file, and the minimum task level if a change breaks them). When the agent opens a shared file that needs a higher level than the one it declared, it gets told to stop, tell you, and re-plan before editing. It says it once per file, and stays quiet when the level already fits.
+**The same hook guards shared files.** At session start reins builds an impact map in the background (who imports each file, and the minimum task level if a change breaks them). When the agent opens a shared file that needs a higher level than the one it declared, it gets told to stop, tell you, and re-plan before editing. It says it once per level when the agent opens such a file, and once more when it changes one. It stays quiet when the level already fits.
 
 **Shell commands too, and edits before triage.** Agents often read code with `cat`, `grep` or `sed` instead of the Read tool. The hook also runs on `Bash`: it takes the paths the command names that exist in the repo (after a `cd`, without quotes, flags or `:line`; `src/cart/*.js` counts as its folder) and delivers their notes, with the same record as Read. And the first edit of a session that has not measured its task's level (no `reins triage --files` line with this session, or with the task it claimed) gets one reminder to triage first, new files included. A level another session declared on the same branch does not count. `reins progress new` warns the same way, and `reins triage` without files ends with the next step in capitals.
 
 **Cursor too.** Cursor runs the same hooks from `.claude/settings.json`, so notes, the task notebook and the impact warning reach Cursor's agent as well. `reins sync` adds a one-line `.cursor/hooks.json` that makes Cursor fire its session start; commit it with the rest.
 
-**Codex (experimental, not yet tried with Codex).** Codex reads hooks in the same format from its own file. When the repo has a `.codex/` folder (or with `reins sync --codex`), `sync` writes `.codex/hooks.json`: notes on shell commands and on `apply_patch` edits, the edit reminder, and the task notebook at session start and after a compaction. Codex runs a hook only after you trust it: open `/hooks` in Codex once, and again whenever reins changes the file. `--skip-codex` turns it off; the choice is saved.
+**Codex too.** Codex reads hooks in the same format from its own file. When the repo has a `.codex/` folder (or with `reins sync --codex`), `sync` writes `.codex/hooks.json`: notes on shell commands and on `apply_patch` edits, the edit reminder and the impact warning, and the task notebook at session start and after a compaction. Commit that file. **Trust the hooks once:** open `/hooks` in Codex; until then it skips them without a word, and it asks again when reins changes them. If the ChatGPT app imported your project, that file has a copy of Claude Code's hooks, which bring nothing with an edit: `sync` replaces reins' ones and leaves yours. `--skip-codex` turns it off; the choice is saved. Tried with real Codex sessions ([details](VERIFIED.md#p16-codex-hooks--pass)).
 
 The `AGENTS.md` index line works with any agent; the hook is the fast path (Claude Code, Cursor, Codex). Tested with Claude Code: the note arrives when the file is read, so the very first edit already follows it ([details](VERIFIED.md#phase-6-findings)).
 

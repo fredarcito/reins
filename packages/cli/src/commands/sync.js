@@ -17,7 +17,7 @@ export const help = `Usage: reins sync [--check | --local] [--claude | --skip-cl
 
 Syncs provider-neutral .reins/core/ sources and managed rules/notes blocks in AGENTS.md.
 Generates the optional Claude Code adapter (.claude/ and CLAUDE.md) by default, and the Codex hooks
-(.codex/hooks.json) when the repo has a .codex/ folder; both preferences are saved.
+(.codex/hooks.json) when the repo has a .codex/ folder. What you choose with these options is saved.
 Only touches what it generated (listed in ${MANIFEST_FILE}); never other skills, agents or settings.
 
 Options:

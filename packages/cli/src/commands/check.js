@@ -11,6 +11,7 @@ import { resolveAdapter } from '../adapter.js';
 import { comparison } from '../base.js';
 import { ARCHITECTURE_FILE, BASELINE_FILE, CliError, isGitRepo, otherCheckoutsInside, pathArgument } from '../context.js';
 import { isSynced, sync as runSync, MANIFEST_FILE } from '../sync/index.js';
+import { recordCaught } from '../caught.js';
 import { computeCoverage, formatCoverage } from '../coverage.js';
 import { conventions, presetsOf } from '../init/conventions.js';
 import { indexNames, linkMissing, stagedChange, withStagedCopy } from '../staged.js';
@@ -231,7 +232,7 @@ export function planWarning({ active, covered, empty }, files) {
 
 /**
  * @param {{ root: string, cwd: string, values: Record<string, any>, out: (s: string) => void, err: (s: string) => void,
- *   adapterSearchPaths?: string[], env?: NodeJS.ProcessEnv }} ctx
+ *   adapterSearchPaths?: string[], env?: NodeJS.ProcessEnv, today?: string }} ctx
  * @returns {Promise<number>}
  */
 export async function check(ctx) {
@@ -365,11 +366,13 @@ async function checkFrom(ctx, source) {
   }
 
   const result = runCheck({ edges: graph.edges, config, baseline, extra: [...extra, ...integrity], files });
+  const found = result.violations.filter((violation) => violation.status === 'new' && violation.severity === 'error');
+  // not without a baseline: there every violation counts as new, also the ones from before reins
+  if (!missing) recordCaught(root, found, { inCommit: Boolean(entries), date: ctx.today ?? new Date().toISOString().slice(0, 10), env: ctx.env ?? process.env });
   if (values.json) out(formatJson(result, { warnings }));
   else {
     out(formatText(result, { verbose: values.verbose, warnings, scope: source.scope, uncovered: Boolean(uncovered) && !fit.covered }));
     const different = new Set(source.changedOnDisk);
-    const found = result.violations.filter((violation) => violation.status === 'new' && violation.severity === 'error');
     if (found.some(({ from, to, files: cycle = [] }) => [from, to, ...cycle].some((file) => different.has(file)))) {
       out('Already fixed on disk? Stage the fix with `git add` and commit again.');
     }

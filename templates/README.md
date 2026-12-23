@@ -22,4 +22,4 @@ They ship inside `reins` (copied at pack time).
 | `.reins/hooks/pre-commit.sh` | Finds Node and the installed reins, then runs `reins check --staged` | Git, not the agent |
 | `.reins/doctor.yml` | Doctor thresholds | `reins doctor` |
 
-Everything here is **experimental**: it is text the agent may ignore. The Markdown and CLI are provider-neutral; generated hooks and native skill discovery depend on the client. Only `reins check` is enforced.
+Everything here is **experimental**, except the CI workflow: it is text the agent may ignore. The Markdown and CLI are provider-neutral; generated hooks and native skill discovery depend on the client. Only `reins check` is enforced. What stable means, and what is missing: [`docs/STATUS.md`](../docs/STATUS.md).

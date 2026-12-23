@@ -14,8 +14,8 @@ import { TRIAGE_LOG, basePatchIds, hasLanded, recordClose, squashMerged, upstrea
 
 /**
  * The session running this command: the hook payload's id, else the id the agent's shell gets from its client
- * (`CLAUDE_CODE_SESSION_ID` in Claude Code, `CURSOR_CONVERSATION_ID` in Cursor: both equal the hooks' `session_id`,
- * VERIFIED P11 and P12; `CODEX_THREAD_ID` in Codex, from its source, not verified), else `REINS_SESSION` (any other agent). Null when none is known.
+ * (`CLAUDE_CODE_SESSION_ID` in Claude Code, `CURSOR_CONVERSATION_ID` in Cursor, `CODEX_THREAD_ID` in Codex: all equal the
+ * hooks' `session_id`, VERIFIED P11, P12 and P16), else `REINS_SESSION` (any other agent). Null when none is known.
  * @param {NodeJS.ProcessEnv} env
  * @param {string | null} [hookSession]
  */

@@ -193,12 +193,13 @@ function isGitBookkeeping(words) {
   return GIT_BOOKKEEPING.has(words[index]);
 }
 
-/** Real path; for a file about to be created (it doesn't exist yet), its resolved path. */
+/** Real path; of a file about to be created, maybe in new folders, from the closest folder that exists. */
 function realPath(target) {
   try {
     return realpathSync(target);
   } catch {
-    return path.resolve(target);
+    const folder = path.dirname(target);
+    return folder === target ? target : path.join(realPath(folder), path.basename(target));
   }
 }
 
@@ -272,8 +273,7 @@ export function shellPaths(command, cwd) {
 const PATCH_FILE_LINE = /^\*\*\* (?:Update File|Add File|Delete File|Move to): (.+)$/gm;
 
 /**
- * The files a Codex `apply_patch` call changes, absolute. Codex sends the patch text as `tool_input.command`
- * (docs/proposals/agent-adapters.md, 2c; not verified with Codex yet).
+ * The files a Codex `apply_patch` call changes, absolute. Codex sends the patch text as `tool_input.command` (VERIFIED P16).
  * @param {string} patch
  * @param {string} cwd
  * @returns {string[]}
@@ -302,7 +302,7 @@ function shellDir(input, realRoot) {
  */
 function repoTarget(realRoot, target) {
   // real paths on both sides: the project may be opened through a symlink (e.g. macOS /var -> /private/var)
-  const realTarget = existsSync(target) ? realPath(target) : path.join(realPath(path.dirname(target)), path.basename(target));
+  const realTarget = realPath(target);
   const checkout = checkoutOf(realRoot, realTarget);
   const file = toRepoPath(checkout, checkout, realTarget);
   if (file.startsWith('..') || path.isAbsolute(file)) return null;
@@ -373,15 +373,17 @@ export function hookResponse(root, input) {
   if (!targets.length) return null;
   const session = typeof input.session_id === 'string' ? input.session_id : null;
   const [first] = targets;
-  const hints = [
-    // the first edit of a session that measured nothing: triage before changing code
-    toolName && EDIT_TOOLS.has(toolName) ? safely(() => untriagedHint(root, session, first.file)) : null,
-    // a shared file touched under a lower declared level, or with no level declared (impactHint says how often). A shell
-    // command only reads: no word about impact
-    isShell ? null : safely(() => impactHint(root, first.file, session)),
-  ].filter((hint) => hint !== null);
   // an agent works in one checkout at a time, with the notes of its branch; a file of another one waits for its own call
   const files = targets.filter((target) => target.checkout === first.checkout).map((target) => target.file);
+  const changes = EDIT_TOOLS.has(toolName ?? '');
+  // one per call, the first the agent has not received
+  const hints = [
+    // a shared file touched under a lower declared level, or with no level declared (impactHint says how often). A shell
+    // command only reads: no word about impact
+    isShell ? null : safely(() => impactHint(root, files, session, changes)),
+    // a change in a session that measured nothing: triage before changing code
+    changes ? safely(() => untriagedHint(root, session, files)) : null,
+  ].filter((hint) => hint !== null);
   const { notes: all } = loadNotes(first.checkout);
   const readWhole = notesReadWhole(toolName ?? '', toolInput, files, all).map((note) => note.file);
   const entries = noteEntries(files, all);

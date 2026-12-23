@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { formatTriageLine, notebookFile } from '@agentreins/core';
 import path from 'node:path';
@@ -264,6 +264,17 @@ test('resume: nothing to resume on a clean branch; the hook then prints nothing'
   assert.deepEqual([hook.code, hook.stdout], [0, '']);
   const bad = await cli(dir, ['resume', '--hook'], { stdin: 'not json' });
   assert.deepEqual([bad.code, bad.stdout], [0, ''], 'never breaks the session start');
+});
+
+test('resume --hook builds the impact map in the background once per session, whatever the agent: Codex sets no CLAUDE_PROJECT_DIR', async () => {
+  const dir = exampleRepo('next-app');
+  const built = [];
+  const start = (source, env = {}) => cli(dir, ['resume', '--hook'], { stdin: JSON.stringify({ session_id: 's', source }), env, buildImpactMap: (root) => built.push(root) });
+  await start('startup');
+  await start('compact');
+  assert.deepEqual(built, [realpathSync(dir)], 'not again after a compaction');
+  await start('startup', { CLAUDE_PROJECT_DIR: dir });
+  assert.deepEqual(built.slice(1), [dir]);
 });
 
 test('resume --hook: purpose and traps at the start, the whole note with the first file of its module, and again after a compaction', () => {

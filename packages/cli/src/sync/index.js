@@ -34,10 +34,19 @@ export const NOTES_BLOCK_SECTION = '## Module notes\n<!-- reins:notes:start (gen
 export const NOTES_BLOCK_RE = /(<!-- reins:notes:start[^>]*-->\r?\n)([\s\S]*?)(<!-- reins:notes:end -->)/;
 
 /**
- * The installed reins, as a hook command. `claude --worktree` starts in `.claude/worktrees/<name>`, which has no
- * node_modules: there it is the one of the main checkout.
+ * What the agent reads at session start when reins is in the repo and cannot run: the hooks would fail on every call and
+ * nobody would learn that no note arrives. No quotes in it: both commands put it between theirs.
  */
-const CLAUDE_REINS = '"${CLAUDE_PROJECT_DIR%%/.claude/worktrees/*}"/node_modules/.bin/reins';
+export const NOT_RUNNING = 'reins could not start in this checkout (are its dependencies installed?), so module notes do not arrive on their own. Tell the person, and before you change code read the notes of its module in .reins/notes/.';
+
+/**
+ * A reins command as a Claude Code hook. It says nothing in a branch without reins: where git ignores .claude/, these
+ * hooks stay on disk when the person changes to one. `claude --worktree` starts in `.claude/worktrees/<name>`, which has
+ * no node_modules: there it runs the reins of the main checkout. A tool that copies these hooks may not set the variable
+ * (Codex): then the folder the session is in.
+ * @param {string} command
+ */
+const claudeHook = (command) => `repo="\${CLAUDE_PROJECT_DIR:-$PWD}"; [ ! -d "$repo/.reins" ] || "\${repo%%/.claude/worktrees/*}"/node_modules/.bin/reins ${command}`;
 
 /**
  * Permissions and hooks reins adds to .claude/settings.json. Commit and push are `ask`, not `deny`: the agent asks and
@@ -48,21 +57,31 @@ export const SETTINGS = Object.freeze({
   deny: [],
   ask: ['Bash(git commit:*)', 'Bash(git push:*)'],
   hooks: [
-    { event: 'PreToolUse', matcher: 'Read|Edit|Write|MultiEdit|Grep|Glob|Bash|Shell', command: `${CLAUDE_REINS} notes --hook` },
-    { event: 'SessionStart', matcher: 'startup|compact|clear', command: `${CLAUDE_REINS} resume --hook` },
+    { event: 'PreToolUse', matcher: 'Read|Edit|Write|MultiEdit|Grep|Glob|Bash|Shell', command: claudeHook('notes --hook') },
+    { event: 'SessionStart', matcher: 'startup|compact|clear', command: `${claudeHook('resume --hook')} || echo "${NOT_RUNNING}"` },
   ],
 });
 
 /**
- * Hooks reins adds to .codex/hooks.json: Codex reads the same format as Claude Code, but its own file, and needs no
- * permissions there (docs/proposals/agent-adapters.md, 2c). Shell commands are `Bash`, edits `apply_patch`; there is
- * no Read tool. Codex gives hooks no project folder variable, so the command finds the repo root itself.
+ * The same as a Codex hook. Codex gives hooks no project folder variable (VERIFIED P16), so git says where the session is
+ * (without git, the session's folder); a git worktree has no node_modules, and there it runs the reins of the main
+ * checkout. Codex asks the person to trust a hook again whenever its text changes: change it only for a reason.
+ * @param {string} command
  */
-const CODEX_REINS = '"$(git rev-parse --show-toplevel)"/node_modules/.bin/reins';
+const codexHook = (command) => `sh -c 'repo="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"; [ -d "$repo/.reins" ] || exit 0; [ -x "$repo/node_modules/.bin/reins" ] || repo="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/.."; "$repo/node_modules/.bin/reins" ${command}'`;
+
+/**
+ * Hooks reins adds to .codex/hooks.json: Codex reads the same format as Claude Code, but its own file, and needs no
+ * permissions there. Shell commands are `Bash`, edits `apply_patch`; there is no Read tool.
+ */
 export const CODEX_HOOKS = Object.freeze([
-  { event: 'PreToolUse', matcher: 'Bash|apply_patch', command: `${CODEX_REINS} notes --hook` },
-  { event: 'SessionStart', matcher: 'startup|compact|clear', command: `${CODEX_REINS} resume --hook` },
+  { event: 'PreToolUse', matcher: 'Bash|apply_patch', command: codexHook('notes --hook') },
+  { event: 'SessionStart', matcher: 'startup|compact|clear', command: codexHook(`resume --hook || echo "${NOT_RUNNING}"`) },
 ]);
+
+/** The command of a hook of reins, whichever version wrote it. */
+const HOOK_OF_REINS = /\/node_modules\/\.bin\/reins"? (?:notes|resume) --hook/;
+const isClaudeHookOfReins = (hook) => HOOK_OF_REINS.test(hook?.command ?? '') && hook.command.includes('CLAUDE_PROJECT_DIR');
 
 /**
  * Native Cursor hooks reins adds. Cursor runs the hooks of .claude/settings.json (reins' notes and resume hooks) but
@@ -343,7 +362,7 @@ export function fitNotesIndex(notes, budget) {
   return { block: `- ${how}. ${notes.length} notes in \`${REINS_DIR}/notes/\`, too many to list here.\n`, compact: true };
 }
 
-/** @returns {{ version: 1, files: Record<string, string>, blocks: Record<string, string>, adapters: { claude: boolean, codex?: boolean }, settings: { deny: string[], ask: string[], hooks: typeof SETTINGS.hooks }, cursor: { hooks: typeof CURSOR_HOOKS }, codex: { hooks: typeof CODEX_HOOKS } }} */
+/** @returns {{ version: 1, files: Record<string, string>, blocks: Record<string, string>, adapters: { claude: boolean, codex?: CodexChoice | boolean }, settings: { deny: string[], ask: string[], hooks: typeof SETTINGS.hooks }, cursor: { hooks: typeof CURSOR_HOOKS }, codex: { hooks: typeof CODEX_HOOKS } }} */
 export function readManifest(root) {
   const empty = { version: 1, files: {}, blocks: {}, adapters: { claude: true }, settings: { deny: [], ask: [], hooks: [] }, cursor: { hooks: [] }, codex: { hooks: [] } };
   const text = readText(root, MANIFEST_FILE);
@@ -367,10 +386,22 @@ const hookMatches = (entry, h) => entry?.matcher === h.matcher && entry.hooks?.l
 const sameHook = (a, b) => a.event === b.event && a.matcher === b.matcher && a.command === b.command;
 
 /**
+ * Whether a hook is a second copy of one of reins', next to the one sync wants. The manifest does not always list it:
+ * where git ignores .claude/, somebody else's update brings the new manifest and this machine still has the old file. A
+ * group with a tool reins does not ask for (an MCP server's, say) is the person's.
+ */
+function isLeftover(hook, group, wanted) {
+  if (!wanted || !HOOK_OF_REINS.test(hook?.command ?? '') || hookMatches(group, wanted)) return false;
+  const tools = wanted.matcher.split('|');
+  return (group.matcher ?? '').split('|').every((tool) => tools.includes(tool));
+}
+
+/**
  * Brings a Claude Code format `hooks` object (`{ Event: [{ matcher, hooks: [{ type, command }] }] }`) in line without
  * reordering anything: removes the entries reins added before that are no longer wanted, changes the matcher of one
  * that only got a new matcher (an upgrade) where it is, and appends the wanted ones that are missing. Entries reins
- * didn't add are never touched. Shared by .claude/settings.json and .codex/hooks.json.
+ * didn't add are never touched; a reins hook that `previous` does not list is one it added too. Shared by
+ * .claude/settings.json and .codex/hooks.json.
  * @param {Record<string, any[]>} current
  * @param {readonly { event: string, matcher: string, command: string }[]} wanted
  * @param {{ event: string, matcher: string, command: string }[]} previous what reins owned last time
@@ -403,11 +434,52 @@ function mergeHookEntries(current, wanted, previous) {
       changed = true;
     } else if (previous.some((old) => sameHook(old, hook)) || moved.includes(hook)) owned.push(hook);
   }
-  return { hooks, owned, changed };
+  const alone = withoutHooks(hooks, (hook, group, event) => isLeftover(hook, group, wanted.find((candidate) => candidate.event === event)));
+  return { hooks: alone.hooks, owned, changed: changed || alone.changed };
 }
 
 /**
- * Brings .codex/hooks.json in line, like the hooks of `mergeSettings`.
+ * Whether the person turned the Codex hooks on or off with a flag. Up to 0.30.0 a boolean was saved without anybody
+ * choosing, so a repo synced before it had a .codex/ folder never got them: a boolean says nothing.
+ * @typedef {'on' | 'off'} CodexChoice
+ * @param {{ codex?: boolean, skipCodex?: boolean }} flags
+ * @param {CodexChoice | boolean | undefined} saved
+ * @returns {CodexChoice | null}
+ */
+function codexChoice({ codex, skipCodex }, saved) {
+  if (skipCodex) return 'off';
+  if (codex) return 'on';
+  return typeof saved === 'string' ? saved : null;
+}
+
+/**
+ * The hooks but the ones to leave out; a group that is left empty goes too.
+ * @param {Record<string, any[]>} hooks
+ * @param {(hook: any, group: any, event: string) => boolean} leavesOut
+ */
+function withoutHooks(hooks, leavesOut) {
+  let changed = false;
+  /** @type {Record<string, any[]>} */
+  const kept = {};
+  for (const [event, groups] of Object.entries(hooks)) {
+    if (!Array.isArray(groups)) kept[event] = groups;
+    else {
+      const own = groups.flatMap((group) => {
+        if (!Array.isArray(group?.hooks)) return [group];
+        const others = group.hooks.filter((hook) => !leavesOut(hook, group, event));
+        if (others.length === group.hooks.length) return [group];
+        changed = true;
+        return others.length ? [{ ...group, hooks: others }] : [];
+      });
+      if (own.length || !groups.length) kept[event] = own;
+    }
+  }
+  return { hooks: kept, changed };
+}
+
+/**
+ * Brings .codex/hooks.json in line, like the hooks of `mergeSettings`. It takes out the ones reins wrote for Claude Code:
+ * the ChatGPT app copies .claude/ into .codex/ when it imports a project, and they ask for tools Codex does not have.
  * @param {string | null} currentText
  * @param {{ hooks: typeof CODEX_HOOKS }} previous what reins owned last time
  * @returns {{ text: string | null, changed: boolean, owned: { hooks: typeof CODEX_HOOKS }, problem: string | null }}
@@ -421,8 +493,9 @@ export function mergeCodexHooks(currentText, previous) {
       return { text: currentText, changed: false, owned: previous, problem: `${CODEX_HOOKS_FILE} is not valid JSON (${error.message}); not touched.` };
     }
   }
-  const merged = mergeHookEntries(config.hooks ?? {}, CODEX_HOOKS, previous.hooks);
-  const changed = currentText === null || merged.changed;
+  const cleaned = withoutHooks(config.hooks ?? {}, isClaudeHookOfReins);
+  const merged = mergeHookEntries(cleaned.hooks, CODEX_HOOKS, previous.hooks);
+  const changed = currentText === null || cleaned.changed || merged.changed;
   if (!changed) return { text: currentText, changed, owned: { hooks: merged.owned }, problem: null };
   return { text: `${JSON.stringify({ ...config, hooks: merged.hooks }, null, 2)}\n`, changed, owned: { hooks: merged.owned }, problem: null };
 }
@@ -572,10 +645,11 @@ export function sync(root, opts = {}) {
   const skipClaude = opts.skipClaude === true || (opts.claude !== true && manifest.adapters.claude === false);
   const legacy = local ? [] : legacyCopies(root);
   const plan = planSync(root, { skipClaude, ignore: new Set(legacy) });
-  // Codex hooks: asked for, or saved by an earlier sync, or else on when the repo has a .codex/ folder (a team that
-  // uses Codex), so nobody has to learn a flag
-  const useCodex = opts.skipCodex === true ? false : opts.codex === true || (manifest.adapters.codex ?? existsSync(path.join(root, '.codex')));
-  const next = { version: 1, files: {}, blocks: {}, adapters: { claude: !skipClaude, codex: useCodex }, settings: { deny: [], ask: [], hooks: [] }, cursor: { hooks: [] }, codex: { hooks: [] } };
+  // Codex hooks: what the person chose, or else on when the repo has a .codex/ folder (a team that uses Codex), so
+  // nobody has to learn a flag. Only a choice is saved: the folder may come later
+  const chosen = codexChoice(opts, manifest.adapters.codex);
+  const useCodex = chosen ? chosen === 'on' : existsSync(path.join(root, '.codex'));
+  const next = { version: 1, files: {}, blocks: {}, adapters: { claude: !skipClaude, ...(chosen ? { codex: chosen } : {}) }, settings: { deny: [], ask: [], hooks: [] }, cursor: { hooks: [] }, codex: { hooks: [] } };
   const changes = [];
   const warnings = [...plan.problems];
   const divergences = [];

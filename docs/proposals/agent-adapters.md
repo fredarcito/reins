@@ -1,7 +1,7 @@
 # Proposal: one adapter per coding agent (Claude Code, Codex, Cursor)
 
 - **Date:** 2026-11-08
-- **Status:** Proposed. Cursor verified on 2026-11-08 (`docs/VERIFIED.md` P12): it runs the Claude Code hooks reins already generates, so Cursor needs small fixes, not an adapter. Codex still unverified.
+- **Status:** Proposed. Cursor verified on 2026-11-08 (`docs/VERIFIED.md` P12): it runs the Claude Code hooks reins already generates, so Cursor needs small fixes, not an adapter. Codex verified on 2026-12-23 (P16): it needs its own hooks file, which `sync` writes.
 - **Why now:** the team uses both Codex and Cursor next to Claude Code (stated 2026-11-08). Today only Claude Code gets the hooks that deliver the task notebook, module notes and the impact warning at the right moment; the others only get `AGENTS.md` and `reins doctor` afterwards.
 
 ## 1. Principle
@@ -28,14 +28,14 @@ reins sync --agents claude,codex,cursor        (persisted in .reins/.generated.j
 
 ## 2. What reins needs from a hook, and what each agent seems to offer
 
-Unverified for Codex and Cursor: from their docs and third-party guides as of 2026-11-08, which disagree between versions.
+Codex: verified on 2026-12-23 (P16). Cursor: from its docs and third-party guides as of 2026-11-08; section 2b has what was verified.
 
 | reins moment | Needs | Claude Code | Codex | Cursor |
 | --- | --- | --- | --- | --- |
-| Session start, `/clear`, compaction → task notebook, other tasks, notes, background impact map | Add context; know the session id and source | ✅ verified (P9, P11) | `SessionStart` with startup/resume/clear/compact/fork and added context (documented) | ? (no session-start event found yet) |
-| Read or edit a file → module notes, impact warning | Add context **before** the edit | ✅ verified (P1, phase 6) | `PreToolUse`: deny or rewrite input; added context unclear; older versions only covered shell commands | `beforeReadFile`: allow/deny; added context unclear. `afterFileEdit` is notification-only (too late) |
-| Session id for `progress` claims | Env var or payload field | ✅ `CLAUDE_CODE_SESSION_ID` (P11) | ? | ? |
-| Install | Project-level config file | `.claude/settings.json` | `config.toml` or `hooks.json`; each new hook must be trusted in `/hooks` | `.cursor/hooks.json`; reports of project hooks failing on Windows |
+| Session start, `/clear`, compaction → task notebook, other tasks, notes, background impact map | Add context; know the session id and source | ✅ verified (P9, P11) | ✅ `SessionStart` with startup and compact (P16) | ? (no session-start event found yet) |
+| Read or edit a file → module notes, impact warning | Add context **before** the edit | ✅ verified (P1, phase 6) | ✅ `PreToolUse` on `Bash` and `apply_patch`, with added context (P16) | `beforeReadFile`: allow/deny; added context unclear. `afterFileEdit` is notification-only (too late) |
+| Session id for `progress` claims | Env var or payload field | ✅ `CLAUDE_CODE_SESSION_ID` (P11) | ✅ `CODEX_THREAD_ID` (P16) | ✅ `CURSOR_CONVERSATION_ID` (P12) |
+| Install | Project-level config file | `.claude/settings.json` | `.codex/hooks.json`; each new hook must be trusted in `/hooks` | `.cursor/hooks.json`; reports of project hooks failing on Windows |
 
 **Degrading when a capability is missing**, decided per adapter, never in the core:
 
@@ -51,20 +51,22 @@ Cursor 3.29.9 loads `.claude/settings.json` hooks and honors `additionalContext`
 2. Hook responses always use Claude's event names (`SessionStart`, `PreToolUse`) instead of echoing `hook_event_name`, which in Cursor is `sessionStart` / `preToolUse`.
 3. After a compaction Cursor can't re-deliver context: rely on the `AGENTS.md` line "the conversation was compacted → run `npx reins resume`".
 
-Fixes 1 and 2 were built on 2026-11-08, and reins' real hooks were verified in this repo opened in Cursor (P12). One more fix came out of it: Cursor only fires session start when a native hook defines it, so `sync` writes a no-op `sessionStart` into `.cursor/hooks.json` (with the Claude Code adapter; merged like `.claude/settings.json`). Codex is the only agent left to verify.
+Fixes 1 and 2 were built on 2026-11-08, and reins' real hooks were verified in this repo opened in Cursor (P12). One more fix came out of it: Cursor only fires session start when a native hook defines it, so `sync` writes a no-op `sessionStart` into `.cursor/hooks.json` (with the Claude Code adapter; merged like `.claude/settings.json`).
 
-## 2c. Codex, from its docs (2026-11-15, not tested: Codex is not installed here)
+## 2c. Codex: from its docs (2026-11-15), then verified (2026-12-23, P16)
+
+What the docs say below is what the real Codex does. What they don't say, and broke it: a project imported by the ChatGPT app brings a copy of Claude Code's hooks that can't work, and a git worktree has no `node_modules`. See [`decisions/2026-12-23-codex-hooks.md`](../decisions/2026-12-23-codex-hooks.md).
 
 From the official hooks page ([learn.chatgpt.com/docs/hooks](https://learn.chatgpt.com/docs/hooks)):
 
 - **Same format as Claude Code.** `<repo>/.codex/hooks.json` (or `[hooks]` in `.codex/config.toml`) with `{"hooks": {"PreToolUse": [{"matcher": "…", "hooks": [{"type": "command", "command": "…"}]}]}}`; `matcher` is a regex on `tool_name`. Answers use `hookSpecificOutput.additionalContext`, supported for `PreToolUse` and `SessionStart` (sources `startup`, `resume`, `clear`, `compact`, `fork`), so notes, the notebook at session start and after compaction would all work.
 - **Tools.** Shell commands are `Bash` with `tool_input.command` (the same shape reins already reads). Edits are `apply_patch`, also reached by the matcher aliases `Edit`/`Write`, with the patch text in `tool_input.command`: reins would read the paths from its `*** Update File:` / `*** Add File:` lines. There is no Read tool: Codex reads through the shell, which the `Bash` support of 2026-11-14 already covers.
-- **Session.** Payload `session_id` (subagents get the parent's) and `cwd`. The shell gets `CODEX_THREAD_ID` (a Codex commit of 2026-02, not in the official env var page); whether it equals the hooks' `session_id` is unknown.
+- **Session.** Payload `session_id` (subagents get the parent's) and `cwd`. The shell gets `CODEX_THREAD_ID` (a Codex commit of 2026-02, not in the official env var page); it equals the hooks' `session_id`.
 - **Install friction.** Hooks run only after the person trusts them (`/hooks`), by hash: every change to the generated file asks again. Project hooks load only when the project's `.codex/` layer is trusted.
 
 So Codex needs a real adapter, unlike Cursor: `sync` writes `.codex/hooks.json`, the hook reads `apply_patch` paths, `sessionId` reads `CODEX_THREAD_ID`, and the docs tell the person to trust the hooks once. Backlog A7.
 
-**Built 2026-11-15, from the docs only:** `CODEX_HOOKS` in `packages/cli/src/sync/index.js` (`PreToolUse` `Bash|apply_patch` → `reins notes --hook`, `SessionStart` `startup|compact|clear` → `reins resume --hook`), merged with the code `.claude/settings.json` uses (`mergeHookEntries`); on when `.codex/` exists or with `--codex`, saved in the manifest. The command finds the root with `git rev-parse --show-toplevel` because Codex passes hooks no project folder variable. Still to verify on a machine with Codex: that the hooks fire with these matchers, that the command runs through a shell, the `apply_patch` payload, `CODEX_THREAD_ID` = `session_id`, and that `additionalContext` reaches the model.
+**Built 2026-11-15, from the docs only:** `CODEX_HOOKS` in `packages/cli/src/sync/index.js` (`PreToolUse` `Bash|apply_patch` → `reins notes --hook`, `SessionStart` `startup|compact|clear` → `reins resume --hook`), merged with the code `.claude/settings.json` uses (`mergeHookEntries`); on when `.codex/` exists or with `--codex`, saved in the manifest. The command finds the root with git because Codex passes hooks no project folder variable.
 
 ## 3. Plan
 

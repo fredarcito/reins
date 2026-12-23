@@ -19,6 +19,7 @@ Template: copy it to the pilot repo (e.g. `docs/PILOT.md`) and fill it in. How t
 | --- | --- | --- | --- | --- |
 | PRs | | | | |
 | Architecture violations reaching the PR | | | | |
+| Violations caught before the PR (`caught.log`) | — | | | |
 | Review rounds per PR (average) | | | | |
 | Times a task was re-explained | | | | |
 | Tasks with a triage line | — | | | |

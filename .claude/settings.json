@@ -12,7 +12,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PROJECT_DIR%%/.claude/worktrees/*}\"/node_modules/.bin/reins notes --hook"
+            "command": "repo=\"${CLAUDE_PROJECT_DIR:-$PWD}\"; [ ! -d \"$repo/.reins\" ] || \"${repo%%/.claude/worktrees/*}\"/node_modules/.bin/reins notes --hook"
           }
         ]
       }
@@ -23,7 +23,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PROJECT_DIR%%/.claude/worktrees/*}\"/node_modules/.bin/reins resume --hook"
+            "command": "repo=\"${CLAUDE_PROJECT_DIR:-$PWD}\"; [ ! -d \"$repo/.reins\" ] || \"${repo%%/.claude/worktrees/*}\"/node_modules/.bin/reins resume --hook || echo \"reins could not start in this checkout (are its dependencies installed?), so module notes do not arrive on their own. Tell the person, and before you change code read the notes of its module in .reins/notes/.\""
           }
         ]
       }

@@ -13,7 +13,7 @@ Scripts to rerun them: [`scripts/verify/`](../scripts/verify/). The Claude Code 
 | # | Assumption | Result | Changes the design |
 | --- | --- | --- | --- |
 | P1 | A `PreToolUse` hook delivers context when editing a given path | **Pass, with a caveat** | Yes: the context arrives late, see P1 |
-| P2 | Permissions denying `git commit` and `git push` block them | **Partial pass** | Yes: they can be bypassed, see P2 |
+| P2 | Permissions that deny `git commit` and `git push`, or ask before them, stop them | **Partial pass** | Yes: they can be bypassed, see P2 |
 | P3 | `CLAUDE.md` with `@AGENTS.md` loads the content | **Pass** (and it isn't needed) | Barely: see P3 |
 | P4 | A "read X on demand" line in `AGENTS.md` gets X read | **Pass (2/2, one model only)** | No |
 | P5 | Skills in `.claude/skills/<n>/SKILL.md` load by description | **Pass (1/1, one model only)** | No |
@@ -25,6 +25,9 @@ Scripts to rerun them: [`scripts/verify/`](../scripts/verify/). The Claude Code 
 | P12 | Cursor runs reins' hooks and its agent can know its session | **Pass, with gaps** (Cursor 3.29.9, 1 run) | Yes: a Cursor adapter is mostly not needed, see P12 |
 | P11 | Bash tool commands see `CLAUDE_CODE_SESSION_ID`, and it survives `--resume` / `--continue` | **Pass** (print mode) | No: per-session notebooks can rely on it, see P11 |
 | P15 | What a hook adds to the context reaches the agent whole | **Pass up to 10,000 characters**; a longer text is cut to 2,000 (Claude Code 2.1.355) | Yes: answers of at most 9,000 bytes, see P15 |
+| P16 | Codex runs reins' hooks, and what they add reaches its agent | **Pass** (codex-cli 0.180.0-alpha.5, 1 run) | Yes: it needs its own hook command, see P16 |
+| P17 | An agent makes fewer mistakes with reins | **No answer yet** (one task) | Not yet: more tasks are needed, see P17 |
+| P18 | reins holds in the daily work of a team | **The check in CI and the pull request map, yes**; the rest needs more time | Yes: the impact warning and the hooks changed, see P18 |
 
 ## P1. `PreToolUse` hook with per-path context — pass, with a caveat
 
@@ -53,6 +56,8 @@ Conclusion: the prefix rule blocks the usual forms, even in bypass mode, but it 
 Proposed design change:
 - In "Enforced by a machine", permissions become a "**partial brake**". The guarantee remains branch protection + CI.
 - Add (unverified) a `PreToolUse` hook on `Bash` that looks for `git ... commit|push` in any position and returns `permissionDecision: "deny"`. It covers `-c` and `bash -c`, but it isn't complete either.
+
+**Rules that ask (2026-12-23) — pass, for the plain form of both commands.** Since 2026-12-07 `sync` writes `permissions.ask` for both, not `deny`. With Claude Code 2.1.357 and haiku, neither `git commit --allow-empty -m …` nor `git push origin main` ran by itself in the modes `manual`, `acceptEdits`, `auto`, `dontAsk` and `bypassPermissions`. Tried in `claude -p`, where nobody can answer: it is refused, and the result lists it in `permission_denials`. [`scripts/verify/cc-pieces.mjs`](../scripts/verify/cc-pieces.mjs) repeats it. The forms that get around `deny` were not tried again.
 
 ## P3. `CLAUDE.md` with `@AGENTS.md` — pass, and not needed in this version
 
@@ -302,20 +307,70 @@ Claude Code 2.1.355, haiku, 2026-12-22. Checked in each session's transcript (`~
 - **When the context arrives and when it does not.** A call a permission rule denies does not even run the hook. When the call fails (a missing file), lacks permission (`Edit`), needs an approval (`Bash`) or another hook denies it, the hook's context arrives anyway. Two parallel calls each get their own.
 - **A command can tell its output is piped:** in the Bash tool, stdout is a regular file for a plain command and a pipe under `| head`, `$(…)` or a wrapper that shortens outputs.
 
-End to end, [`scripts/verify/cc-notes.mjs`](../scripts/verify/cc-notes.mjs): eleven scenarios with the hooks `reins sync` installs (a note of 29,000 bytes, three notes for one file, session start with a long notebook, compaction with notes changed in the meantime, compaction inside a subagent, a subagent that opens the module first, a subagent in its own worktree, `claude --worktree`, eight parallel reads, a command that prints the note, the same through `| head`). **The new version passes the 34 checks; 0.30.0 fails 18.** One run each, about $0.15.
+- **A hook that fails says nothing.** Neither the agent nor the person sees it: only the session file does (`hook_non_blocking_error`). What a `SessionStart` hook prints without JSON reaches the agent too, so a line of plain text can say that reins could not run.
+- **Hooks outlive their branch.** When git ignores `.claude/`, the hooks written in a branch with reins stay on disk in the branches without it.
 
-**Not verified:** Codex (documented limit: about 10,000 bytes a message) and Cursor (its limit is not documented); Windows (the hook commands are POSIX); `/rewind`, which takes messages out of the context and runs no hook; the compaction of an idle interactive session and the summary on `--resume` of a long one, which should fire `SessionStart` with `compact` as the others do; whether an interactive session clears old tool results by itself (Claude Code has a text for it, "Old tool result content cleared"; none of this repo's 76 sessions has it): a note printed by a command or read as a file would go with them, one given by a hook would not.
+End to end, [`scripts/verify/cc-notes.mjs`](../scripts/verify/cc-notes.mjs): fourteen scenarios with the hooks `reins sync` installs (a note of 29,000 bytes, three notes for one file, session start with a long notebook, compaction with notes changed in the meantime, compaction inside a subagent, a subagent that opens the module first, a subagent in its own worktree, `claude --worktree`, eight parallel reads, a command that prints the note, the same through `| head`, a shared file changed with nothing measured, nothing installed, a branch without reins). **The new version passes the 41 checks; 0.30.0 fails 22.** One run each, about $0.17.
+
+**Not verified:** Cursor (its limit is not documented; for Codex, see P16); Windows (the hook commands are POSIX); `/rewind`, which takes messages out of the context and runs no hook; the compaction of an idle interactive session and the summary on `--resume` of a long one, which should fire `SessionStart` with `compact` as the others do; whether an interactive session clears old tool results by itself (Claude Code has a text for it, "Old tool result content cleared"; none of this repo's 76 sessions has it): a note printed by a command or read as a file would go with them, one given by a hook would not.
+
+## P16. Codex hooks — pass
+
+codex-cli 0.180.0-alpha.5 (the one inside the ChatGPT app, 26.1218), macOS, gpt-6-luna and gpt-6.2-sol, 2026-12-23. Read in the log of a probe hook and in each session's rollout file (`~/.codex/sessions/…`), which has what Codex really put in the context.
+
+- **What fires.** `PreToolUse` for shell commands (`tool_name: Bash`) and for edits (`apply_patch`), both with their text in `tool_input.command`; `SessionStart` with `startup` and `compact`. The payload has `session_id`, `cwd`, `transcript_path`, `tool_use_id` and, inside a subagent, `agent_id`: each agent has its own record, as in Claude Code.
+- **What arrives.** `additionalContext` reaches the model as a developer message. 9,000 bytes arrive whole, also when they are paths and hashes (the documented limit is about 2,500 tokens).
+- **No variable with the project's folder.** `CLAUDE_PROJECT_DIR` is empty, so a hook copied from Claude Code called `/node_modules/.bin/reins`, which does not exist, and `codex exec` said nothing. The ChatGPT app makes that copy when it imports a project (`.claude/` → `.codex/`). The hooks of 0.31.0 use the session's folder when the variable is empty: copied as they are, they bring the notes of what a command reads, and nothing with an edit.
+- **A process that a hook leaves running goes on.** The session start builds the impact map in the background, and an edit later in the session gets its warning.
+- **Git worktrees.** Hook commands run through a shell, in the session's folder. In a worktree `git rev-parse --show-toplevel` is the worktree, without `node_modules`: reins' hook then looks in the main checkout.
+- **The session.** `CODEX_THREAD_ID` in the agent's shell equals the hooks' `session_id`.
+- **Trust.** A project's hooks run only when the project is trusted and each hook is too (`/hooks`), by the hash of its text: a changed hook asks again. Codex skips one without trust, and `codex exec` says nothing.
+- **Commands that print notes.** Codex reads the output of every command through a pipe, so reins can't tell whether a note was cut on its way, and gives it again with the first file of its module.
+- **Asking the model proves nothing.** GPT-6 models refuse to repeat what a hook told them ("I can't copy the internal module note"). What proves that a note arrived is the rollout file, and that the agent follows a rule that only the note has.
+
+- **A compaction** comes when the session's tokens pass `model_auto_compact_token_limit`. With gpt-6-luna and a limit of 25,000 it always came; gpt-6.2-sol never compacted in these short sessions.
+- **When reins can't run,** the line of plain text of the session start hook reaches the agent, as in Claude Code.
+
+End to end, [`scripts/verify/codex-notes.mjs`](../scripts/verify/codex-notes.mjs): ten scenarios in repos as the ChatGPT app leaves them, nine of them after `reins sync` (a note of 29,000 bytes, one full of paths and hashes, an edit without reading, session start, a compaction, a subagent that opens the module first, a git worktree, a command that prints the note, nothing installed, the copied hooks before `sync`). **The 29 checks pass. With 0.30.0 nothing arrives**: 11 of the 12 checks of four scenarios fail. One run each, about 140,000 tokens that were not cached. Four of them (edit, worktree, nothing installed, copied hooks) ran after the last change of the command, which is only about folders without git.
+
+**Not verified:** the window of the ChatGPT app and the worktrees Codex makes by itself (all of this ran in `codex exec`), `SessionStart` with `clear`, and Windows.
+
+## P17. A real task with and without reins — no answer yet
+
+[`scripts/verify/with-and-without.mjs`](../scripts/verify/with-and-without.mjs), Claude Code 2.1.357, claude-opus-5-5, 2026-12-23. The same request in three copies of a team's React app: without reins, with the same notes as Claude Code's own rules per folder (`.claude/rules/`, free), and with reins. The task was a pull request that the team had already merged, asked for as a person would, with a checklist of 13 points written before the runs. Two judges (claude-opus-5-6) graded the three changes without knowing which was which, and their main claims were checked by hand in the code.
+
+| | Points met, each judge | Mistakes | Lines | Cost | Turns |
+| --- | --- | --- | --- | --- | --- |
+| Without reins | 12 and 12 | 1 minor | 155 | $0.77 | 29 |
+| Same notes as rules | 11 and 12 | 1 serious, 3 minor | 188 | $0.75 | 26 |
+| With reins | 11 and 12 | 1 serious, 1 minor | 87 | $0.91 | 31 |
+
+- **It decides nothing:** one task, one run of each. It shows that the comparison works and what it costs: $4.50, of which $2.07 were the judges. The two judges never differed by more than one point, so one is enough.
+- **The task was a poor choice.** The module's note said almost nothing about what had to change. The next ones must be tasks where a note warns about the files that change.
+- **The note did arrive:** 98 % of it was in the context of the copy with reins.
+- **The rules per folder** arrive after a `Read` of a file they match, also when git ignores `.claude/`. In a project inside the scratchpad of a Claude Code session neither they nor `CLAUDE.md` are loaded, and nothing says so; hooks are.
+
+## P18. What daily use says
+
+Counts, each call once and without any text, from Claude Code's session files on one machine (2026-11-21 to 12-23) and from the history and pull requests of a team's React app, with reins since 2026-11-11 and four people.
+
+- **CI — pass.** The `reins` job ran 118 times on GitHub Actions (pnpm, `fetch-depth: 0`, `GITHUB_BASE_REF`): 116 passed, 2 were cancelled.
+- **The architecture map — pass.** The 51 pull requests opened since 11-12 have one map each, edited in place.
+- **Violations — good sign, no proof.** With one plan for every change merged ([`history.mjs`](../scripts/verify/history.mjs)), 5 violations got in with the 122 changes before reins and none with the 61 since. Chance alone would do that 13 times in 100.
+- **The notes `triage` suggests — better than guessing.** With the title of 25 past changes, in the repo as it was before each one ([`triage-quality.mjs`](../scripts/verify/triage-quality.mjs)), at least one right note came in 21, and the first was right in 17. Always suggesting the most used note would be right in 14. Of the 62 notes suggested, 24 were right, and 17 were missed.
+- **Hooks that failed 1,060 times — bug found and fixed.** In a repo that ignores `.claude/`, 36 sessions in branches without reins ran the hooks of another branch, and nobody knew (see P15). Now they say nothing in a branch without reins, and when reins isn't installed the session starts knowing it.
+- **The impact warning was noise — changed.** It came once per file: 36 times, 18 of them in one session, to two subagents that were only reading. The agent measured its change after 5. Now it comes once per level when the agent opens a shared file, and once more when it changes one.
+- **What nobody runs.** Outside this repo: `scope` once; `notes <path>` by hand and `notes stale`, never. "Ready to close" was shown 12 times, and 1 task was closed.
 
 ## Still unverified
 
 Everything below is assumed, not tested. Each is a candidate for the pilot or for a script in `scripts/verify/`.
 
 **On real projects**
-- `init` and `check` on a real team repo (the validation gate after phase 4 was skipped): layer inference, false positives, duration on large repos (the whole graph is computed even with `--files`).
 - `vite.config` alias forms beyond the tested ones (computed objects, helpers, plugins).
 
 **CI and package managers**
-- The generated workflow on real GitHub Actions (`pnpm/action-setup@v4`, `cache:`, `fetch-depth: 0`, `GITHUB_BASE_REF` on PRs), and this repo's own `ci.yml`.
+- The generated workflow with npm, yarn or bun, and on pull requests from forks (with pnpm it runs, see P18).
 - yarn (classic, berry/PnP) and bun; internal registries (GitHub Packages, Verdaccio).
 - lefthook actually running the command (only the config edit is tested).
 - Windows paths (the notes hook command is POSIX).
@@ -323,14 +378,13 @@ Everything below is assumed, not tested. Each is a candidate for the pilot or fo
 
 **Claude Code and other agents**
 - Other models than the default one for "read on demand", skills and notes (2/2 and 1/1 runs, one model).
-- Skills and agents generated by `sync` loading under the `harness-` names; subagent `tools:` restrictions.
+- Subagent `tools:` restrictions in the agents that `sync` generates.
 - The notes hook latency on large repos (it runs on every Read/Edit/Write).
-- That agents run `npx reins notes <path…>` when they read or edit code through the shell or other tools (code-graph MCP servers…), where the notes hook does not fire. The `AGENTS.md` notes block says so on its first line; untested. Proposed, not built: also hooking `Bash` and parsing file paths out of the command (fragile: pipes, globs, `sed -i`, `find -exec`; and MCP tools would still be uncovered).
-- Since 2026-12-07 `sync` writes `permissions.ask` (not `deny`) for `git commit`/`git push`: that Claude Code asks the person in default, `acceptEdits` and auto mode, and what `bypassPermissions` does with an `ask` rule, is untested. The same bypasses as `deny` (`git -c … commit`, `bash -c`) apply (P2).
+- That an agent gets the note of code it reads with another tool (a code-graph MCP server…): no hook runs there, and agents don't ask for it by hand (P18). It arrives when the agent opens or changes a file of that module.
 - `SessionStart` with `source: clear`, and other models than haiku for the resume context.
 - That agents fill the TODO lines of a drafted note and keep notes current when closing (instructions plus doctor warnings, not enforced).
-- Any behavior in Codex or Cursor, including their hooks (events, added context, deny, session id): see [`proposals/agent-adapters.md`](proposals/agent-adapters.md), whose step 1 verifies them. Not testable on the 2026-11-08 machine (no Codex; Cursor 0.47.8, older than its hooks).
-- That an agent actually stops and re-triages when the notes hook delivers the impact warning (tested only as hook output), and that the detached `reins impact --map` started by the `SessionStart` hook keeps running after the hook returns inside a real Claude Code session (checked by hand from a shell).
+- In Cursor and Codex, what P12 and P16 leave unverified.
+- That agents measure their change more often with the impact warning as it is since 2026-12-23 (P18).
 - That agents write `triage.log` lines, keep the notebook format and use `harness progress` / `harness audit` instead of rewriting files (instructions, not enforced).
 - That agents skip triage (no level, announcement or `triage.log` line) for information-only messages, and still triage questions that need repository work (policy text, not enforced).
 
@@ -358,7 +412,7 @@ Everything below is assumed, not tested. Each is a candidate for the pilot or fo
 
 - **Notes hook on `Bash` — pass (1/1, 2026-11-14, claude-opus-5-5).** After `reins sync` added `Bash` to the matcher mid-session, Claude Code picked up the new matcher without a restart: a `Bash` call naming `packages/cli/src/commands/notes.js` and `packages/core/src/doctor/triage.js` got both notes as `additionalContext` (the model saw them). So the payload carries `tool_input.command` and the context reaches the model. **Unverified:** whether it sends `cwd` (relative paths also resolve from the project root, which is where that command ran).
 
-- **Unverified (2026-11-15), Codex adapter built from the docs only** (Codex is not installed on the machine that built it): that `PreToolUse` with matcher `Bash|apply_patch` fires for shell commands and edits; that `apply_patch` sends the patch in `tool_input.command` with `*** Update File:` lines; that hook commands run through a shell (needed for `"$(git rev-parse --show-toplevel)"`); that `additionalContext` reaches the model for `PreToolUse` and `SessionStart`; that `CODEX_THREAD_ID` in the agent's shell equals the hooks' `session_id`; that trusting `.codex/hooks.json` once in `/hooks` is enough until reins changes it. Verify with a probe like Cursor's (P12).
+- **Codex adapter (2026-11-15, built from the docs only):** run with the real Codex on 2026-12-23, see P16.
 
 - **Readability refactor of adapter-js and adapter-rails — pass (2026-11-16).** The graphs of the 0.17.0 adapters and the 0.18.0 ones, compared on real repos, are identical (edges, files, entries, warnings): repvue-next (next-app, 4643 edges), repvue-employer (vite-react, 1776), lowfly (next-app, 2012) and repvue-api (rails, 9429).
 

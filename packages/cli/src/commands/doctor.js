@@ -6,6 +6,7 @@ import { ARCHITECTURE_FILE, CliError, isGitRepo } from '../context.js';
 import { DOCTOR_FILE, listNotebooks, listRepoFiles, loadNotes, readDoctorConfig, readDomains, readText as read } from '../project.js';
 import { TRIAGE_LOG, readTriage, taskFiles } from '../triage-log.js';
 import { baseBranch } from '../base.js';
+import { caughtSummary } from '../caught.js';
 import { sessionId } from '../notebooks.js';
 import { seenBy } from '../notes-seen.js';
 import { readImporters } from '../impact-map.js';
@@ -49,6 +50,8 @@ export async function doctor(ctx) {
   if (values.json) out(formatJson(result, { warnings: notes }));
   else {
     out(formatText(result, { title: 'reins doctor', warnings: notes, baseline: false }));
+    const caught = caughtSummary(root);
+    if (caught) out(caught);
     const ready = readyToClose(state, result.violations, env);
     if (ready) out(ready);
   }

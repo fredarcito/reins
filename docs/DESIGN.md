@@ -119,6 +119,7 @@ CLAUDE.md                      una línea: @AGENTS.md
 │   └── optimizaciones.md
 └── progress/                  LOCAL (.gitignore)
     ├── triage.log             una línea por tarea
+    ├── caught.log             una línea por violación que `check` paró, por rama
     └── <rama>/<tarea>/        una carpeta por tarea: notebook.md (libreta caliente) y la fría (decisiones, verificación, entrega, informes de agentes)
 
 .claude/                       generado desde .harness/, sin lógica propia

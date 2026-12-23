@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { cli, exampleRepo, git } from './helpers.js';
+import { cli, exampleRepo, git, tempDir } from './helpers.js';
 import { hookResponse, patchPaths, shellPaths } from '../src/commands/notes.js';
 import { sessionId } from '../src/notebooks.js';
 
@@ -144,6 +144,17 @@ test('hook on Bash: a shell command that reads code gets the notes of the paths 
   // Cursor's shell tool is `Shell`, and it sends `cwd: ""` (VERIFIED P12): paths resolve from the project root
   const cursor = hookResponse(dir, { session_id: 'c1', hook_event_name: 'preToolUse', tool_name: 'Shell', cwd: '', tool_input: { command: 'cat src/lib/date.ts', cwd: '' } });
   assert.match(JSON.parse(cursor ?? '{}').hookSpecificOutput?.additionalContext ?? '', /^Module notes for src\/lib\/date\.ts/);
+});
+
+test('notes hook: a new file in a new folder of a module, in a repo opened through a link', () => {
+  const dir = exampleRepo('next-app');
+  write(dir, '.reins/notes/orders.md', '---\npaths: ["src/features/orders/**"]\n---\n## Purpose\nOrders.\n');
+  const link = path.join(tempDir(), 'project');
+  symlinkSync(dir, link, 'junction');
+  for (const file of ['src/features/orders/new.ts', 'src/features/orders/refunds/api/new.ts']) {
+    const response = hookResponse(link, { session_id: file, hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: path.join(link, file) } });
+    assert.match(response ?? '', /Purpose\\nOrders\./, file);
+  }
 });
 
 test('codex: apply_patch is an edit whose files come from the patch; the shell has CODEX_THREAD_ID', () => {

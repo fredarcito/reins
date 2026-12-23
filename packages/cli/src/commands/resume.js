@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { clipText, fitNotebook, matchesAny, noteDigest, scopeSignals, suggestLevel, taskState, textSize } from '@agentreins/core';
 import { baseBranch, refExists } from '../base.js';
 import { ARCHITECTURE_FILE, CliError, hookEventName, isGitRepo } from '../context.js';
-import { buildImpactMapInBackground, readImporters } from '../impact-map.js';
+import { readImporters } from '../impact-map.js';
 import { branchTasks, cleanNotebooks, closeLandedTasks, finishedTasks, resolveTask, sessionId, taskName } from '../notebooks.js';
 import { COMMAND_LIMIT, HOOK_LIMIT, listed, printedNotes } from '../notes-delivery.js';
 import { agentRunning, forget, readerOf } from '../notes-seen.js';
@@ -277,7 +277,7 @@ async function readStdin() {
   return data;
 }
 
-/** @param {{ root: string, values: Record<string, any>, out: (s: string) => void, env?: NodeJS.ProcessEnv, stdin?: string, today?: string }} ctx */
+/** @param {{ root: string, values: Record<string, any>, out: (s: string) => void, buildImpactMap: (root: string) => void, env?: NodeJS.ProcessEnv, stdin?: string, today?: string }} ctx */
 export async function resume(ctx) {
   const { root, values, out } = ctx;
   const env = ctx.env ?? process.env;
@@ -286,8 +286,7 @@ export async function resume(ctx) {
       const raw = ctx.stdin ?? (await readStdin());
       const hookRoot = env.CLAUDE_PROJECT_DIR || root;
       const input = JSON.parse(raw || '{}');
-      // a fresh graph per session (not per compaction); only from Claude Code, which always sets CLAUDE_PROJECT_DIR
-      if (env.CLAUDE_PROJECT_DIR && input?.source !== 'compact') buildImpactMapInBackground(hookRoot);
+      if (input?.source !== 'compact') ctx.buildImpactMap(hookRoot); // a fresh graph per session, not per compaction
       const response = hookResponse(hookRoot, input, env, ctx.today);
       if (response) out(response);
     } catch {
