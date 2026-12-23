@@ -9,7 +9,8 @@ import { run } from '@agentreins/cli';
 export const cliDir = fileURLToPath(new URL('..', import.meta.url));
 export const examplesDir = fileURLToPath(new URL('../../../examples/', import.meta.url));
 
-export const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe', encoding: 'utf8' });
+/** git with a name and an email of its own: in CI it has none, and there a commit fails. */
+export const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd, stdio: 'pipe', encoding: 'utf8' });
 
 /** Copy of an example in a fresh git repo with one commit on main. keepReins: keep its .reins/ folder. */
 export function exampleRepo(name, { keepReins = true } = {}) {
