@@ -3,6 +3,7 @@
 // the name could be a package's: `@ui/Button`, `$lib/server/db`, `components/Button`.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { packageName } from './workspaces.js';
 
 /** @typedef {{ from: string, specifier: string }} UnresolvedImport `from`: the file, relative to the root */
 
@@ -20,9 +21,6 @@ export function looksLocal(specifier, aliasNames) {
 /** `virtual:pwa`, `bun:test`, `https://…`: never a file of the repo. */
 const SCHEME = /^[a-z][a-z\d+.-]*:/i;
 const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'];
-
-/** `@scope/name/part` -> `@scope/name`; `name/part` -> `name`. */
-const packageName = (specifier) => specifier.split('/').slice(0, specifier.startsWith('@') ? 2 : 1).join('/');
 
 /**
  * The packages that the files next to one package.json may import. The types of a package (`@types/geojson`) also stand for
@@ -110,15 +108,29 @@ export function importsOfThisRepo(root, files, unresolved, aliasNames) {
   });
 }
 
+/** How many imports there are, and the first ones. A file that has one twice, for a type and for a value, counts once. */
+function summaryOf(imports) {
+  const lines = [...new Set(imports.map(({ from, specifier }) => `'${specifier}' in ${from}`))];
+  return { count: lines.length, shown: lines.slice(0, 5).join(', ') + (lines.length > 5 ? `, and ${lines.length - 5} more` : '') };
+}
+
 /**
  * @param {UnresolvedImport[]} imports  at least one
  * @param {import('./aliases.js').MissingConfig[]} missing
  */
 export function unresolvedWarning(imports, missing) {
-  const shown = imports.slice(0, 5).map(({ from, specifier }) => `'${specifier}' in ${from}`).join(', ') + (imports.length > 5 ? `, and ${imports.length - 5} more` : '');
+  const { count, shown } = summaryOf(imports);
   const [first, ...others] = missing;
   const cause = first && `${first.neededBy} ${first.how} ${first.file}, which does not exist${others.length ? ` (nor ${others.length} more)` : ''}`;
-  return `${imports.length} local import(s) could not be resolved, so they are not checked: ${shown}. ` +
+  return `${count} local import(s) could not be resolved, so they are not checked: ${shown}. ` +
     (cause ? `${cause}: if their alias is declared there, create it before running reins, in CI too (Nuxt, SvelteKit or WXT generate theirs). If not, ` : 'If they use an alias, ') +
     'declare it in the root jsconfig.json/tsconfig.json "paths" or in vite.config resolve.alias.';
+}
+
+/** @param {UnresolvedImport[]} imports  of packages of this repo, or of their own `#` names; at least one */
+export function notFollowedWarning(imports) {
+  const { count, shown } = summaryOf(imports);
+  return `${count} import(s) of packages of this repo lead to no file, so they are not checked: ${shown}. ` +
+    'If the file is generated, generate it before running reins, in CI too. If a build makes it, name its source in that package.json ' +
+    '(a "source" condition in "exports" or "imports", or a "source" field) or in "paths" of the root tsconfig.json.';
 }

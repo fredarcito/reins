@@ -16,7 +16,7 @@ A piece is **stable** when it passes these questions, with its evidence written 
 | `architecture.yml` loader and validation | core | Tested. Every command reads the plan with it |
 | `check`: `layer-direction`, `domain-boundary`, `no-cycles`, baseline, integrity | core | Tested. No violation got in with the 61 changes of the team's app since it has reins, and none of its 118 runs in CI was a false alarm |
 | Reports (text and JSON) | core | Tested |
-| `adapter-js`: detect, aliases, graph, presets | adapters/js | Tested on both examples and 3 fixtures; an import of the repo with an unknown alias is reported since 2026-12-23, tuned on 12 public repos. The same imports as before its last change on 33 repos. It does not read `.vue` files, nor folders called `build` or `dist` |
+| `adapter-js`: detect, aliases, graph, presets | adapters/js | Tested on both examples and 3 fixtures; an import of the repo with an unknown alias is reported since 2026-12-23, tuned on 12 public repos; imports between packages that lead to a build are followed to the source (2026-12-23, not released yet), measured on 13 public monorepos. The same imports as before its last change on 33 repos. It does not read `.vue` files, nor folders called `build` or `dist` |
 | CLI `check`, `init`, adapter resolution | cli | Tested; installed from tarballs with npm and pnpm. The plan that `init` drafted is in use in three repos |
 | CI job that runs `check` on every pull request | `install` + templates | Tested. 118 runs on GitHub Actions in the team's app: 116 passed, 2 were cancelled. `install` writes its workflow; not tried with npm, yarn or bun, nor on pull requests from forks |
 | `sync`: the rules and notes index in `AGENTS.md`, `.reins/core/`, skills and agents, equal to the installed version | cli | Tested. It kept the team's app up to date from 0.15.0 to 0.27.1, and `check` says in CI when a file is behind |
@@ -89,12 +89,6 @@ Known limits of `init` on repos organized by routes:
 - Route folders are measured in files, not size: a route with one large `page.js` that owns no folder elsewhere is left out.
 - Only when there is no `features/*` or `modules/*` folder: mixed repos get nothing from this.
 - Barrels are read as text: named imports and `export … from` re-exports are resolved; default and namespace imports, `require` and dynamic `import()` of a barrel count as using everything behind it. Only `index.*` files are considered barrels.
-
-### A fix
-
-| Piece | Package | Evidence so far | What is missing |
-| --- | --- | --- | --- |
-| Imports between the packages of a monorepo whose `package.json` points to its build (`"main": "dist/index.js"`) | adapters/js | `check` does not follow them, and nothing says so: in Excalidraw's repo, none of 920. It follows them when `package.json` points to the source, or with the package in the root `tsconfig.json` `paths` | To follow them to their source |
 
 ### Keep, simplify or drop
 

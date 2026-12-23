@@ -212,6 +212,40 @@ test('the answer is the same with and without the copy: it also sees what the in
   assert.deepEqual(await staged(dir), onDisk);
 });
 
+test('a package of the repo that leads to its build is followed to its source, in the copy too, built or not', async () => {
+  const plan = 'version: 1\nadapters: [js]\nlayers:\n  - { name: app, paths: ["packages/app/**"] }\n  - { name: shared, paths: ["packages/ui/**", "packages/old/**"] }\n';
+  const dir = repo({
+    '.gitignore': 'node_modules\ndist/\nlib/\nbuild/\n',
+    '.reins/architecture.yml': plan,
+    'packages/app/package.json': { name: '@acme/app', main: 'dist/index.js', imports: { '#src/*': './build/*' } },
+    'packages/app/src/index.js': ALLOWED,
+    'packages/ui/package.json': { name: '@acme/ui', exports: './dist/index.js', imports: { '#src/*': './build/*' } },
+    'packages/ui/src/index.js': ALLOWED,
+    'packages/old/package.json': { name: '@acme/old', main: 'lib/index.js' },
+    'packages/old/src/index.js': ALLOWED,
+  });
+  for (const name of ['app', 'ui', 'old']) {
+    mkdirSync(path.join(dir, 'node_modules/@acme'), { recursive: true });
+    symlinkSync(`../../packages/${name}`, path.join(dir, 'node_modules/@acme', name), 'junction');
+  }
+  write(dir, 'packages/ui/src/index.js', "import '@acme/app';\nimport '#src/part.js';\n");
+  write(dir, 'packages/ui/src/part.js', "import '@acme/app';\nimport '@acme/old';\n");
+  write(dir, 'packages/old/src/index.js', "import '@acme/app';\n");
+  git(dir, 'add', 'packages');
+  const expected = ['old/src/index.js', 'ui/src/index.js', 'ui/src/part.js'].map((from) => `packages/${from} → packages/app/src/index.js`);
+  const answer = async (when) => {
+    const { found, warnings } = await staged(dir);
+    assert.deepEqual({ found: found.sort(), warnings }, { found: expected, warnings: [] }, when);
+  };
+  await answer('not built, on disk');
+  for (const file of ['app/dist/index.js', 'ui/dist/index.js', 'ui/build/part.js', 'old/lib/index.js']) write(dir, `packages/${file}`, ALLOWED);
+  await answer('built, on disk');
+  write(dir, 'README.md', 'two\n'); // another change on disk: what is staged is read in a copy
+  await answer('built, in the copy');
+  for (const folder of ['app/dist', 'ui/dist', 'ui/build', 'old/lib']) rmSync(path.join(dir, 'packages', folder), { recursive: true });
+  await answer('not built, in the copy');
+});
+
 const STRICT_PLAN = `${PLAN}rules:\n  - { id: integrity, severity: error }\n`;
 
 test('generated files are judged as the commit will have them', async () => {

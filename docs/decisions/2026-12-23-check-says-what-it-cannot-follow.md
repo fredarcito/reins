@@ -30,4 +30,4 @@ Rejected:
 
 In new Nuxt 4, SvelteKit and WXT projects, `check` names the missing config, and once their tool generates it, it finds the violations through their aliases.
 
-Still silent: in a monorepo, an import of a package whose `package.json` points to its build (`"main": "dist/index.js"`) is not in the graph, and nothing says so: in Excalidraw's repo, with its packages linked as an install does, none of the 920 imports of another package is followed. It works when it points to the source, or with the package in the root `tsconfig.json` `paths`. A link that leads into another worktree is followed as code of this one.
+Imports of a package whose `package.json` points to its build were still silent: see [Imports that lead to a build](2026-12-23-imports-that-lead-to-a-build.md). A link that leads into another worktree is followed as code of this one.

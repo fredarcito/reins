@@ -9,11 +9,17 @@ import { detectFramework } from './detect.js';
 import { isOutside, namesInRepo } from './links.js';
 import { loadPreset } from './presets.js';
 import { computedImportPrefixes } from './source.js';
-import { importsOfThisRepo, looksLocal, unresolvedWarning } from './unresolved.js';
+import { importsOfThisRepo, looksLocal, notFollowedWarning, unresolvedWarning } from './unresolved.js';
+import { CONDITIONS, isCode, readWorkspaces } from './workspaces.js';
 
 /** Folders never scanned: packages, builds, and what a framework generates (a config there is still read for its aliases). */
 export const IGNORED_DIRS = ['node_modules', '.git', '.next', '.nuxt', '.svelte-kit', '.wxt', '.output', '.reins', 'dist', 'build', 'out', 'coverage', '.turbo', '.vercel', '.cache', 'storybook-static'];
-const EXCLUDE = `(^|/)(${IGNORED_DIRS.map((dirName) => dirName.replace(/\./g, '\\.')).join('|')})(/|$)`;
+/** The ones of a build. An import that leads there is not followed, but it is known: it may stand for a source file (workspaces.js). */
+const BUILD_DIRS = ['dist', 'build', 'out'];
+const inFolder = (dirNames) => `(^|/)(${dirNames.map((dirName) => dirName.replace(/\./g, '\\.')).join('|')})(/|$)`;
+const NEVER_NAMED = IGNORED_DIRS.filter((dirName) => !BUILD_DIRS.includes(dirName));
+const EXCLUDE = inFolder(NEVER_NAMED);
+const IN_BUILD = new RegExp(inFolder(BUILD_DIRS));
 /** A glob that leaves out a whole folder (`legacy/**`), which dependency-cruiser can skip without reading it. */
 const WHOLE_FOLDER = /^([^*?{]+)\/\*\*$/;
 const escapeRegExp = (text) => text.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
@@ -190,52 +196,92 @@ export async function graph(repoPath, config = {}) {
   const presetName = config.preset ?? detectFramework(root)?.suggestedPreset;
   const reactNative = presetName !== undefined && REACT_NATIVE_PRESETS.includes(presetName);
 
-  const result = await cruise(
-    ['.'],
-    {
-      baseDir: root,
-      exclude: { path: [EXCLUDE, ...(reactNative ? [REACT_NATIVE_EXCLUDE] : []), ...skippedFolders(ignore)] },
-      doNotFollow: { path: 'node_modules' },
-      tsPreCompilationDeps: true,
-      // Packages that only declare "exports" (e.g. workspace packages in a monorepo) don't resolve without this,
-      // and their edges would disappear. Symlinked workspaces resolve to their real path inside the repo.
-      enhancedResolveOptions: { exportsFields: ['exports'], conditionNames: ['import', 'require', 'node', 'default', 'types'] },
-    },
-    { alias: aliases.alias, modules: [...aliases.modules, 'node_modules'], ...(reactNative ? { extensions: REACT_NATIVE_EXTENSIONS } : {}) },
-  );
-  const output = /** @type {import('dependency-cruiser').ICruiseResult} */ (result.output);
+  /**
+   * @param {string[]} places files, or '.' for the whole repo
+   * @param {Record<string, string[]>} alias
+   * @param {string[]} modules where the packages are
+   * @param {string} doNotFollow the files that are named, but not read
+   */
+  const cruiseFrom = async (places, alias, modules, doNotFollow) => {
+    const result = await cruise(
+      places,
+      {
+        baseDir: root,
+        exclude: { path: [EXCLUDE, ...(reactNative ? [REACT_NATIVE_EXCLUDE] : []), ...skippedFolders(ignore)] },
+        doNotFollow: { path: doNotFollow },
+        tsPreCompilationDeps: true,
+        skipAnalysisNotInRules: true, // its cycles, dependents and orphans: the core finds its own
+        // Packages that only declare "exports" (e.g. workspace packages in a monorepo) don't resolve without this,
+        // and their edges would disappear. Symlinked workspaces resolve to their real path inside the repo.
+        enhancedResolveOptions: { exportsFields: ['exports'], conditionNames: CONDITIONS },
+      },
+      { alias, modules, ...(reactNative ? { extensions: REACT_NATIVE_EXTENSIONS } : {}) },
+    );
+    return /** @type {import('dependency-cruiser').ICruiseResult} */ (result.output);
+  };
+  const output = await cruiseFrom(['.'], aliases.alias, [...aliases.modules, 'node_modules'], inFolder(['node_modules', ...BUILD_DIRS]));
 
-  const nameInRepo = namesInRepo(root, IGNORED_DIRS, ignored);
+  const nameInRepo = namesInRepo(root, NEVER_NAMED, ignored); // the copy of what is staged links the builds too
+  const workspaces = readWorkspaces(root, IGNORED_DIRS, ignored);
   // a file outside the root is also read by its name in the repo when a link leads to it, so this one is left out
-  const isLocalFile = (cruised) => !cruised.coreModule && !cruised.couldNotResolve && !/(^|\/)node_modules\//.test(cruised.source) && !isOutside(cruised.source) && !ignored(toPosix(cruised.source));
+  const isLocalFile = (cruised) => !cruised.coreModule && !cruised.couldNotResolve && !/(^|\/)node_modules\//.test(cruised.source) && !isOutside(cruised.source) && !IN_BUILD.test(cruised.source) && !ignored(toPosix(cruised.source));
   const files = output.modules.filter(isLocalFile).map((cruised) => toPosix(cruised.source)).sort();
   const edges = [];
   /** @type {import('./unresolved.js').UnresolvedImport[]} */
   const unresolved = [];
+  /** @type {import('./unresolved.js').UnresolvedImport[]} the ones of a package of this repo */
+  const notFollowed = [];
+  /** @type {{ from: string, specifier: string, to: string }[]} the ones whose file was found here */
+  const foundHere = [];
   /** @type {Map<string, Map<string, string>>} per file: import specifier -> local file it resolves to */
   const specs = new Map();
+  const addEdge = (from, to, { module: specifier, dependencyTypes }) => {
+    if (IN_BUILD.test(to) || ignored(to)) return;
+    edges.push({ from, to, kind: kindOf(dependencyTypes) });
+    if (!specs.has(from)) specs.set(from, new Map());
+    /** @type {Map<string, string>} */ (specs.get(from)).set(specifier, to);
+  };
   for (const cruised of output.modules) {
     if (!isLocalFile(cruised)) continue;
     const from = toPosix(cruised.source);
     for (const dependency of cruised.dependencies) {
-      if (dependency.coreModule) continue;
-      if (dependency.couldNotResolve) {
-        const isComment = dependency.moduleSystem === 'tsd'; // `/// <reference path="types/app.d.ts" />`: no alias works there
-        if (!isComment || dependency.module.startsWith('.')) unresolved.push({ from, specifier: dependency.module });
+      const { module: specifier, resolved, couldNotResolve } = dependency;
+      if (dependency.coreModule || (!couldNotResolve && /(^|\/)node_modules\//.test(resolved))) continue;
+      const isComment = dependency.moduleSystem === 'tsd'; // `/// <reference path="types/app.d.ts" />`: no alias works there
+      const isOwn = workspaces.isOwn(specifier, from);
+      if (couldNotResolve && !isOwn) {
+        if ((!isComment || specifier.startsWith('.')) && !IN_BUILD.test(specifier)) unresolved.push({ from, specifier });
         continue;
       }
-      if (/(^|\/)node_modules\//.test(dependency.resolved)) continue;
-      const to = nameInRepo(dependency.resolved);
-      if (to === null || ignored(to)) continue;
-      edges.push({ from, to, kind: kindOf(dependency.dependencyTypes) });
-      if (!specs.has(from)) specs.set(from, new Map());
-      /** @type {Map<string, string>} */ (specs.get(from)).set(dependency.module, to);
+      const found = couldNotResolve ? null : nameInRepo(resolved);
+      if (!couldNotResolve && found === null) continue; // outside the repo
+      const to = isOwn ? workspaces.follow(specifier, from, found) : found;
+      if (to === null) {
+        if (!isComment && isCode(specifier)) notFollowed.push({ from, specifier });
+      } else if (couldNotResolve) foundHere.push({ from, specifier, to });
+      else addEdge(from, to, dependency);
+    }
+  }
+  if (foundHere.length) {
+    // an import that was not resolved comes without its kind (only of types, dynamic): with its file known, it is read again
+    const idOf = (from, specifier) => `${from}\n${specifier}`;
+    const fileOf = new Map(foundHere.map(({ from, specifier, to }) => [idOf(from, specifier), to]));
+    // `#src/cart` is another file in another package: any of them does here, where only the kind is read
+    const byName = Object.fromEntries(foundHere.map(({ specifier, to }) => [`${specifier}$`, [path.join(root, to)]]));
+    const again = await cruiseFrom([...new Set(foundHere.map(({ from }) => from))], byName, [], '.');
+    for (const { source, dependencies } of again.modules) {
+      const from = toPosix(source);
+      for (const dependency of dependencies) {
+        const to = fileOf.get(idOf(from, dependency.module));
+        if (to !== undefined) addEdge(from, to, dependency);
+      }
     }
   }
   if (reactNative) linkPlatformVariants(edges, files);
   const byPlatform = reactNative ? files.flatMap((file) => PLATFORM_FILE.exec(file)?.[1] ?? []) : []; // an import names Button.ios.tsx as Button
-  const notFollowed = importsOfThisRepo(root, [...files, ...byPlatform], unresolved, aliasNames);
-  if (notFollowed.length) warnings.push(unresolvedWarning(notFollowed, aliases.missing));
+  const ofThisRepo = importsOfThisRepo(root, [...files, ...byPlatform], unresolved, aliasNames);
+  if (ofThisRepo.length) warnings.push(unresolvedWarning(ofThisRepo, aliases.missing));
+  if (notFollowed.length) warnings.push(notFollowedWarning(notFollowed));
 
   const read = textReader(root);
   const computed = computedLocalImports(read, files, aliasNames);

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **`check` follows the imports between the packages of a monorepo when their `package.json` leads to the build** (`"main": "dist/index.js"`), and a package's own `#` names (`"#src/*": "./build/*"`). They were left out and nothing said so. Now they lead to the source, built or not, in the pre-commit hook and in the pull request map too. **New violations can appear in a repo that passes today:** they were there, unseen. Fix them, or freeze them with `npx @agentreins/cli check --update-baseline`.
+- When nothing tells which source a build comes from, `check` says so, with what to write in `package.json`.
+
 ## 0.31.0 · 2026-12-23
 
 Your agent gets every module note whole, in Claude Code and now in Codex too. Until now Claude Code cut a long note to its first 2,000 characters, and reins counted it as received. Also: the pre-commit hook checks what you commit and not what is on your disk, and `check` says what it could not look at instead of passing in silence.

@@ -187,6 +187,12 @@ export function resolveBarrels(root, edges, specs, readText = textReader(root)) 
     if (!stripped.has(file)) stripped.set(file, stripComments(read(file)));
     return /** @type {string} */ (stripped.get(file));
   };
+  /** @type {Map<string, Set<string>>} */
+  const declared = new Map();
+  const declaredIn = (file) => {
+    if (!declared.has(file)) declared.set(file, declaredExports(read(file)));
+    return /** @type {Set<string>} */ (declared.get(file));
+  };
   /** @type {Map<string, { star: boolean, names: [string, string][], target: string | null }[]>} */
   const barrels = new Map();
   for (const file of new Set(edges.map((edge) => edge.to))) {
@@ -222,7 +228,7 @@ export function resolveBarrels(root, edges, specs, readText = textReader(root)) 
       if (barrels.has(entry.target)) {
         const reached = resolveName(entry.target, name, depth + 1);
         if (reached) return reached;
-      } else if (declaredExports(read(entry.target)).has(name)) return { file: entry.target, name };
+      } else if (declaredIn(entry.target).has(name)) return { file: entry.target, name };
     }
     return null;
   };

@@ -92,6 +92,21 @@ test('review --map: imports between workspace packages are not new when base = H
   assert.match(r2.stdout, /\*\*a\*\*/);
   assert.match(r2.stdout, /\*\*No structural changes\*\*/);
   assert.equal(worktrees(dir).length, 1);
+
+  // the same when the package leads to its build, which the base of the pull request never has
+  write(dir, '.gitignore', 'node_modules/\ndist/\n');
+  write(dir, 'packages/b/package.json', '{"name":"@t/b","type":"module","exports":{".":"./dist/index.js"}}');
+  git(dir, 'commit', '-qam', 'b has a build');
+  git(dir, 'branch', '-f', 'main');
+  write(dir, 'packages/a/src/index.js', "import { b } from '@t/b';\nexport const a = b + 3;\n");
+  git(dir, 'commit', '-qam', 'touch a again');
+  for (const isBuilt of [false, true]) {
+    if (isBuilt) write(dir, 'packages/b/dist/index.js', 'export const b = 1;\n');
+    const { graph } = await analyze(dir, { searchPaths: [cliDir] });
+    assert.deepEqual(graph.edges.map(({ from, to }) => `${from} -> ${to}`), ['packages/a/src/index.js -> packages/b/src/index.js']);
+    const map = await cli(dir, ['review', '--map', '--base', 'main']);
+    assert.match(map.stdout, /\*\*No structural changes\*\*/, isBuilt ? 'built' : 'not built');
+  }
 });
 
 test('changedSince: accented names come out unquoted, a rename keeps both paths, reins\' local folders are ignored', () => {
