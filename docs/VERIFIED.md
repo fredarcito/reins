@@ -454,3 +454,8 @@ Run with 18.7.2 on public monorepos and fixtures:
 - **`fallback` does not help with `exports` — pass.** When `exports` leads to a missing file, the resolver stops there.
 - **A `#` name can have an alias — pass.** It wins over `imports` of `package.json`.
 - **Unverified:** Windows, and Yarn PnP.
+
+## The AI review's key behind a GitHub environment (2026-12-23)
+
+- **Read in GitHub's docs, not run:** a job that names an environment with required reviewers gets its secrets only after an approval; required reviewers are only for public repos on the Free, Pro and Team plans.
+- **Unverified:** the setup in the [team guide](team-guide.md#who-can-reach-the-providers-key), and what happens to a job that nobody approves.

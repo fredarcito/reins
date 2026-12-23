@@ -329,6 +329,28 @@ Step by step, with what to do when it fails: [Getting started, part 2](getting-s
 > [!CAUTION]
 > Saving the secret is the one thing an agent can't do. **The key never goes in the repo.**
 
+#### Who can reach the provider's key
+
+The review runs in the same job as `reins check`, which installs the packages of the pull request and runs its code. So the key can be read by:
+
+| Who | Can they? |
+| --- | --- |
+| A stranger, with a pull request from a fork | **No.** GitHub gives no secrets to forks, and the review is skipped |
+| Someone who can push branches to your repo, or who stole their account | **Yes** |
+| A malicious npm package that a pull request adds | **Yes**, when the pull request comes from a branch of your repo |
+
+Any CI that runs a pull request's code next to a secret has this risk. reins can't close it by itself, because whoever can push a branch can also edit the workflow in it. What helps, the most useful first:
+
+1. **A key only for the review, with a spending limit.** If it leaks, you lose what you allowed and nothing else stops working. Works in every repo.
+2. **Few people with write access**, and a look at new packages in a pull request.
+3. **If you think it leaked:** delete the key in the provider's console, create another one and save it in the same GitHub secret.
+4. **A person's approval before GitHub gives the key.** Only in public repos, or private ones with GitHub Enterprise ([GitHub's conditions](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)):
+   - In **Settings → Environments**, create `reins-review`, turn on **Required reviewers**, and add the key there as an environment secret with the same name.
+   - Delete the repository secret. If it stays, a branch can still read it.
+   - In `.github/workflows/reins.yml`, add `environment: reins-review` under `reins:`, next to `runs-on`.
+
+   It has a cost: the whole job waits for the approval on every push, `reins check` included. We have not tried this setup ourselves.
+
 #### On every PR
 
 Drafts are skipped. One comment, edited on every push:

@@ -332,6 +332,7 @@ An API key is a long password that lets the review use your provider account.
 2. Create a new key. Name it something like `reins-review`, so you know what it's for.
 3. Copy it.
 4. Make sure the account has credit (a payment method or prepaid balance). Without credit the review can't run.
+5. Set a monthly spending limit on it, if your provider lets you. Use this key only for the review: then the worst that can happen to it has a price you chose ([who can reach the key](team-guide.md#who-can-reach-the-providers-key)).
 
 > [!CAUTION]
 > **Don't paste the key in any file, chat or commit.** It goes only in GitHub, in the next step.
