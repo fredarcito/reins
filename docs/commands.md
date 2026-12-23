@@ -131,13 +131,13 @@ The agent does not guess the level: once it knows the files, it runs `npx @agent
 | `note-missing` | A medium or large diff touched a domain that has no module note, or `architecture.yml` changed and a domain has no note |
 | `note-outdated` | A medium or large diff changed a module's files but not its note |
 | `note-draft` | A note of a touched module still has `TODO` lines from its draft; many drafts make a single warning |
-| `note-size` | A note of a touched module is longer than 60 lines |
+| `note-size` | A note of a touched module is longer than 60 lines or 6,000 bytes: an agent gets a longer one in pieces, over several calls. Names its largest section, to move what concerns one part of the module to a part note |
 | `note-layout` | A note of a touched module is more than one folder deep, or is a part whose module note is missing or whose paths are outside that module |
 | `note-dead-paths` | Any note: a glob in its `paths` matches no file, so the note may reach nobody (several notes: one warning) |
 | `note-dead-refs` | Any note: it names, in backticks, a repo file or folder that no longer exists (several notes: one warning) |
 | `note-uncovered` | A medium or large diff changed files in a direct subfolder of a note's `<dir>/**` with at least `notes.uncovered_min_files` files (default 10; 0 turns it off), and the note never names that folder nor does a part note cover it: the next agent would get the note and still explore that folder from scratch |
 | `domain-uncovered` | The task put code in a folder no domain covers, while most folders next to it (at least 2, and 3 of 4) are each a domain: a new feature folder left out of `architecture.yml` (`src/pages/gtm/` next to `src/pages/jobs/`, `src/pages/talent/`). Names the notes that already describe it. `reins scope` says the same for the paths it gets |
-| `note-unseen` | The task changed files of a module whose note this agent session never received (from the hook, `triage`, `resume`, `reins notes` or reading the note file). Any level; skipped without a session id (CI, a person's terminal). Catches edits the hooks can't see, such as a script that edits files (`python3 fix.py`). `progress close` refuses on it |
+| `note-unseen` | The task changed files of a module whose note this agent session never received, or received only in part (from the hook, `triage`, `resume`, `reins notes` or reading the note file). Any level; skipped without a session id (CI, a person's terminal). Catches edits the hooks can't see, such as a script that edits files (`python3 fix.py`). `progress close` refuses on it |
 
 **The task's state is in the output, not in a rule to remember.** An agent follows what the command it just ran prints far more reliably than a rule in `AGENTS.md`, so:
 
@@ -154,7 +154,7 @@ triage:
   medium: { max_domains: 1 }
 agents_md: { max_lines: 45 }
 progress:  { hot_max_lines: 40 }
-notes:     { max_lines: 60 }
+notes:     { max_lines: 60, max_bytes: 6000 }
 ```
 
 Notebook format (`.reins/progress/<branch>/<task>/notebook.md`, local, outside git; reins writes `task:` and `session:`):
@@ -225,14 +225,24 @@ sequenceDiagram
     participant N as reins notes --hook
     A->>H: Read src/features/cart/cartStore.js
     H->>N: { session_id, tool_input.file_path }
-    N->>N: notes whose paths match,<br/>not yet seen in this session
+    N->>N: notes whose paths match,<br/>not yet received by this agent
     N-->>A: additionalContext: "money is integer cents…"
     A->>A: Edit, already following the note
 ```
 
+**A note arrives whole, whatever its size.** Clients cut a hook's text when it is too long (Claude Code over 10,000 characters: the agent sees the first 2,000 and nothing says so), so a reins answer never passes 9,000 bytes:
+
+- a note that fits goes as it is written; a longer one goes in pieces, with this call and the next ones on its files, traps first and the Map last. What is still to come is named;
+- it counts as received only when all of it arrived. A note printed by a command whose output another program shortened (`| head`) does not count, and the hook gives it again;
+- each agent has its own record: a note a subagent received still reaches the main agent, and the other way round;
+- an agent that works in a git worktree (Claude Code makes them in `.claude/worktrees/`) gets the notes of its own branch, with nothing to install there;
+- when a session starts, after `/clear` and after a compaction, the agent gets the task notebook, the files it changed, and the purpose and traps of their modules (the ones with most changes first, the others by name). Each whole note comes with the first file it opens there.
+
+Checked with real Claude Code sessions ([details](VERIFIED.md#p15-how-much-of-a-hooks-text-reaches-the-agent--cut-over-10000-characters)).
+
 **The same hook guards shared files.** At session start reins builds an impact map in the background (who imports each file, and the minimum task level if a change breaks them). When the agent opens a shared file that needs a higher level than the one it declared, it gets told to stop, tell you, and re-plan before editing. It says it once per file, and stays quiet when the level already fits.
 
-**Shell commands too, and edits before triage.** Agents often read code with `cat`, `grep` or `sed` instead of the Read tool. The hook also runs on `Bash`: it takes the paths the command names that exist in the repo (after a `cd`, without quotes, flags or `:line`) and delivers their notes, the same once-per-session record as Read. And the first edit of a session that has not measured its task's level (no `reins triage --files` line with this session, or with the task it claimed) gets one reminder to triage first, new files included. A level another session declared on the same branch does not count. `reins progress new` warns the same way, and `reins triage` without files ends with the next step in capitals.
+**Shell commands too, and edits before triage.** Agents often read code with `cat`, `grep` or `sed` instead of the Read tool. The hook also runs on `Bash`: it takes the paths the command names that exist in the repo (after a `cd`, without quotes, flags or `:line`; `src/cart/*.js` counts as its folder) and delivers their notes, with the same record as Read. And the first edit of a session that has not measured its task's level (no `reins triage --files` line with this session, or with the task it claimed) gets one reminder to triage first, new files included. A level another session declared on the same branch does not count. `reins progress new` warns the same way, and `reins triage` without files ends with the next step in capitals.
 
 **Cursor too.** Cursor runs the same hooks from `.claude/settings.json`, so notes, the task notebook and the impact warning reach Cursor's agent as well. `reins sync` adds a one-line `.cursor/hooks.json` that makes Cursor fire its session start; commit it with the rest.
 
@@ -266,11 +276,11 @@ Boundary crossings are imports that reach a domain's internals instead of its pu
 | Command | What it does |
 | --- | --- |
 | `reins notes <path…>` | Prints the notes that apply to each path |
-| `reins notes --hook` | The same, as the Claude Code hook (JSON in/out, once per note and session) |
+| `reins notes --hook` | The same, as the Claude Code hook (JSON in/out, once per note and agent, at most 9,000 bytes an answer) |
 | `reins notes stale` | Notes ranked by commits to their paths since the note last changed (git history). `--limit <n>` (default 10, 0 for all), `--json` |
 | `reins notes new <domain\|folder>` | Drafts `.reins/notes/<name>.md` from the import graph: public API, most imported files, who uses the module, what it depends on. The rest are `TODO` lines to fill in. `--paths` sets the globs, `--force` overwrites |
 | `reins resume` | This session's task notebook, one line per other open task on the branch, the files the task changed and their notes: what an agent needs to pick a task up. Without a notebook, the task's state: the measured level and the command to run when nothing was triaged, or that the last task was closed. Also closes the open tasks of other branches once merged (their commits in the base; after a squash merge, their change found in the base, or their remote branch deleted with every item done), names this branch's open tasks that look finished (every item done, unchanged for 7 days) so the agent asks the person, and tidies old notebooks and triage lines. `--json` for agents, `--base <ref>` to compare with another branch |
-| `reins resume --hook` | The same, as the Claude Code `SessionStart` hook (startup, `/clear`, compaction). After a compaction the notes are delivered again |
+| `reins resume --hook` | The same, as the Claude Code `SessionStart` hook (startup, `/clear`, compaction), in at most 9,000 bytes: of the notes, only the purpose and traps of the modules with most changes. After a compaction each whole note is delivered again when the agent opens its module |
 | `reins scope <path…>` | Domains, public APIs, notes to read and the minimum task level (`small` / `medium` / `large`); warns about a folder in no domain whose sibling folders are domains |
 | `reins impact <file-or-folder>` | The reverse of `scope`: the domains that consume a file, imports that bypass a public API, violations that already involve it, and the minimum level if the change breaks its importers. `--json`. Files that build an import path at run time under the target are listed as "maybe loaded by". Experimental: `--export <name>` (a file only) keeps the importers that use that export (`default` for the default export), through barrels and namespace members (`ui.Card`) too; importers it can't read by name stay, marked unknown. Then one more hop: who uses an export of those importers that depends on the changed one |
 

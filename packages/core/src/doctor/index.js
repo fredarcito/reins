@@ -57,7 +57,7 @@ export function runDoctor({ config, branch, changedFiles, domains, importers = n
   }
 
   findings.push(
-    ...checkNotes({ changedFiles, notes, domains, planChanged: changedFiles.includes(architectureFile), level: suggestLevel(signals, config.triage).level, maxLines: config.notes.max_lines, uncoveredMinFiles: config.notes.uncovered_min_files, repoFiles, seenNotes }),
+    ...checkNotes({ changedFiles, notes, domains, planChanged: changedFiles.includes(architectureFile), level: suggestLevel(signals, config.triage).level, maxLines: config.notes.max_lines, maxBytes: config.notes.max_bytes, uncoveredMinFiles: config.notes.uncovered_min_files, repoFiles, seenNotes }),
   );
 
   if (repoFiles) findings.push(...checkUncoveredFolders({ changedFiles, repoFiles, domains, notes, notCounted: config.triage.not_counted }));

@@ -19,6 +19,38 @@ export function findRepoRoot(cwd) {
 
 export const isGitRepo = (root) => existsSync(path.join(root, '.git'));
 
+/** What a git worktree has instead of a `.git` folder: a file that says where its repo is. A submodule's names other folders. */
+const WORKTREE_LINK = /^gitdir: (.+?)[\\/]\.git[\\/]worktrees[\\/][^\\/]+\s*$/;
+
+/**
+ * The main checkout of the repo that `root` is a git worktree of, or `root` itself. What belongs to a session and not
+ * to a branch lives there: an agent may move between checkouts.
+ * @param {string} root
+ */
+export function mainCheckout(root) {
+  try {
+    const link = WORKTREE_LINK.exec(readFileSync(path.join(root, '.git'), 'utf8'));
+    return link ? path.resolve(root, link[1]) : root;
+  } catch {
+    return root; // `.git` is a folder, or there is no git
+  }
+}
+
+/**
+ * The checkout a path is in: `root`, or another one of the same repo. Claude Code makes a git worktree in
+ * `.claude/worktrees/` for an agent that works apart, and a person may have others next to the repo. A different repo
+ * inside one (a submodule) is part of it.
+ * @param {string} root real path
+ * @param {string} target real path of a file or folder, which may not exist yet
+ */
+export function checkoutOf(root, target) {
+  const main = mainCheckout(root);
+  for (let folder = target; folder !== root && folder !== path.dirname(folder); folder = path.dirname(folder)) {
+    if (isGitRepo(folder) && mainCheckout(folder) === main) return folder;
+  }
+  return root;
+}
+
 /** Repo-relative POSIX path. */
 export const toRepoPath = (root, cwd, file) => path.relative(root, path.resolve(cwd, file)).split(path.sep).join('/');
 

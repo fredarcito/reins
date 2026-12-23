@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { cli, exampleRepo, git } from './helpers.js';
-import { hookResponse, MAX_SHELL_PATHS, patchPaths, shellPaths } from '../src/commands/notes.js';
+import { hookResponse, patchPaths, shellPaths } from '../src/commands/notes.js';
 import { sessionId } from '../src/notebooks.js';
 
 const write = (dir, f, text) => {
@@ -68,8 +68,32 @@ test('shellPaths: the existing paths a command names, after cd, without quotes, 
   const dir = repo();
   const found = shellPaths(`cd src && sed -n 1,80p "lib/date.ts:12" | grep -rn tax features/billing; rg -l x --glob '*.ts' ../package.json nowhere.js`, dir);
   assert.deepEqual(found.map((absolute) => path.relative(dir, absolute)), ['src', 'src/lib/date.ts', 'src/features/billing', 'package.json']);
-  const many = shellPaths(`cat ${Array.from({ length: 20 }, () => 'src/lib/date.ts src/app').join(' ')} src/features src/components`, dir);
-  assert.ok(many.length <= MAX_SHELL_PATHS);
+  // a bulk edit: every file it names, not the first ones
+  const many = Array.from({ length: 60 }, (_, index) => `src/lib/many-${index}.ts`);
+  for (const file of many) write(dir, file, '1\n');
+  assert.equal(shellPaths(`sed -i s/1/2/ ${many.join(' ')}`, dir).length, 60);
+});
+
+test('shellPaths: a pattern counts as its folder, and a variable the command sets as its value', () => {
+  const dir = repo();
+  const relative = (command) => shellPaths(command, dir).map((absolute) => path.relative(dir, absolute));
+  assert.deepEqual(relative("sed -i s/a/b/ src/lib/*.ts && grep -n x 'src/features/billing/T*x.ts'"), ['src/lib', 'src/features/billing']);
+  assert.deepEqual(relative('for name in date time; do cat src/lib/$name.ts; done'), ['src/lib']);
+  assert.deepEqual(relative('F=src/lib/date.ts; cat "$F" && D="src/features"\nls ${D}/billing'), ['src/lib/date.ts', 'src/features', 'src/features/billing']);
+  assert.deepEqual(relative("grep -rnE 'a.*b|c?' . ; cat *.ts $HOME/x.ts $UNKNOWN; awk '{print $1}' src/lib/date.ts"), ['', 'src/lib/date.ts'], 'nothing before the pattern: no folder to name');
+});
+
+test('shellPaths: only the paths of a reins command that prints notes are left to it', () => {
+  const dir = repo();
+  const relative = (command) => shellPaths(command, dir).map((absolute) => path.relative(dir, absolute));
+  for (const runner of ['npx @agentreins/cli', 'npx -y @agentreins/cli@latest', 'CI=1 pnpm exec reins', 'node_modules/.bin/reins', 'reins']) {
+    assert.deepEqual(relative(`${runner} notes src/lib/date.ts`), [], runner);
+    assert.deepEqual(relative(`${runner} triage "why" --files src/lib/date.ts & cat src/lib/time.ts`), ['src/lib/time.ts'], runner);
+  }
+  // the words are only in its text: it reads the file like any other command
+  for (const command of ['grep -n "reins notes" src/lib/date.ts', 'cat src/lib/date.ts # reins notes', "sed -i 's/reins triage/x/' src/lib/date.ts", 'grep -rn reins notes src/lib/date.ts', 'npx @agentreins/cli check src/lib/date.ts']) {
+    assert.deepEqual(relative(command), ['src/lib/date.ts'], command);
+  }
 });
 
 test('shellPaths: git commands that only stage, commit or switch bring no paths; the ones that read code do', () => {

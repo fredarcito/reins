@@ -33,6 +33,12 @@ export const NOTES_BLOCK_SECTION = '## Module notes\n<!-- reins:notes:start (gen
 export const NOTES_BLOCK_RE = /(<!-- reins:notes:start[^>]*-->\r?\n)([\s\S]*?)(<!-- reins:notes:end -->)/;
 
 /**
+ * The installed reins, as a hook command. `claude --worktree` starts in `.claude/worktrees/<name>`, which has no
+ * node_modules: there it is the one of the main checkout.
+ */
+const CLAUDE_REINS = '"${CLAUDE_PROJECT_DIR%%/.claude/worktrees/*}"/node_modules/.bin/reins';
+
+/**
  * Permissions and hooks reins adds to .claude/settings.json. Commit and push are `ask`, not `deny`: the agent asks and
  * the person approves or refuses each one (docs/decisions/2026-12-07-commit-asks-permission.md). Earlier versions
  * denied them; sync removes those `deny` entries it owns.
@@ -41,8 +47,8 @@ export const SETTINGS = Object.freeze({
   deny: [],
   ask: ['Bash(git commit:*)', 'Bash(git push:*)'],
   hooks: [
-    { event: 'PreToolUse', matcher: 'Read|Edit|Write|MultiEdit|Grep|Glob|Bash|Shell', command: '"$CLAUDE_PROJECT_DIR"/node_modules/.bin/reins notes --hook' },
-    { event: 'SessionStart', matcher: 'startup|compact|clear', command: '"$CLAUDE_PROJECT_DIR"/node_modules/.bin/reins resume --hook' },
+    { event: 'PreToolUse', matcher: 'Read|Edit|Write|MultiEdit|Grep|Glob|Bash|Shell', command: `${CLAUDE_REINS} notes --hook` },
+    { event: 'SessionStart', matcher: 'startup|compact|clear', command: `${CLAUDE_REINS} resume --hook` },
   ],
 });
 

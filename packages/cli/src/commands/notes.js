@@ -1,13 +1,14 @@
 // reins notes <path…>: prints the module notes that apply to a path.
-// reins notes --hook: the same, as a Claude Code PreToolUse hook (JSON in on stdin, JSON out), at most once
-// per note and session. It never blocks the agent: any problem means "no note".
+// reins notes --hook: the same, as a Claude Code PreToolUse hook (JSON in on stdin, JSON out), once per note and
+// agent, and never longer than the client lets through. It never blocks the agent: any problem means "no note".
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { matchesAny, notesFor, NOTES_DIR, rankStaleNotes } from '@agentreins/core';
-import { CliError, hookEventName, isGitRepo, toRepoPath } from '../context.js';
+import { matchesAny, notesFor, NOTES_DIR, rankStaleNotes, textSize } from '@agentreins/core';
+import { checkoutOf, CliError, hookEventName, isGitRepo, toRepoPath } from '../context.js';
 import { impactHint, untriagedHint } from '../impact-map.js';
 import { sessionId } from '../notebooks.js';
-import { takeUnseen } from '../notes-seen.js';
+import { COMMAND_LIMIT, hookAnswer, printedNotes } from '../notes-delivery.js';
+import { agentRunning, announceCommand, deliver, readerOf } from '../notes-seen.js';
 import { writeNoteDraft } from '../notes-draft.js';
 import { dirtyFiles, loadNotes, readDomains, readHistory, walk } from '../project.js';
 import { analyze } from './check.js';
@@ -41,8 +42,9 @@ stale   Lists the notes most behind their code: commits to a note's paths since 
         --limit shows the first <n> (default 10; 0 for all).
 --hook  For the Claude Code PreToolUse hook that reins sync installs (Read, Edit, Write, Grep, Glob, Bash; Shell in Cursor): reads
         the tool call from stdin and returns the notes of its file or folder (for Bash, of the paths the command
-        names) as additional context, once per note and session. The first edit of a session that has not
-        measured its task's level also gets a reminder to run reins triage --files.`;
+        names) as additional context, once per note and agent (a subagent gets its own). A note too long for one
+        answer arrives in pieces, traps and decisions first, with the next calls. The first edit of a session
+        that has not measured its task's level also gets a reminder to run reins triage --files.`;
 
 /** reins notes new <domain|folder> */
 async function newNote(ctx, target) {
@@ -130,9 +132,22 @@ function staleNotes(ctx) {
   return 0;
 }
 
-/** Formats notes for a path, for people and agents alike. */
-export const render = (file, notes) =>
-  notes.map((n) => `Note ${n.file} (applies to ${n.paths.join(', ')}) for ${file}:\n${n.body}`).join('\n\n');
+/**
+ * The notes of some files or folders, each once, with the ones it applies to.
+ * @param {string[]} targets repo-relative; a folder ends in `/`
+ * @param {{ file: string, paths: string[], body: string }[]} all
+ * @returns {import('../notes-delivery.js').NoteEntry[]} most general first, in the order of the targets
+ */
+export function noteEntries(targets, all) {
+  const entries = new Map();
+  for (const target of targets) {
+    for (const note of notesFor(target.endsWith('/') ? `${target}x` : target, all)) {
+      if (!entries.has(note.file)) entries.set(note.file, { note, targets: [] });
+      entries.get(note.file).targets.push(target);
+    }
+  }
+  return [...entries.values()];
+}
 
 /** Reads all of stdin. */
 async function readStdin() {
@@ -145,8 +160,6 @@ async function readStdin() {
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'apply_patch']);
 /** Shell tools: Claude Code's `Bash`, Cursor's `Shell` (VERIFIED P12). Both send `tool_input.command`. */
 const SHELL_TOOLS = new Set(['Bash', 'Shell']);
-/** At most this many paths of one shell command get their notes: a long `find` or `ls` output is not the task. */
-export const MAX_SHELL_PATHS = 8;
 
 /**
  * git subcommands that only move changes around (stage, commit, switch branches, stash…): they name paths without
@@ -156,6 +169,21 @@ export const MAX_SHELL_PATHS = 8;
 const GIT_BOOKKEEPING = new Set(['add', 'commit', 'restore', 'checkout', 'switch', 'stash', 'reset', 'clean', 'push', 'pull', 'fetch', 'branch', 'tag']);
 /** git options before the subcommand that take a value (`git -C dir add x`). */
 const GIT_OPTIONS_WITH_VALUE = new Set(['-C', '-c']);
+
+/** The words of a reins command that prints notes. */
+const NOTES_COMMAND = String.raw`(?:@agentreins/cli(?:@[\w.-]+)?|\breins)\s+(?:notes|triage|resume)\b`;
+/** What may go before them: runners with their flags, and variables (`CI=1 npx -y …`, `pnpm exec …`). */
+const RUNNERS = String.raw`(?:(?:\w+=\S*|npx|npm|pnpm|pnpx|yarn|bun|bunx|node|exec|dlx|run|x|env|command|time|-\S+)\s+)*\S*`;
+/** A command line with one somewhere, or only its words. */
+const MAY_PRINT_NOTES = new RegExp(NOTES_COMMAND);
+/** What is kept of it, from those words on, to know it when it runs: a script written in the command can be long. */
+const ANNOUNCED_SIZE = 2000;
+/** A part of a command line that is one: the hook leaves its paths to it. Not `grep "reins notes" src/x.js`. */
+const PRINTS_NOTES = new RegExp(String.raw`^\s*${RUNNERS}${NOTES_COMMAND}`);
+/** A command line that is only that, after a `cd` at most: no pipe, redirection or other command that could cut or hide what it prints. */
+const ONLY_PRINTS_NOTES = new RegExp(String.raw`^\s*(?:cd\s+\S+\s*&&\s*)?${RUNNERS}${NOTES_COMMAND}[^|<>;&\n]*$`);
+/** The command without what can't change where its output goes: quoted text, escaped characters, and where the errors go. */
+const outsideQuotes = (command) => command.replace(/\\[\s\S]|"(?:\\[\s\S]|[^"\\])*"|'[^']*'/g, '""').replace(/\s2>(?:&1|\/dev\/null)(?=\s|$)/g, '').trim();
 
 /** Whether a command's words are a git command that only moves changes around (GIT_BOOKKEEPING). */
 function isGitBookkeeping(words) {
@@ -183,6 +211,21 @@ const SHELL_TOKEN_SEPARATORS = /[\s'"`()[\]{},;=]+/;
 const REDIRECTION = /^(?:\d*>>?|&>)/;
 /** Commands whose arguments are files they write, even new ones. */
 const WRITING_COMMANDS = new Set(['tee', 'touch']);
+/** Where the commands of a line split: `&&`, `||`, `;`, `|`, a new line, and `&` when it is not part of a redirection. */
+const COMMAND_SEPARATORS = /&&|\|\||[;|\n]|(?<![<>])&(?!>)/;
+
+/** The command as the shell reads it: continued lines joined, the variables it sets written out (`S=src/shop; cat $S/cart.js`). */
+function asRun(command) {
+  const line = command.replace(/\\\n/g, ' ');
+  const values = new Map([...line.matchAll(/(?:^|[\s;&|(])(\w+)=["']?([^\s"';&|()]+)/g)].map(([, name, value]) => [name, value]));
+  return line.replace(/\$\{?(\w+)\}?/g, (text, name) => values.get(name) ?? text);
+}
+
+/** A word up to what only the shell knows: `src/shop/*.js` and `src/shop/$name.js` name the folder `src/shop/`. */
+function knownPart(word) {
+  const unknown = word.search(/[*?$]/);
+  return unknown < 0 ? word : word.slice(0, word.lastIndexOf('/', unknown) + 1);
+}
 
 /**
  * The paths a shell command names, e.g. `sed -n 1,80p src/x.js`, `grep -rn foo packages/cli`, `cd packages/cli &&
@@ -190,7 +233,8 @@ const WRITING_COMMANDS = new Set(['tee', 'touch']);
  * or `cat > src/new.js <<EOF`. Any command: what matters is which code the agent is about to read or change, and
  * words that are not paths are dropped. A path must exist, except a file about to be created: a redirection or
  * `tee`/`touch` target, or a word with a folder and an extension (`src/new.js`) whose folder exists. Quotes, flags
- * and a `:line` suffix are stripped. git commands that only stage, commit or switch (GIT_BOOKKEEPING) are skipped.
+ * and a `:line` suffix are stripped; a pattern (`src/*.js`) counts as its folder, like a search there. git commands that
+ * only stage, commit or switch (GIT_BOOKKEEPING) are skipped, and so are reins' own that print notes.
  * Absolute, so the caller can keep the ones inside the repo. A script that builds its paths inside (`python3 fix.py`)
  * names nothing: doctor's note-unseen catches those edits at the end of the task.
  * @param {string} command
@@ -200,9 +244,9 @@ const WRITING_COMMANDS = new Set(['tee', 'touch']);
 export function shellPaths(command, cwd) {
   const found = new Set();
   let dir = cwd;
-  for (const segment of command.split(/&&|\|\||;|\||\n/)) {
+  for (const segment of asRun(command).split(COMMAND_SEPARATORS)) {
     const words = segment.trim().split(/\s+/).map((word) => word.replace(/^['"]+|['"]+$/g, ''));
-    if (isGitBookkeeping(words)) continue;
+    if (isGitBookkeeping(words) || PRINTS_NOTES.test(outsideQuotes(segment))) continue;
     const writes = WRITING_COMMANDS.has(words[0]);
     let afterRedirection = false;
     for (const token of segment.split(SHELL_TOKEN_SEPARATORS)) {
@@ -212,8 +256,8 @@ export function shellPaths(command, cwd) {
       }
       const created = writes || afterRedirection || REDIRECTION.test(token);
       afterRedirection = false;
-      const word = token.replace(REDIRECTION, '').replace(/:\d+(:\d+)?$/, '');
-      if (!word || word.startsWith('-') || /[*?<>$\\]/.test(word)) continue;
+      const word = knownPart(token.replace(REDIRECTION, '').replace(/:\d+(:\d+)?$/, ''));
+      if (!word || word.startsWith('-') || /[<>\\]/.test(word)) continue;
       const absolute = path.resolve(dir, word);
       if (existsSync(absolute)) found.add(absolute);
       else if ((created || word.includes('/')) && /\.\w+$/.test(word) && existsSync(path.dirname(absolute))) found.add(absolute);
@@ -221,7 +265,7 @@ export function shellPaths(command, cwd) {
     // `cd x && cat y`: y is read from x
     if (words[0] === 'cd' && words[1] && existsSync(path.resolve(dir, words[1]))) dir = path.resolve(dir, words[1]);
   }
-  return [...found].slice(0, MAX_SHELL_PATHS);
+  return [...found];
 }
 
 /** The file lines of a Codex patch (`*** Update File: src/x.js`, `*** Add File:`, `*** Delete File:`, `*** Move to:`). */
@@ -249,19 +293,53 @@ function shellDir(input, realRoot) {
 }
 
 /**
- * A tool's target as the notes see it: a repo-relative file, or a folder with a trailing slash (Grep, Glob and
- * shell commands search folders). Null outside the repo and for the repo root, which says nothing.
+ * A tool's target as the notes see it: a file relative to its checkout (this one, or a git worktree of the same repo),
+ * or a folder with a trailing slash (Grep, Glob and shell commands search folders). Null outside the repo and for its
+ * root, which says nothing.
  * @param {string} realRoot
  * @param {string} target
+ * @returns {{ file: string, checkout: string } | null}
  */
 function repoTarget(realRoot, target) {
   // real paths on both sides: the project may be opened through a symlink (e.g. macOS /var -> /private/var)
   const realTarget = existsSync(target) ? realPath(target) : path.join(realPath(path.dirname(target)), path.basename(target));
-  const file = toRepoPath(realRoot, realRoot, realTarget);
+  const checkout = checkoutOf(realRoot, realTarget);
+  const file = toRepoPath(checkout, checkout, realTarget);
   if (file.startsWith('..') || path.isAbsolute(file)) return null;
-  const folder = existsSync(realTarget) && statSync(realTarget).isDirectory();
-  if (folder && (!file || file === '.')) return null;
-  return folder ? { file: `${file.replace(/\/$/, '')}/`, folder } : { file, folder };
+  if (!existsSync(realTarget) || !statSync(realTarget).isDirectory()) return { file, checkout };
+  return file && file !== '.' ? { file: `${file.replace(/\/$/, '')}/`, checkout } : null;
+}
+
+/** What a Read without a range surely shows whole: Claude Code stops at 25,000 tokens, and older versions at 2,000 lines and at 2,000 characters of a line. */
+const READ_LIMIT = { bytes: 60_000, lines: 2000, lineLength: 2000 };
+/** Lines of a note's file that are not in its body: the `paths` at the top. */
+const FRONTMATTER_LINES = 20;
+
+/**
+ * The notes this call puts whole in front of the agent by itself: it writes the note's file, or reads all of it with
+ * the Read tool. A range shows only part of it, and what a shell command shows may be cut by what runs around it.
+ * @param {string} toolName
+ * @param {{ offset?: number, limit?: number }} range
+ * @param {string[]} files
+ * @param {{ file: string, body: string }[]} all
+ */
+function notesReadWhole(toolName, { offset = 1, limit = Infinity }, files, all) {
+  const named = all.filter((note) => files.includes(note.file));
+  if (toolName === 'Write') return named;
+  if (toolName !== 'Read' || offset > 1) return [];
+  return named.filter(({ body }) => {
+    const lines = body.split('\n');
+    return lines.length + FRONTMATTER_LINES <= Math.min(limit, READ_LIMIT.lines) && lines.every((line) => line.length <= READ_LIMIT.lineLength) && textSize(body) <= READ_LIMIT.bytes;
+  });
+}
+
+/** A hint, or null when what it reads is broken: then the hook says nothing about it. */
+function safely(hint) {
+  try {
+    return hint();
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -276,6 +354,13 @@ export function hookResponse(root, input) {
   const isShell = toolName !== null && SHELL_TOOLS.has(toolName);
   const realRoot = realPath(root);
   const command = typeof toolInput.command === 'string' ? toolInput.command : '';
+  const reader = readerOf(input);
+  if (isShell) {
+    const start = command.search(MAY_PRINT_NOTES);
+    // in the background the agent may never read what it prints
+    const alone = !toolInput.run_in_background && ONLY_PRINTS_NOTES.test(outsideQuotes(command));
+    announceCommand(root, reader, start < 0 ? null : { command: command.slice(start, start + ANNOUNCED_SIZE), alone });
+  }
   /** @type {Record<string, () => string[]>} where each kind of tool names its files */
   const targetsByKind = {
     shell: () => shellPaths(command, shellDir(input, realRoot)),
@@ -287,55 +372,26 @@ export function hookResponse(root, input) {
   const targets = rawTargets.map((target) => repoTarget(realRoot, target)).filter((target) => target !== null);
   if (!targets.length) return null;
   const session = typeof input.session_id === 'string' ? input.session_id : null;
-  const parts = [];
   const [first] = targets;
-  // the first edit of a session that measured nothing: triage before changing code (once per session)
-  let reminded = false;
-  if (toolName && EDIT_TOOLS.has(toolName)) {
-    let untriaged = null;
-    try {
-      untriaged = untriagedHint(root, session, first.file);
-    } catch {
-      /* unreadable log: say nothing */
-    }
-    if (untriaged && takeUnseen(root, session, [{ file: untriaged.key }]).length) {
-      parts.push(untriaged.text);
-      reminded = true;
-    }
-  }
-  // a shared file touched under a lower declared level, or with no level declared (impactHint says how often).
-  // A shell command only reads: no word about impact
-  if (!isShell && !reminded) {
-    let hint = null;
-    try {
-      hint = impactHint(root, first.file, session);
-    } catch {
-      /* unreadable map: say nothing about impact */
-    }
-    if (hint && takeUnseen(root, session, [{ file: hint.key }]).length) parts.push(hint.text);
-  }
-  // once per note and session; a note that applies to several targets is shown for the first one
-  const { notes: all } = loadNotes(root);
-  // a note read directly (`Read .reins/notes/x.md`, `cat` it) counts as received: doctor's note-unseen asks no more
-  const readDirectly = all.filter((note) => targets.some((target) => target.file === note.file));
-  if (readDirectly.length) takeUnseen(root, session, readDirectly);
-  const byNote = new Map();
-  for (const target of targets) {
-    for (const note of notesFor(target.folder ? `${target.file}x` : target.file, all)) if (!byNote.has(note.file)) byNote.set(note.file, { note, target: target.file });
-  }
-  const unseen = byNote.size ? new Set(takeUnseen(root, session, [...byNote.values()].map((entry) => entry.note)).map((note) => note.file)) : new Set();
-  const fresh = [...byNote.values()].filter((entry) => unseen.has(entry.note.file));
-  if (fresh.length) {
-    const where = [...new Set(fresh.map((entry) => entry.target))].join(', ');
-    parts.push(`Module notes for ${where} (from .reins/notes; start from them; the code wins if they disagree, and say so):\n\n${fresh.map((entry) => render(entry.target, [entry.note])).join('\n\n')}`);
-  }
-  if (!parts.length) return null;
-  return JSON.stringify({
-    hookSpecificOutput: {
-      hookEventName: hookEventName(input.hook_event_name, 'PreToolUse'),
-      additionalContext: parts.join('\n\n'),
-    },
+  const hints = [
+    // the first edit of a session that measured nothing: triage before changing code
+    toolName && EDIT_TOOLS.has(toolName) ? safely(() => untriagedHint(root, session, first.file)) : null,
+    // a shared file touched under a lower declared level, or with no level declared (impactHint says how often). A shell
+    // command only reads: no word about impact
+    isShell ? null : safely(() => impactHint(root, first.file, session)),
+  ].filter((hint) => hint !== null);
+  // an agent works in one checkout at a time, with the notes of its branch; a file of another one waits for its own call
+  const files = targets.filter((target) => target.checkout === first.checkout).map((target) => target.file);
+  const { notes: all } = loadNotes(first.checkout);
+  const readWhole = notesReadWhole(toolName ?? '', toolInput, files, all).map((note) => note.file);
+  const entries = noteEntries(files, all);
+  if (!entries.length && !hints.length && !readWhole.length) return null;
+  const { text } = deliver(root, reader, (received) => {
+    const answer = hookAnswer(entries, hints, new Set([...received, ...readWhole]));
+    return { ...answer, taken: [...readWhole, ...answer.taken] };
   });
+  if (!text) return null;
+  return JSON.stringify({ hookSpecificOutput: { hookEventName: hookEventName(input.hook_event_name, 'PreToolUse'), additionalContext: text } });
 }
 
 /** @param {{ root: string, cwd: string, values: Record<string, any>, positionals: string[], out: (s: string) => void, env?: NodeJS.ProcessEnv, stdin?: string }} ctx */
@@ -365,17 +421,18 @@ export async function notes(ctx) {
   }
   if (ctx.positionals[0] === 'stale' && ctx.positionals.length === 1) return staleNotes(ctx);
   const { notes: all, problems } = loadNotes(root);
-  const results = ctx.positionals.map((p) => {
-    const file = toRepoPath(root, cwd, p);
-    return { file, notes: notesFor(file, all) };
-  });
+  const files = ctx.positionals.map((p) => toRepoPath(root, cwd, p));
   if (values.json) {
-    out(JSON.stringify({ problems, paths: results.map((r) => ({ path: r.file, notes: r.notes })) }, null, 2));
+    out(JSON.stringify({ problems, paths: files.map((file) => ({ path: file, notes: notesFor(file, all) })) }, null, 2));
     return 0;
   }
   for (const pr of problems) out(`! warning  ${pr}`);
-  // printed notes count as received by this session (doctor's note-unseen); the hooks won't repeat them
-  takeUnseen(root, sessionId(ctx.env ?? process.env), results.flatMap((r) => r.notes));
-  out(results.map((r) => (r.notes.length ? render(r.file, r.notes) : `No notes for ${r.file}.`)).join('\n\n'));
+  const session = sessionId(ctx.env ?? process.env);
+  const agent = agentRunning(root, { session, argv: ctx.argv, piped: ctx.piped });
+  const entries = noteEntries(files, all);
+  const without = files.filter((file) => !entries.some((entry) => entry.targets.includes(file)));
+  // asked for by name: printed even when the agent already had them
+  const { text } = printedNotes(entries, { ...agent, has: () => false }, session ? COMMAND_LIMIT : Infinity);
+  out([text, ...without.map((file) => `No notes for ${file}.`)].filter(Boolean).join('\n\n'));
   return 0;
 }

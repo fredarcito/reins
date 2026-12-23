@@ -6,15 +6,16 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { tempDir } from './helpers.js';
 import { withFileLock, writeFileAtomic } from '../src/local-state.js';
-import { SEEN_FILE, takeUnseen } from '../src/notes-seen.js';
+import { SEEN_FILE, deliver } from '../src/notes-seen.js';
 
 const seenModule = pathToFileURL(path.join(import.meta.dirname, '../src/notes-seen.js')).href;
 
-/** One hook process: waits until `startAt` (so all of them collide), asks for the same notes, prints how many it got. */
-function hookProcess(root, session, notes, startAt) {
-  const script = `import { takeUnseen } from ${JSON.stringify(seenModule)};
+/** One hook process: waits until `startAt` (so all of them collide), asks for the same note, prints how many it got. */
+function hookProcess(root, session, note, startAt) {
+  const script = `import { deliver } from ${JSON.stringify(seenModule)};
 Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.max(0, ${startAt} - Date.now()));
-process.stdout.write(String(takeUnseen(${JSON.stringify(root)}, ${JSON.stringify(session)}, ${JSON.stringify(notes)}).length));`;
+const { taken } = deliver(${JSON.stringify(root)}, ${JSON.stringify(session)}, (received) => ({ taken: received.has(${JSON.stringify(note)}) ? [] : [${JSON.stringify(note)}] }));
+process.stdout.write(String(taken.length));`;
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ['--input-type=module', '-e', script]);
     let out = '';
@@ -29,10 +30,8 @@ test('parallel hooks deliver each note once per session and never corrupt the se
   // earlier sessions make the file long, so an interleaved write would leave garbage behind
   const earlier = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`old-${i}`, ['.reins/notes/a.md', '.reins/notes/b.md']]));
   writeFileAtomic(path.join(root, SEEN_FILE), JSON.stringify(earlier));
-  const notes = [{ file: '.reins/notes/cli.md' }];
-
   const startAt = Date.now() + 1500;
-  const given = await Promise.all(Array.from({ length: 8 }, () => hookProcess(root, 'parallel', notes, startAt)));
+  const given = await Promise.all(Array.from({ length: 8 }, () => hookProcess(root, 'parallel', '.reins/notes/cli.md', startAt)));
 
   assert.equal(given.reduce((a, b) => a + b, 0), 1, `the note was delivered ${given.join('+')} times`);
   const seen = JSON.parse(readFileSync(path.join(root, SEEN_FILE), 'utf8'));
@@ -43,7 +42,7 @@ test('parallel hooks deliver each note once per session and never corrupt the se
 
 test('a corrupted seen-notes file is replaced by a valid one', () => {
   const root = tempDir({ [SEEN_FILE]: '{"s1":[".reins/notes/a.md"]}}' });
-  assert.equal(takeUnseen(root, 's2', [{ file: '.reins/notes/a.md' }]).length, 1);
+  assert.deepEqual(deliver(root, 's2', (received) => ({ taken: received.size ? [] : ['.reins/notes/a.md'] })).taken, ['.reins/notes/a.md']);
   assert.deepEqual(JSON.parse(readFileSync(path.join(root, SEEN_FILE), 'utf8')), { s2: ['.reins/notes/a.md'] });
 });
 

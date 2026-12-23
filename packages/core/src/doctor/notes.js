@@ -4,6 +4,7 @@
 import { matchesAny } from '../glob.js';
 import { NOTE_TODO_RE } from '../notes/draft.js';
 import { NOTES_DIR, parentNoteFile, pathsInside } from '../notes/index.js';
+import { noteSections, textSize } from '../notes/pieces.js';
 import { isReinsFile } from './triage.js';
 
 const finding = (rule, from, message, fix) => ({ rule, severity: /** @type {const} */ ('warn'), key: `${rule}|${from}`, from, message, fix });
@@ -17,13 +18,14 @@ const finding = (rule, from, message, fix) => ({ rule, severity: /** @type {cons
  * @param {{ name: string, paths: string[] }[]} input.domains
  * @param {'small'|'medium'|'large'} input.level level suggested by the diff
  * @param {number} input.maxLines
+ * @param {number} [input.maxBytes] note-size: most bytes a note may take
  * @param {string[] | null} [input.repoFiles] every file of the repo, repo-relative; null skips the dead-* rules
  * @param {boolean} [input.planChanged] architecture.yml changed: every domain without a note is flagged, at any level
  * @param {number} [input.uncoveredMinFiles] note-uncovered: smallest folder (in files) worth naming in its note; 0 turns it off
  * @param {string[] | null} [input.seenNotes] note files this agent session received (hook, triage, resume, `reins
  *   notes`); null when there is no session (CI, a person's terminal) skips note-unseen
  */
-export function checkNotes({ changedFiles, notes, domains, level, maxLines, repoFiles = null, planChanged = false, uncoveredMinFiles = 10, seenNotes = null }) {
+export function checkNotes({ changedFiles, notes, domains, level, maxLines, maxBytes = Infinity, repoFiles = null, planChanged = false, uncoveredMinFiles = 10, seenNotes = null }) {
   const code = changedFiles.filter((f) => !isReinsFile(f));
   const changed = new Set(changedFiles);
   const findings = [];
@@ -79,20 +81,41 @@ export function checkNotes({ changedFiles, notes, domains, level, maxLines, repo
   findings.push(...draftFindings(drafts));
   for (const n of touching) {
     findings.push(...checkLayout(n, notes));
-    const lines = n.body.split('\n').length;
-    if (lines > maxLines) {
-      findings.push(
-        finding(
-          'note-size', n.file,
-          `The note has ${lines} lines; the limit is ${maxLines}. It is read every time an agent works on this module.`,
-          'Keep what a newcomer needs to work here safely; remove what the code already says and decisions that no longer apply.',
-        ),
-      );
-    }
+    findings.push(...checkSize(n, maxLines, maxBytes));
   }
   if (repoFiles && level !== 'small' && uncoveredMinFiles > 0) findings.push(...checkUncovered(touching, code, notes, repoFiles, uncoveredMinFiles));
   if (repoFiles) findings.push(...checkDead(notes, repoFiles));
   return findings;
+}
+
+const count = (number) => number.toLocaleString('en-US');
+
+/**
+ * note-size: a note with too many lines, or too many bytes. Lines alone missed a note of 58 lines and 37,000 bytes:
+ * the client cut it, and agents worked with its first 2,000 (2026-12-22).
+ * @param {{ file: string, body: string }} note
+ * @param {number} maxLines
+ * @param {number} maxBytes
+ */
+function checkSize(note, maxLines, maxBytes) {
+  const lines = note.body.split('\n').length;
+  const bytes = textSize(note.body);
+  if (bytes > maxBytes) {
+    const [largest] = noteSections(note.body).map((section) => ({ name: section.heading.replace(/^##\s+/, '') || 'text without a heading', bytes: textSize(section.text) })).sort((one, other) => other.bytes - one.bytes);
+    return [finding(
+      'note-size', note.file,
+      `The note takes ${count(bytes)} bytes; the limit is ${count(maxBytes)}. Agents get it in pieces over several calls, or without the other notes of the same file. Its largest section: ${largest.name} (${count(largest.bytes)}).`,
+      'Give each area of the module a note of its own (`npx @agentreins/cli notes new <folder>`), which arrives only with the files of that area; move history to the docs, and remove what the code already says.',
+    )];
+  }
+  if (lines > maxLines) {
+    return [finding(
+      'note-size', note.file,
+      `The note has ${lines} lines; the limit is ${maxLines}. It is read every time an agent works on this module.`,
+      'Keep what a newcomer needs to work here safely; remove what the code already says and decisions that no longer apply.',
+    )];
+  }
+  return [];
 }
 
 /**

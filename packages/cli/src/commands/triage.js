@@ -1,15 +1,16 @@
 // reins triage: the agent records a task level in .reins/progress/triage.log. reins adds the date, the branch and
 // the commit the task starts from (HEAD), so doctor and resume can look at this task's diff only.
 import { execFileSync } from 'node:child_process';
-import { LEVELS, TASK_RE, formatTriageLine, matchesAny, notesFor, scopeSignals, suggestLevel, suggestNotes } from '@agentreins/core';
+import { LEVELS, TASK_RE, formatTriageLine, matchesAny, noteDigest, scopeSignals, suggestLevel, suggestNotes, textSize } from '@agentreins/core';
 import { ARCHITECTURE_FILE, CliError, isGitRepo, toRepoPath } from '../context.js';
 import { branchTasks, explicitTask, resolveTask, sessionId } from '../notebooks.js';
-import { seenBy, takeUnseen } from '../notes-seen.js';
+import { COMMAND_LIMIT, listed, printedNotes } from '../notes-delivery.js';
+import { agentRunning } from '../notes-seen.js';
 import { listRepoFiles, loadNotes, readDoctorConfig, readDomains } from '../project.js';
 import { TRIAGE_LOG, appendTriageLine } from '../triage-log.js';
 import { readImporters } from '../impact-map.js';
 import { levelDrift } from './doctor.js';
-import { render } from './notes.js';
+import { noteEntries } from './notes.js';
 import { expand } from './scope.js';
 
 export const options = { task: { type: 'string' }, files: { type: 'string', multiple: true }, override: { type: 'boolean' } };
@@ -102,7 +103,7 @@ export async function triage(ctx) {
   const drift = levelDrift(root, env);
   if (drift) notes.push(`! warning  ${drift.message}`, `    Fix: ${drift.fix}`);
   for (const note of notes) out(note);
-  const delivered = notesOf(root, files, env);
+  const delivered = notesOf(ctx, files, env);
   if (delivered) out(delivered);
   out(`Recorded in ${TRIAGE_LOG}: ${line}`);
   return 0;
@@ -110,34 +111,29 @@ export async function triage(ctx) {
 
 const START_FROM = 'start from them; the code wins if they disagree, and say so';
 
-/**
- * The `## Purpose` and `## Traps` sections of a note body, or the whole body when it has neither.
- * @param {string} body
- */
-export function noteDigest(body) {
-  const sections = ['Purpose', 'Traps']
-    .map((title) => new RegExp(`^##\\s+${title}\\s*\\n[\\s\\S]*?(?=\\n##\\s|$(?![\\s\\S]))`, 'm').exec(body)?.[0].trim())
-    .filter(Boolean);
-  return sections.length ? sections.join('\n\n') : body;
+/** What a triage prints besides the notes: the likely areas, the level, the next step. */
+const OTHER_LINES = 4000;
+/** A longer digest is not worth printing for a note that may not be the one. */
+const DIGEST_LIMIT = 4000;
+
+/** Who runs this triage, and how much may be printed for them: a person in a terminal gets everything. */
+function readerOfTriage(ctx, env) {
+  const session = sessionId(env);
+  return { agent: agentRunning(ctx.root, { session, argv: ctx.argv, piped: ctx.piped }), limit: session ? COMMAND_LIMIT - OTHER_LINES : Infinity };
 }
+
+const alreadyGiven = (files) => `Already given in this session: ${listed(files)}. If you don't have one of them, open that file.`;
 
 /**
  * The notes of the files a task will touch, each once per session (the notes hook shares the record).
  * @returns {string | null}
  */
-function notesOf(root, files, env) {
-  if (!files.length) return null;
-  const { notes: all } = loadNotes(root);
-  const seen = new Map();
-  for (const f of files) for (const n of notesFor(f, all)) if (!seen.has(n.file)) seen.set(n.file, { note: n, file: f });
-  if (!seen.size) return null;
-  const unseen = new Set(takeUnseen(root, sessionId(env), [...seen.values()].map((x) => x.note)).map((n) => n.file));
-  const fresh = [...seen.values()].filter((x) => unseen.has(x.note.file));
-  const old = [...seen.keys()].filter((f) => !unseen.has(f));
-  const parts = [];
-  if (fresh.length) parts.push(`Module notes for these files (${START_FROM}):\n\n${fresh.map((x) => render(x.file, [x.note])).join('\n\n')}`);
-  if (old.length) parts.push(`Notes already delivered this session: ${old.join(', ')}.`);
-  return parts.join('\n\n');
+function notesOf(ctx, files, env) {
+  const entries = noteEntries(files, loadNotes(ctx.root).notes);
+  if (!entries.length) return null;
+  const { agent, limit } = readerOfTriage(ctx, env);
+  const { text, already } = printedNotes(entries, agent, limit);
+  return [text && `Module notes for these files (${START_FROM}):\n\n${text}`, already.length && alreadyGiven(already)].filter(Boolean).join('\n\n');
 }
 
 /**
@@ -171,13 +167,16 @@ function suggest(ctx, reason, env) {
   // gives it in full if the task turns out to live there. Word matching is loose: full notes of every candidate
   // drowned the relevant one (DEV-9103). The rest are named above, `reins notes` gives them on demand
   const [best, runnerUp] = found.slice(0, 2).map((r) => r.note);
-  const session = sessionId(env);
-  const bestIsNew = takeUnseen(root, session, [best]).length > 0;
-  const runnerUpIsNew = runnerUp && !(seenBy(root, session) ?? []).includes(runnerUp.file);
-  if (bestIsNew) out(`\nRead this note before exploring (${START_FROM}):\n\nNote ${best.file} (applies to ${best.paths.join(', ')}):\n${best.body}`);
-  if (runnerUpIsNew) out(`\nIt could also be ${runnerUp.file} (applies to ${runnerUp.paths.join(', ')}); its purpose and traps:\n${noteDigest(runnerUp.body)}`);
-  const old = [best, runnerUp].filter((note) => note && !(note === best ? bestIsNew : runnerUpIsNew)).map((note) => note.file);
-  if (old.length) out(`\nAlready delivered this session: ${old.join(', ')}.`);
+  const { agent, limit } = readerOfTriage(ctx, env);
+  const { text, already } = printedNotes([{ note: best, targets: [] }], agent, limit - DIGEST_LIMIT);
+  if (text) out(`\nRead this note before exploring (${START_FROM}):\n\n${text}`);
+  if (runnerUp && agent.has(runnerUp.file)) already.push(runnerUp.file);
+  else if (runnerUp) {
+    const digest = noteDigest(runnerUp.body);
+    const about = `${runnerUp.file} (applies to ${listed(runnerUp.paths)})`;
+    out(textSize(digest) <= DIGEST_LIMIT ? `\nIt could also be ${about}; its purpose and traps:\n${digest}` : `\nIt could also be ${about}: open it if the task lives there.`);
+  }
+  if (already.length) out(`\n${alreadyGiven(already)}`);
   out(`\nLevel NOT measured: nothing was recorded. Next step, before editing any file: once you know the files, run \`${measure}\`. reins measures the level; state it in one line, and give one yourself only to raise it.`);
   return 0;
 }

@@ -182,7 +182,7 @@ test('triage without files: suggests the likely notes before exploring, records 
   assert.equal(existsSync(path.join(dir, LOG)), false);
   // once per session, shared with the notes hook
   const again = await cli(dir, ['triage', 'job matches again'], { env });
-  assert.match(again.stdout, /Already delivered this session: \.reins\/notes\/sourceCandidates\.md/);
+  assert.match(again.stdout, /Already given in this session: \.reins\/notes\/sourceCandidates\.md\. If you don't have one of them, open that file\./);
   assert.doesNotMatch(again.stdout, /Source Talent search page/);
   // a runner-up comes as its purpose and traps only, and is not recorded as received
   write(dir, '.reins/notes/jobs.md', '---\npaths: ["src/pages/jobs/**"]\n---\n# jobs\n\n## Purpose\nJob posts.\n\n## How it works\nLong text.\n\n## Traps\n- Matches are cached.\n');
@@ -191,7 +191,7 @@ test('triage without files: suggests the likely notes before exploring, records 
   assert.match(both.stdout, /It could also be \.reins\/notes\/jobs\.md \(applies to src\/pages\/jobs\/\*\*\); its purpose and traps:\n## Purpose\nJob posts\.\n\n## Traps\n- Matches are cached\./);
   assert.doesNotMatch(both.stdout, /Long text/);
   const seen = JSON.parse(readFileSync(path.join(dir, '.reins/progress/.notes-seen.json'), 'utf8'))['sug-3'];
-  assert.deepEqual(seen, ['.reins/notes/sourceCandidates.md']);
+  assert.deepEqual(seen, ['printed:.reins/notes/sourceCandidates.md'], 'no hook said who runs this command: the notes hook will still give the note');
   // nothing matches: points to the index
   const none = await cli(dir, ['triage', 'zzz qqq'], { env });
   assert.match(none.stdout, /No module note matches "zzz qqq"/);

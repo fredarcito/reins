@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cli, exampleRepo, git } from './helpers.js';
+import { cli, exampleRepo, git, tempDir } from './helpers.js';
 import { CODEX_HOOKS, CURSOR_HOOKS, fitNotesIndex, mergeCodexHooks, installScript, PREPARE_STEP, withLocalSync, mergeCursorHooks, mergeSettings, migrateAdapterKey, renderNotesIndex, SETTINGS } from '../src/sync/index.js';
 
 const HOW = '- Before reading or searching the code of an area, get its notes: `npx @agentreins/cli triage "<reason>"` finds them from the task, `npx @agentreins/cli notes <path…>` from a path (the hook brings them when you read, search or edit, shell commands included)';
@@ -520,4 +521,33 @@ test('sync --local does nothing before the repo adopted sync, and goes alone', a
   assert.equal(r.stdout, '');
   assert.equal(existsSync(path.join(dir, '.claude')), false);
   assert.equal((await cli(dir, ['sync', '--local', '--check'])).code, 2);
+});
+
+test('the hooks run the installed reins, also from the worktree of `claude --worktree`, which has no node_modules', { skip: process.platform === 'win32' && 'the command is for sh' }, () => {
+  const root = path.join(tempDir({ 'my repo/node_modules/.bin/reins': '#!/bin/sh\necho "$0 $*"\n' }), 'my repo');
+  const installed = path.join(root, 'node_modules/.bin/reins');
+  chmodSync(installed, 0o755);
+  for (const project of [root, `${root}/.claude/worktrees/fix-1`, `${root}/.claude/worktrees/one/.claude/worktrees/two`]) {
+    const ran = SETTINGS.hooks.map(({ command }) => execFileSync('sh', ['-c', command], { env: { ...process.env, CLAUDE_PROJECT_DIR: project }, encoding: 'utf8' }));
+    assert.deepEqual(ran, [`${installed} notes --hook\n`, `${installed} resume --hook\n`], project);
+  }
+});
+
+test('sync replaces the hook command an older reins wrote, and keeps the hooks that are not its own', async () => {
+  const dir = repo();
+  await cli(dir, ['sync']);
+  const old = (command) => command.replace(/^"[^"]*"/, '"$CLAUDE_PROJECT_DIR"');
+  assert.notEqual(old(SETTINGS.hooks[0].command), SETTINGS.hooks[0].command);
+  for (const file of ['.claude/settings.json', '.reins/.generated.json']) {
+    const json = JSON.parse(read(dir, file), (_, value) => (typeof value === 'string' && value.includes('CLAUDE_PROJECT_DIR') ? old(value) : value));
+    if (json.hooks) json.hooks.PreToolUse.unshift({ matcher: 'Bash', hooks: [{ type: 'command', command: 'theirs' }] });
+    write(dir, file, JSON.stringify(json));
+  }
+  assert.equal((await cli(dir, ['sync', '--check'])).code, 1);
+  await cli(dir, ['sync']);
+  const { hooks } = JSON.parse(read(dir, '.claude/settings.json'));
+  const commands = (event) => hooks[event].flatMap((entry) => entry.hooks.map((hook) => hook.command));
+  assert.deepEqual(commands('PreToolUse'), ['theirs', SETTINGS.hooks[0].command]);
+  assert.deepEqual(commands('SessionStart'), [SETTINGS.hooks[1].command]);
+  assert.equal((await cli(dir, ['sync', '--check'])).code, 0);
 });

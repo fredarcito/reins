@@ -6,4 +6,5 @@ triage:
   not_counted: ["**/*.md", "**/*.{test,spec}.*", "**/*_{test,spec}.*", "{test,tests,spec,__tests__}/**", "**/{test,tests,spec,__tests__}/**"]
 agents_md: { max_lines: 45 }
 progress:  { hot_max_lines: 40 }
-notes:     { max_lines: 60 }
+# A longer note does not reach the agent at once: it arrives in pieces, over several calls.
+notes:     { max_lines: 60, max_bytes: 6000 }

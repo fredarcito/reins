@@ -292,7 +292,7 @@ Decisiones, trampas e invariantes de una o dos líneas con fecha, solo en los m�
 Llegan al agente por dos vías:
 
 - **Índice en `AGENTS.md`:** agnóstico a la herramienta, pero depende de que el agente lo siga.
-- **Hook `PreToolUse` en Claude Code** que llama a `harness notes <ruta>` y entrega la nota al editar. Sin verificar que el evento funcione así.
+- **Hook `PreToolUse` en Claude Code** que llama a `reins notes --hook` y entrega la nota al leer, buscar o editar (verificado, P1). La nota llega entera: si no cabe en una respuesta, llega en trozos con las siguientes, y solo cuenta como recibida cuando ha llegado toda (2026-12-22, ver [`decisions/2026-12-22-notes-arrive-whole.md`](decisions/2026-12-22-notes-arrive-whole.md)).
 
 Las notas con fecha envejecen, así que se prevé avisar de las que no se tocan mientras el código del módulo sí cambia. Los `wontfix` con motivo duradero de las auditorías pasan a la nota del módulo.
 

@@ -302,6 +302,21 @@ test('note-draft and note-size: for the notes of what the branch touched', () =>
   assert.ok(DOCTOR_RULES.includes('note-outdated'));
 });
 
+test('note-size counts bytes too: few long lines are still a note that does not fit in one hook answer', () => {
+  const changedFiles = ['.reins/notes/cli.md'];
+  const body = `## Purpose\nThe command line.\n\n## Map\n- ${'word '.repeat(1300)}\n\n## Traps\n- One.`;
+  const [found] = doctor({ changedFiles, notes: [note('.reins/notes/cli.md', ['packages/cli/**'], body)] }).violations;
+  assert.equal(found.rule, 'note-size');
+  assert.match(found.message, /^The note takes 6,5\d\d bytes; the limit is 6,000\. .*Its largest section: Map \(6,50\d\)\.$/);
+  assert.match(found.fix, /npx @agentreins\/cli notes new <folder>/);
+  const rulesOf = (text, config) => rules(doctor({ ...(config ? { config: parseDoctorConfig(config) } : {}), changedFiles, notes: [note('.reins/notes/cli.md', ['packages/cli/**'], text)] }));
+  assert.deepEqual(rulesOf('x'.repeat(6000)), [], 'exactly at the limit');
+  assert.deepEqual(rulesOf('x'.repeat(6001)), ['note-size']);
+  assert.deepEqual(rulesOf('é'.repeat(3001)), ['note-size'], 'an accented letter takes two bytes');
+  assert.deepEqual(rulesOf(body, 'notes: { max_bytes: 8000 }\n'), []);
+  assert.deepEqual(rulesOf(`${'x'.repeat(6001)}${'\n- y'.repeat(70)}`), ['note-size'], 'one warning, not two');
+});
+
 test('note-draft: many drafts make one warning, not one per note', () => {
   const drafts = Array.from({ length: 7 }, (_, i) => note(`.reins/notes/m${i}.md`, [`src/m${i}/**`], 'TODO: x'));
   const r = doctor({ changedFiles: drafts.map((n) => n.file), notes: drafts });

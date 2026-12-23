@@ -24,6 +24,7 @@ Scripts to rerun them: [`scripts/verify/`](../scripts/verify/). The Claude Code 
 | P10 | Other coding-agent clients consume the shared `AGENTS.md` rules and can use the reins CLI | **Unverified** | The shared workflow avoids provider APIs; client-level instruction loading still needs testing |
 | P12 | Cursor runs reins' hooks and its agent can know its session | **Pass, with gaps** (Cursor 3.29.9, 1 run) | Yes: a Cursor adapter is mostly not needed, see P12 |
 | P11 | Bash tool commands see `CLAUDE_CODE_SESSION_ID`, and it survives `--resume` / `--continue` | **Pass** (print mode) | No: per-session notebooks can rely on it, see P11 |
+| P15 | What a hook adds to the context reaches the agent whole | **Pass up to 10,000 characters**; a longer text is cut to 2,000 (Claude Code 2.1.355) | Yes: answers of at most 9,000 bytes, see P15 |
 
 ## P1. `PreToolUse` hook with per-path context — pass, with a caveat
 
@@ -139,7 +140,7 @@ Evidence:
 - The hook ran with `source` `startup`, then `resume`, then `compact` (inside the `/compact` run), then `resume`. **The `session_id` is the same before and after the compaction.**
 - After the compaction the model answered the keyword, which only the `compact` hook had delivered.
 
-Consequence: the notes hook delivered each note once per `session_id`, so after a compaction it stayed silent while the notes were gone. Fixed in phase 10 (`resume --hook` resets the session's record on `compact` and `clear`).
+Consequence: the notes hook delivered each note once per `session_id`, so after a compaction it stayed silent while the notes were gone. Fixed in phase 10 (`resume --hook` resets the session's record on `compact` and `clear`). Since 2026-12-22 the session start brings only the purpose and traps of the notes, and each whole note comes with the first file of its module (P15).
 
 Test 2 (end to end, [`scripts/verify/cc-resume.sh`](../scripts/verify/cc-resume.sh)): tarballs installed in a copy of `examples/vite-react`, `harness install`, `init`, `notes new cart`, a branch with a notebook and a change in `cart`. Haiku, 1 run each:
 - At startup, without tools, the model quoted the notebook's next step and the cart note's keyword.
@@ -288,6 +289,23 @@ Phase 0b of the PR map ([proposal](proposals/pr-map.md), section 5). 2026-11-08,
 - Light theme, a structural-change comment (new edges, violations, mutual) in a real PR, and the 65,536-character limit (the renderer caps at 60,000 and is tested with a synthetic 300-domain PR).
 - The map-skipped limit (20 structural edges) is an assumption until phase 0c.
 
+## P15. How much of a hook's text reaches the agent — cut over 10,000 characters
+
+Claude Code 2.1.355, haiku, 2026-12-22. Checked in each session's transcript (`~/.claude/projects/…/<session>.jsonl`), then by asking the model.
+
+- **The limit is exact.** `additionalContext` of 10,000 characters arrives whole; with 10,001 the agent gets a line with the path of a saved file and the first 2,000 characters. Nothing tells the agent to open that file. The same for `PreToolUse` and `SessionStart`. The output of a Bash command is cut at 30,000 characters, or at about 10,000 when the command fails; a person can change it (`BASH_MAX_OUTPUT_LENGTH`, `bashOutputMaxChars`).
+- **Subagents.** Inside one, the hook's payload carries `agent_id` and `agent_type`, with the same `session_id` as the main agent. The environment of a subagent's shell is identical to the main agent's, so a command cannot tell who runs it.
+- **Compactions.** One that comes by itself fires `SessionStart` with `source: compact`, as `/compact` does. Inside a subagent too, with its `agent_id`: only that agent's record is forgotten.
+- **Git worktrees.** For a subagent with `isolation: "worktree"`, and after `EnterWorktree`, `CLAUDE_PROJECT_DIR` is still the main checkout, while `cwd` and the paths of the call are in `.claude/worktrees/<name>/`. With `claude --worktree <name>`, `CLAUDE_PROJECT_DIR` is the worktree, which has no `node_modules`: a hook at `"$CLAUDE_PROJECT_DIR"/node_modules/…` fails at every call. `"${CLAUDE_PROJECT_DIR%%/.claude/worktrees/*}"` is the main checkout in all these cases.
+- **What runs no hook:** a file attached with `@` in the prompt. If the agent answers without a tool, it never sees the note; it arrives with its first call on that file.
+- **What stays in the context.** After `--resume`, with the transcript's times moved 3 and 30 hours back, the agent still quoted a note printed by a command, one read as a file and one given by the hook (`claude -p`, one run each).
+- **When the context arrives and when it does not.** A call a permission rule denies does not even run the hook. When the call fails (a missing file), lacks permission (`Edit`), needs an approval (`Bash`) or another hook denies it, the hook's context arrives anyway. Two parallel calls each get their own.
+- **A command can tell its output is piped:** in the Bash tool, stdout is a regular file for a plain command and a pipe under `| head`, `$(…)` or a wrapper that shortens outputs.
+
+End to end, [`scripts/verify/cc-notes.mjs`](../scripts/verify/cc-notes.mjs): eleven scenarios with the hooks `reins sync` installs (a note of 29,000 bytes, three notes for one file, session start with a long notebook, compaction with notes changed in the meantime, compaction inside a subagent, a subagent that opens the module first, a subagent in its own worktree, `claude --worktree`, eight parallel reads, a command that prints the note, the same through `| head`). **The new version passes the 34 checks; 0.30.0 fails 18.** One run each, about $0.15.
+
+**Not verified:** Codex (documented limit: about 10,000 bytes a message) and Cursor (its limit is not documented); Windows (the hook commands are POSIX); `/rewind`, which takes messages out of the context and runs no hook; the compaction of an idle interactive session and the summary on `--resume` of a long one, which should fire `SessionStart` with `compact` as the others do; whether an interactive session clears old tool results by itself (Claude Code has a text for it, "Old tool result content cleared"; none of this repo's 76 sessions has it): a note printed by a command or read as a file would go with them, one given by a hook would not.
+
 ## Still unverified
 
 Everything below is assumed, not tested. Each is a candidate for the pilot or for a script in `scripts/verify/`.
@@ -309,7 +327,7 @@ Everything below is assumed, not tested. Each is a candidate for the pilot or fo
 - The notes hook latency on large repos (it runs on every Read/Edit/Write).
 - That agents run `npx reins notes <path…>` when they read or edit code through the shell or other tools (code-graph MCP servers…), where the notes hook does not fire. The `AGENTS.md` notes block says so on its first line; untested. Proposed, not built: also hooking `Bash` and parsing file paths out of the command (fragile: pipes, globs, `sed -i`, `find -exec`; and MCP tools would still be uncovered).
 - Since 2026-12-07 `sync` writes `permissions.ask` (not `deny`) for `git commit`/`git push`: that Claude Code asks the person in default, `acceptEdits` and auto mode, and what `bypassPermissions` does with an `ask` rule, is untested. The same bypasses as `deny` (`git -c … commit`, `bash -c`) apply (P2).
-- `SessionStart` with `source: clear`, other models than haiku for the resume context, and very large notebooks or many notes (the hook output is capped at 30 files and 6 full notes, never measured in tokens).
+- `SessionStart` with `source: clear`, and other models than haiku for the resume context.
 - That agents fill the TODO lines of a drafted note and keep notes current when closing (instructions plus doctor warnings, not enforced).
 - Any behavior in Codex or Cursor, including their hooks (events, added context, deny, session id): see [`proposals/agent-adapters.md`](proposals/agent-adapters.md), whose step 1 verifies them. Not testable on the 2026-11-08 machine (no Codex; Cursor 0.47.8, older than its hooks).
 - That an agent actually stops and re-triages when the notes hook delivers the impact warning (tested only as hook output), and that the detached `reins impact --map` started by the `SessionStart` hook keeps running after the hook returns inside a real Claude Code session (checked by hand from a shell).

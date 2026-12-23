@@ -7,6 +7,7 @@ import path from 'node:path';
 import { cli, exampleRepo, git } from './helpers.js';
 import { hookResponse as notesHook } from '../src/commands/notes.js';
 import { hookResponse } from '../src/commands/resume.js';
+import { SEEN_FILE } from '../src/notes-seen.js';
 
 const write = (dir, f, text) => {
   mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
@@ -34,7 +35,7 @@ test('resume: notebook, changed files and their notes', async () => {
   assert.match(r.stdout, /picked because it is the older one-per-branch notebook\. If the request is a different task, create a new one/);
   assert.match(r.stdout, /\*\*Next step:\*\* add the select to OrderList\./);
   assert.match(r.stdout, /## Files changed on this branch \(1\)\n- src\/features\/orders\/queries\.ts/);
-  assert.match(r.stdout, /### \.reins\/notes\/orders\.md \(applies to src\/features\/orders\/\*\*\)\n## Purpose\nOrders list\./);
+  assert.match(r.stdout, /## Module notes for those files \(follow them\)\n\nNote \.reins\/notes\/orders\.md \(applies to src\/features\/orders\/\*\*\):\n## Purpose\nOrders list\.\n## Decisions\n- 2026-11-01/);
   const json = JSON.parse((await cli(dir, ['resume', '--json'], { env: { GITHUB_BASE_REF: 'main' } })).stdout);
   assert.deepEqual([json.branch, json.files, json.notes.map((n) => n.file)], ['feat/filters', ['src/features/orders/queries.ts'], ['.reins/notes/orders.md']]);
 });
@@ -265,23 +266,100 @@ test('resume: nothing to resume on a clean branch; the hook then prints nothing'
   assert.deepEqual([bad.code, bad.stdout], [0, ''], 'never breaks the session start');
 });
 
-test('resume --hook: after a compaction the notes are delivered again, by both hooks', () => {
+test('resume --hook: purpose and traps at the start, the whole note with the first file of its module, and again after a compaction', () => {
   const dir = repo();
+  write(dir, '.reins/notes/orders.md', '---\npaths: ["src/features/orders/**"]\n---\n## Purpose\nOrders list.\n## Decisions\n- 2026-11-01: queries run on the server only.\n## Traps\n- The list is cached.\n');
   const env = { GITHUB_BASE_REF: 'main' };
-  const start = JSON.parse(hookResponse(dir, { session_id: 's1', hook_event_name: 'SessionStart', source: 'startup' }, env));
-  assert.equal(start.hookSpecificOutput.hookEventName, 'SessionStart');
-  assert.match(start.hookSpecificOutput.additionalContext, /Next step:\*\* add the select/);
-  assert.match(start.hookSpecificOutput.additionalContext, /queries run on the server only/);
+  const start = (source, session = 's1') => JSON.parse(hookResponse(dir, { session_id: session, hook_event_name: 'SessionStart', source }, env)).hookSpecificOutput;
+  const read = (session, agent) => notesHook(dir, { session_id: session, ...(agent ? { agent_id: agent } : {}), hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: path.join(dir, 'src/features/orders/OrderList.tsx') } });
 
-  const read = (session) => notesHook(dir, { session_id: session, hook_event_name: 'PreToolUse', tool_input: { file_path: path.join(dir, 'src/features/orders/OrderList.tsx') } });
-  assert.equal(read('s1'), null, 'the session start already delivered the note');
+  const first = start('startup');
+  assert.equal(first.hookEventName, 'SessionStart');
+  assert.match(first.additionalContext, /Next step:\*\* add the select/);
+  assert.match(first.additionalContext, /### \.reins\/notes\/orders\.md \(applies to src\/features\/orders\/\*\*\)\n## Purpose\nOrders list\.\n\n## Traps\n- The list is cached\./);
+  assert.doesNotMatch(first.additionalContext, /queries run on the server only/, 'only purpose and traps');
+  assert.match(read('s1') ?? '', /queries run on the server only/, 'the start gave a part of the note, so the whole one still arrives');
+  assert.equal(read('s1'), null, 'once');
+  assert.match(read('s1', 'explorer') ?? '', /queries run on the server only/);
 
-  const compacted = JSON.parse(hookResponse(dir, { session_id: 's1', hook_event_name: 'SessionStart', source: 'compact' }, env));
-  assert.match(compacted.hookSpecificOutput.additionalContext, /Next step:\*\* add the select/);
-  assert.match(compacted.hookSpecificOutput.additionalContext, /queries run on the server only/, 'notes come back after a compaction');
-  assert.equal(read('s1'), null, 'and the read hook does not repeat them right after');
+  assert.match(start('compact').additionalContext, /Next step:\*\* add the select[\s\S]*The list is cached/);
+  assert.match(read('s1') ?? '', /queries run on the server only/, 'the compaction emptied the context');
+  assert.match(read('s1', 'explorer') ?? '', /queries run on the server only/, 'in doubt, its subagents get it again too');
+  start('clear');
+  assert.match(read('s1') ?? '', /queries run on the server only/);
+  assert.match(read('s2') ?? '', /queries run on the server only/);
+  start('compact');
+  assert.equal(read('s2'), null, 'another session keeps its record');
+});
 
-  write(dir, '.reins/progress/.notes-seen.json', JSON.stringify({ s1: ['.reins/notes/orders.md'] }));
-  const notesOnlyByRead = JSON.parse(hookResponse(dir, { session_id: 's1', source: 'compact' }, env)).hookSpecificOutput.additionalContext;
-  assert.match(notesOnlyByRead, /queries run on the server only/, 'a note first seen through a Read also comes back after a compaction');
+/** A task as big as they get: a long notebook, many files, other tasks and modules whose notes are near the limit. */
+function hugeTask() {
+  const dir = repo();
+  const line = (name, index) => `- [[${name}-${index}]] ${'word '.repeat(20)}`;
+  for (let area = 0; area < 12; area++) {
+    const traps = Array.from({ length: 12 }, (_, index) => line(`trap${area}`, index)).join('\n');
+    const decisions = Array.from({ length: 30 }, (_, index) => line(`decision${area}`, index)).join('\n');
+    write(dir, `.reins/notes/area${area}.md`, `---\npaths: ["src/area${area}/**"]\n---\n## Purpose\nArea ${area}.\n\n## Traps\n${traps}\n\n## Decisions\n${decisions}\n`);
+    // area 11 is the one with most changes
+    for (let file = 0; file <= area; file++) write(dir, `src/area${area}/${'long-name-'.repeat(8)}${file}.ts`, 'export const a = 1;\n');
+  }
+  for (let task = 0; task < 9; task++) {
+    write(dir, notebookFile('feat/filters', `other-${task}`), `# feat/filters · task: other-${task} · session: someone · status: open · updated: 2026-11-0${task + 1}\n**Goal:** ${'a goal that goes on '.repeat(60)}\n- [~] ${'an item that goes on '.repeat(60)}\n**Next step:** x.\n`);
+  }
+  const items = Array.from({ length: 34 }, (_, index) => `- [${index < 28 ? 'x' : ' '}] item ${index} ${'and its long story '.repeat(30)}`).join('\n');
+  write(dir, notebookFile('feat/filters', 'mine'), `# feat/filters · task: mine · session: s1 · status: open · updated: 2026-11-04\n**Goal:** MY GOAL.\n${items}\n- [~] IN PROGRESS NOW\n**Next step:** THE NEXT STEP.\n`);
+  return dir;
+}
+
+test('resume --hook: whatever the size of the task, it fits, and keeps what is needed to go on', () => {
+  const dir = hugeTask();
+  const env = { GITHUB_BASE_REF: 'main' };
+  const text = JSON.parse(hookResponse(dir, { session_id: 's1', source: 'compact' }, env)).hookSpecificOutput.additionalContext;
+  assert.ok(Buffer.byteLength(text) <= 9000, `${Buffer.byteLength(text)} bytes`);
+  assert.ok(Buffer.byteLength(text) > 7000, 'and uses the room it has');
+  for (const kept of [/^Context to resume the work on branch feat\/filters/, /MY GOAL/, /IN PROGRESS NOW/, /THE NEXT STEP/, /## Other open tasks on this branch/, /- … and 5 more/, /## Files changed on this branch \(\d+\)/, /- … and \d+ more/]) assert.match(text, kept);
+  assert.match(text, /\(\d+ lines left out or cut to fit, finished items first\. The whole notebook: \.reins\/progress\/feat-filters\/mine\/notebook\.md\)/);
+  assert.match(text, /Module notes that arrive when you open a file of their module: \.reins\/notes\/area\d+\.md, /, 'the notes without room are named');
+  assert.doesNotMatch(text, /\[\[decision/);
+  assert.equal(existsSync(path.join(dir, SEEN_FILE)), false, 'nothing here counts as a note received');
+  const opened = notesHook(dir, { session_id: 's1', tool_name: 'Read', tool_input: { file_path: path.join(dir, 'src/area11/x.ts') } });
+  assert.match(opened ?? '', /\[\[decision11-29\]\]/, 'the whole note comes with the first file of the module');
+});
+
+test('resume --hook: the traps of the modules with most changes come first', () => {
+  const dir = repo();
+  for (const [name, files] of [['a-few', 1], ['many', 4], ['some', 2]]) {
+    write(dir, `.reins/notes/${name}.md`, `---\npaths: ["src/${name}/**"]\n---\n## Purpose\n${name}.\n\n## Traps\n- ${'x'.repeat(2500)}\n`);
+    for (let file = 0; file < files; file++) write(dir, `src/${name}/${file}.ts`, '1\n');
+  }
+  const text = JSON.parse(hookResponse(dir, { session_id: 's1', source: 'startup' }, { GITHUB_BASE_REF: 'main' })).hookSpecificOutput.additionalContext;
+  assert.deepEqual(text.match(/^### \S+/gm), ['### .reins/notes/many.md', '### .reins/notes/some.md', '### .reins/notes/orders.md']);
+  assert.match(text, /Module notes that arrive when you open a file of their module: \.reins\/notes\/a-few\.md\.$/);
+});
+
+test('resume in an agent shell: whole notes within what its client shows; in a terminal, everything', async () => {
+  const dir = hugeTask();
+  const run = (env, piped = false) => cli(dir, ['resume'], { env: { GITHUB_BASE_REF: 'main', ...env }, piped });
+  const agent = (await run({ CLAUDE_CODE_SESSION_ID: 's1' })).stdout;
+  assert.ok(Buffer.byteLength(agent) <= 25_000, `${Buffer.byteLength(agent)} bytes`);
+  assert.match(agent, /## Module notes for those files \(follow them\)\n\nNote \.reins\/notes\/area11\.md \(applies to src\/area11\/\*\*\):\n## Purpose/);
+  assert.match(agent, /THE NEXT STEP/);
+  const person = (await run({})).stdout;
+  assert.ok(person.includes('a goal that goes on '.repeat(60).trim()), 'the whole goal of each task');
+  assert.equal(new Set(person.match(/\[\[decision\d+-\d+\]\]/g)).size, 6 * 30, 'six whole notes, the others by name');
+  assert.match(person, /Also read: \.reins\/notes\/area5\.md, /);
+});
+
+test('resume --hook after a compaction forgets what the session received even when nothing else works', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'reins-no-commits-'));
+  git(dir, 'init', '-q'); // no commit yet: git can't name the branch
+  write(dir, SEEN_FILE, JSON.stringify({ s1: ['.reins/notes/a.md'], 's1/agent': ['.reins/notes/a.md'], s2: ['.reins/notes/a.md'] }));
+  const hook = (source, more = {}) => cli(dir, ['resume', '--hook'], { stdin: JSON.stringify({ session_id: 's1', source, ...more }) });
+  const seen = () => Object.keys(JSON.parse(readFileSync(path.join(dir, SEEN_FILE), 'utf8')));
+  assert.equal((await hook('startup')).code, 0);
+  assert.deepEqual(seen(), ['s1', 's1/agent', 's2']);
+  await hook('compact', { agent_id: 'agent' });
+  assert.deepEqual(seen(), ['s1', 's2'], 'a subagent that was compacted: only its own');
+  assert.equal((await hook('compact')).code, 0);
+  assert.deepEqual(seen(), ['s2']);
 });

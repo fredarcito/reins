@@ -56,6 +56,8 @@ Cart state and totals for the checkout.
 - `clear()` keeps the coupon on purpose: the coupon belongs to the session, not to the cart.
 ```
 
+The note arrives whole, once per agent (a subagent gets its own). One too long for a single message comes in pieces with the next calls, traps first ([how](commands.md#reins-sync-reins-notes-reins-scope-reins-impact-reins-resume)). Short notes are better: keep each one under 60 lines and 6,000 bytes, and give a big module one note per part (below).
+
 **What goes in each section.** A note is for someone who has never seen the module and has to change it safely today. If the code already says something clearly, it doesn't go in the note.
 
 | Section | What it is | Example | Doesn't belong |
@@ -69,7 +71,7 @@ Cart state and totals for the checkout.
 
 A **decision** answers "why is it like this?"; a **trap** warns "careful: this looks wrong, and it isn't". When a decision is reversed, update or delete its line: an outdated note is worse than none.
 
-**A conversation gets compacted.** Claude Code fires the `SessionStart` hook with `compact`; `reins resume --hook` puts back the session's task notebook, the files the task changed and their module notes. Verified with Claude Code: after a compaction the model quoted a notebook and a note that had changed on disk in the meantime ([details](VERIFIED.md#p9-sessionstart-hook-after-a-compaction--pass)). Other agents get the same text with `npx @agentreins/cli resume`.
+**A conversation gets compacted.** Claude Code fires the `SessionStart` hook with `compact`; `reins resume --hook` puts back the session's task notebook, the files the task changed, and the purpose and traps of their modules; the rest of each note comes back when the agent opens a file there. Verified with Claude Code: after a compaction the model quoted a notebook and a note that had changed on disk in the meantime ([details](VERIFIED.md#p9-sessionstart-hook-after-a-compaction--pass)). Other agents get the same text with `npx @agentreins/cli resume`.
 
 **Several tasks on one branch.** Talk normally. To work in parallel, open another session and tell it which part is its own ("you do the CSS, the other session is on the JS"). Each task gets its own notebook, so the agents keep the books for you:
 
