@@ -76,9 +76,9 @@ Cart state and totals for the checkout.
   <h2>How the knowledge reaches the agent</h2>
   <ul>
     <li><strong>Starting a task:</strong> the agent runs <code>reins triage "&lt;the request&gt;"</code>, which matches the request against the notes and prints the likely areas with their notes, before it explores the code.</li>
-    <li><strong>Opening a file (Claude Code):</strong> a hook hands over the note of that file's area before the edit.</li>
-    <li><strong>New session, <code>/clear</code> or compaction (Claude Code):</strong> the task's notebook, the files it changed and their notes come back by themselves.</li>
-    <li><strong>Any other agent (Codex, Cursor…):</strong> <code>AGENTS.md</code> lists the notes by path, and <code>reins resume</code> prints the same context as the hook.</li>
+    <li><strong>Opening a file (Claude Code, Codex and Cursor):</strong> a hook hands over the note of that file's area before the edit.</li>
+    <li><strong>New session, <code>/clear</code> or compaction (Claude Code and Codex):</strong> the task's notebook, the files it changed and their notes come back by themselves.</li>
+    <li><strong>Any other agent:</strong> <code>AGENTS.md</code> lists the notes by path, and <code>reins resume</code> prints the same context as the hook.</li>
   </ul>
 
   <h2>Keeping the notes true</h2>
@@ -91,7 +91,7 @@ Cart state and totals for the checkout.
 
   <h2>Frequently asked questions</h2>
   <h3>Does it work with agents other than Claude Code?</h3>
-  <p>Yes. The notes are plain Markdown and <code>AGENTS.md</code> indexes them, so Codex, Cursor or any agent that reads the repo can use them. Claude Code also gets automatic delivery through hooks.</p>
+  <p>Yes. The notes are plain Markdown and <code>AGENTS.md</code> indexes them, so Codex, Cursor or any agent that reads the repo can use them. Claude Code, Codex and Cursor also get them automatically, through hooks.</p>
   <h3>Is my code sent anywhere?</h3>
   <p>No. reins is a Node CLI and files in your repo: no service, no account, no telemetry. The optional AI review of pull requests uses your own provider key.</p>
   <h3>Which stacks are supported?</h3>

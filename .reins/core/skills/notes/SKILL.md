@@ -26,7 +26,7 @@ A note is for someone who has never seen the module and has to change it safely 
 
 Notes that are no longer true are worse than none. Check them against the code; this costs tokens, so only do the ones asked for.
 
-1. Pick the notes: the ones the person named, or the top of `npx @agentreins/cli notes stale` (5 by default), plus any note `npx @agentreins/cli doctor` reports as `note-dead-paths` or `note-dead-refs`.
+1. Pick the notes: the ones the person named, or the top of `npx @agentreins/cli notes stale --limit 5`, plus any note `npx @agentreins/cli doctor` reports as `note-dead-paths` or `note-dead-refs`.
 2. For each note:
    - **Paths:** if a glob matches no file, find where the module went (`git log --follow`, search by name) and fix `paths`; if the module is gone, say so and propose deleting the note. Don't delete it yourself.
    - **Names:** fix files and folders that were renamed or moved; remove lines about what no longer exists.

@@ -18,7 +18,7 @@ description: Review the architecture plan in .reins/architecture.yml against the
    - **Route folders left out** (listed in `init-report.md`): `init` drops one-file routes that own no folder, but several of them can be one flow (`signIn`, `resetPassword`, `acceptInvite`… → `auth`). Group the ones that share what they import (the same API module, forms or components) into one domain with several paths; leave app shell (guards, layouts, maintenance pages) outside every domain.
    - **Generated code, fixtures, stories:** candidates for `ignore:`.
    - **`allow:` entries** whose reason no longer holds, and a baseline that isn't shrinking.
-3. What the file accepts: `version`, `adapter`, `preset`, `ignore` (globs left out of the analysis), `layers`, `domains`, `rules`, `allow` (with a `reason`). Unknown keys are errors. Full reference: https://github.com/fredarcito/reins/blob/main/docs/architecture-yml.md
+3. What the file accepts: `version`, `adapters` (a list), `preset`, `base` (the branch tasks start from), `ignore` (globs left out of the analysis), `layers`, `domains`, `rules`, `allow` (with a `reason`). Unknown keys are errors. Full reference: https://github.com/fredarcito/reins/blob/main/docs/architecture-yml.md
 4. Rules for proposals:
    - An existing violation stays in the **baseline** by default: it is debt to fix later. Propose `allow:` only when the person says it is a decision, with their reason, never one you make up.
    - Never reorder layers, widen globs or add exceptions just to make `reins check` pass.
