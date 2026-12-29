@@ -125,9 +125,9 @@ adapter-js parses each requested file with the TypeScript parser (no type checki
 
 `reins review --map` compares the branch with its merge base, so it needs the graph of **another commit**. The CLI checks that commit out in a `git worktree` (`.reins/tmp/pr-map-base-<pid>/`, removed afterwards) and calls the **already loaded** adapter's `graph()` on it (the adapter is never resolved again inside the checkout). A fresh checkout has no installed dependencies, and for a language where resolution depends on them the base graph would differ from the head's for reasons that have nothing to do with the PR.
 
-`reins check --staged` needs the graph of **what is staged**. When some file is different on disk, the CLI writes git's index to a temporary folder and calls `graph()` there.
+`reins check --staged` needs the graph of **what is staged**. When some file is different on disk, or in a git worktree without packages of its own, the CLI writes git's index to a temporary folder and calls `graph()` there.
 
-`prepareCheckout(checkoutDir, repoRoot)` is optional. When the adapter has it, the CLI calls it after creating the copy and before `graph()`. It makes the checkout analyzable **without installing anything**, and returns `{ warnings: string[] }` (what could not be prepared; the CLI prints them). It must not touch `repoRoot`.
+`prepareCheckout(checkoutDir, repoRoot)` is optional. When the adapter has it, the CLI calls it after creating the copy and before `graph()`. It makes the checkout analyzable **without installing anything**, and returns `{ warnings: string[] }` (what could not be prepared; the CLI prints them). It must not touch `repoRoot`. For what is staged in a git worktree without packages the CLI calls it twice: with the worktree, whose generated files are of that branch, and then with the main checkout, which has the packages. So it must keep what the copy already has.
 
 In the staged copy the CLI then links what the index doesn't have (code git ignores, files nobody staged, submodules), so a real path may lead outside `repoPath`. `graph()` must return the name the file has in the repo: the JS adapter gives a file reached through such a link the link's name, and treats any other file outside as a package.
 

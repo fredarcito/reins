@@ -12,9 +12,9 @@ Agent definitions live in `.reins/agents/<name>.md` as plain Markdown. They are 
    - **When it is used:** which task or moment (large tasks only? at the end? on request?).
    - **What it returns:** a list of findings, a plan, a report file…
    - **What it may do:** read-only, or can it edit files? Default to read-only.
-2. Check it doesn't exist already: `ls .reins/agents/`. If an existing agent almost fits, propose changing it instead.
-3. Pick the name: short, kebab-case, a role (`tester`, `migration-planner`), unique in `.reins/agents/`.
-4. Write `.reins/agents/<name>.md` with this shape (see `.reins/agents/reviewer.md` and `explorer.md`):
+2. Check it doesn't exist already: `ls .reins/agents/ .reins/core/agents/` (the team's, and the ones reins brings). If an existing agent almost fits, propose changing it instead.
+3. Pick the name: short, kebab-case, a role (`tester`, `migration-planner`), unique in both folders: a team agent with the name of one of reins' replaces it.
+4. Write `.reins/agents/<name>.md` with this shape (see `.reins/core/agents/reviewer.md` and `explorer.md`):
    ```markdown
    ---
    name: <name>

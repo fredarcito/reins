@@ -24,6 +24,7 @@ Then commit what it changed, with the new file `.reins/hooks/run.sh`. Two things
 
 - **Where reins is not installed, the notes hook no longer fails on every call.** The agent gets one message when the session starts, in Claude Code and in Codex.
 - **A `.codex/` folder that is only on your machine no longer turns Codex on for the team.** Only one that git has does, or `npx @agentreins/cli sync --codex`. A repo where an older reins saved Codex as off stays off, and `sync` says how to turn it on.
+- The skills that create an agent, review the plan and review the notes named a wrong folder, key and number.
 - `sync --skip-codex` takes reins' hooks out of `.codex/hooks.json` and says what it changed.
 
 ### AI review
