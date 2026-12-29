@@ -210,6 +210,12 @@ test('workflow template: a draft marked ready for review triggers the run (the A
   assert.deepEqual(parse(text).on.pull_request.types, ['opened', 'synchronize', 'reopened', 'ready_for_review']);
 });
 
+test('the failure note\'s step runs after a review step that failed, and only then', () => {
+  const workflow = readFileSync(new URL('../../../templates/.github/workflows/reins.yml', import.meta.url), 'utf8');
+  assert.match(workflow, /- name: AI review failure note\n +if: "!cancelled\(\) && steps\.ai-review\.outcome == 'failure'"/);
+  assert.match(workflow, /- name: AI review\n(?: +(?!- ).*\n)*? +id: ai-review\n/);
+});
+
 test('AI review step: the failure note never replaces a summary it could not read, nor a summary just written', { skip: !hasJq && 'jq is not installed' }, () => {
   const unread = setup();
   writeFileSync(path.join(unread.fake, 'previous-fail'), '');

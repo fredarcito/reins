@@ -81,7 +81,10 @@ export async function analyze(root, adapterOpts, over = {}) {
   }
   const problems = [];
   if (folder !== root) {
-    for (const { adapter } of loaded) problems.push(...((await adapter.prepareCheckout?.(folder, installedCheckout(root)))?.warnings ?? []));
+    // this checkout first: what a tool generated here (aliases) is of this branch. What it lacks comes from where the packages are
+    for (const source of new Set([root, installedCheckout(root)])) {
+      for (const { adapter } of loaded) problems.push(...((await adapter.prepareCheckout?.(folder, source))?.warnings ?? []));
+    }
     problems.push(...linkMissing(root, folder, over.entries ?? []));
   }
   const analysis = await analyzeWith(folder, loaded, config, otherCheckouts);

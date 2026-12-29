@@ -177,7 +177,7 @@ Test 2 (end to end, [`scripts/verify/cc-resume.sh`](../scripts/verify/cc-resume.
   - npm 11.12.1, Vite JS example without `typescript`: works without overrides (the directly installed core satisfies the CLI's range; an override there fails with `EOVERRIDE`). `init`, `check` and `check --files` with a new violation (exit 1) as expected.
 - **dependency-cruiser finds the repo's `typescript` under pnpm — pass** (the phase 3 open question): with the tarball install above, TS files were analyzed (4 violations found). The adapter's guard would have stopped otherwise.
 - **Symlinked working folders — bug found and fixed.** `git rev-parse --show-toplevel` returns the real path; macOS temp folders are symlinks (`/var` → `/private/var`), so `--files` produced wrong paths. The CLI now resolves real paths.
-- **Unverified:** `init`/`check` duration on large repos (the examples take well under a second; the whole graph is computed even with `--files`), Windows paths.
+- **Unverified:** `init` with yarn (classic and berry/PnP), `init`/`check` duration on large repos (the examples take well under a second; the whole graph is computed even with `--files`), Windows paths.
 
 ## Phase 5 notes
 
@@ -471,6 +471,7 @@ Node 22.21.1 and 18.17, macOS, in a small script without reins, and then in a re
 
 ## The review workflow of 2026-12-29
 
+- **Run in GitHub (this repo's PR #20):** the whole job with the new action versions, and a review that ends well, whose failure step is skipped.
 - **Run with a fake `gh`, not in GitHub:** the "AI review failure note" step, and the removal of a second summary.
 - **Read in the source of GitHub's runner, not run:** a step stopped by `timeout-minutes` ends as `failure`; one stopped with its job, as `cancelled`.
 - **Read in their `action.yml`, not run:** `actions/checkout@v7`, `actions/setup-node@v7`, `actions/cache@v6` and `pnpm/action-setup@v6` run on Node 24. checkout's readme asks for runner 2.327.1 or later.
@@ -481,6 +482,6 @@ The two scripts with real sessions, run again because the hooks now go through `
 
 ## Every package manager (2026-12-29)
 
-[`scripts/verify/package-managers.sh`](../scripts/verify/package-managers.sh), macOS, Node 22.21.1, a real install of the packed packages in a folder with a space: **npm, pnpm 11, bun 1.3.1 (hoisted and isolated), Yarn 1, and Yarn 4 with `node_modules` and with Plug'n'Play all pass.** Each one runs `check` and `check --staged` through a pipe, a commit, the notes and session start commands of both agents as `sync` wrote them, and the same from a git worktree with no packages, where a commit that breaks a layer is stopped.
+[`scripts/verify/package-managers.sh`](../scripts/verify/package-managers.sh), macOS, Node 22.21.1, a real install of the packed packages in a folder with a space: **npm, pnpm 11, bun 1.3.1 (hoisted and isolated), Yarn 1, and Yarn 4 with `node_modules` and with Plug'n'Play all pass.** Each one runs `check` and `check --staged` through a pipe, a commit, the notes and session start commands of both agents as `sync` wrote them, and the hooks and a commit again from a git worktree with no packages, where one that breaks a layer is stopped.
 
 - **Unverified:** Windows; Yarn Plug'n'Play in a monorepo, and with its cache in git; `review --map` with it, which still warns that it can't build the base.

@@ -347,7 +347,7 @@ test('codex: a .codex/ folder that comes after the first sync turns the hooks on
   assert.equal(saved().adapters.codex, false, 'without a .codex/ folder there is nothing to ask');
   write(old, '.codex/config.toml', '');
   git(old, 'add', '.codex');
-  assert.match((await cli(old, ['sync'])).stdout, /The Codex hooks are off because an older reins saved it.*sync --codex.*--skip-codex/);
+  assert.match((await cli(old, ['sync'])).stdout, /An older reins saved Codex as off.*sync --codex.*--skip-codex/);
   assert.equal(existsSync(path.join(old, '.codex/hooks.json')), false);
   assert.equal((await cli(old, ['sync', '--check'])).code, 0);
   await cli(old, ['sync', '--codex']);

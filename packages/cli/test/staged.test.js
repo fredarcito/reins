@@ -484,6 +484,22 @@ test('check and check --staged give the same answer to a pipe, a socket and a fi
   }
 });
 
+test('git commit in a worktree without packages: the aliases a tool generated there win over the main checkout\'s', () => {
+  const dir = repoWithHook();
+  write(dir, '.gitignore', 'node_modules\n.nuxt\n');
+  write(dir, 'tsconfig.json', '{ "extends": "./.nuxt/tsconfig.json" }');
+  const generated = (target) => JSON.stringify({ compilerOptions: { paths: { '#kit/*': [`../src/${target}/*`] } } });
+  write(dir, '.nuxt/tsconfig.json', generated('data'));
+  git(dir, 'add', '-A');
+  assert.ok(commit(dir).done);
+  const tree = `${dir}-aliases`;
+  git(dir, 'worktree', 'add', '-q', tree, '-b', 'aliases');
+  write(tree, '.nuxt/tsconfig.json', generated('ui'));
+  write(tree, 'src/data/rows.js', "import '#kit/Page.js';\n");
+  git(tree, 'add', 'src');
+  assertBlocked(commit(tree));
+});
+
 test('git commit in a worktree where nobody installed the packages: the hook uses the ones of the main checkout, wherever it is', () => {
   const dir = repoWithHook();
   asPnpm(dir);

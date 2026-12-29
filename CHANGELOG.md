@@ -28,7 +28,7 @@ Then commit what it changed, with the new file `.reins/hooks/run.sh`. Two things
 
 ### AI review
 
-- **What the review could not confirm is never major.** It is listed as minor, with what to check.
+- **A finding the review checked and could not confirm is no longer major.** It is listed as minor, with what to check.
 - **`install --review` updates the steps that an older reins wrote,** with your key. Steps your team edited are kept, and it says so.
 - A review that runs out of time also leaves its "review failed" note, and a second summary comment is removed.
 - The workflow uses the versions of GitHub's actions that run on Node 24. In a workflow you already have, `install` and `install --review` name the ones to change. Runners of your own need version 2.327.1 or later.

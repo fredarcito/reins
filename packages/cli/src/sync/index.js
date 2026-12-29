@@ -886,7 +886,7 @@ export function sync(root, opts = {}) {
       }
     }
   } else if (keptOff && isShared('.codex')) {
-    warnings.push('The Codex hooks are off because an older reins saved it, and this repo has a .codex/ folder. Run `npx @agentreins/cli sync --codex` to turn them on, or `--skip-codex` to keep them off without this message.');
+    warnings.push('An older reins saved Codex as off, and this repo has a .codex/ folder: its hooks are left as they are, without the ones of this version. Run `npx @agentreins/cli sync --codex` to add them, or `--skip-codex` to take out any of reins and stop this message.');
   } else if (!chosen && !keptOff && !useCodex && existsSync(path.join(root, '.codex'))) {
     warnings.push('.codex/ is only on this machine (git does not have it), so the Codex hooks were not set up for the repo. If the team uses Codex, run `npx @agentreins/cli sync --codex`.');
   }
