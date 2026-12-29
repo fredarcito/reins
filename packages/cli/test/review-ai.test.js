@@ -9,7 +9,7 @@ import { cli, git, tempDir } from './helpers.js';
 import { parseReviewConfig } from '../src/review/config.js';
 import { hashFileDiff, parseMarker, planRange, renderMarker, splitDiff, unquoteGitPath } from '../src/review/marker.js';
 import { OPENCODE_CONFIG, describeError, parseEvents } from '../src/review/opencode.js';
-import { extractJson, findInstructions, findingId, overviewOf, singleInstructions, stablePrefix, validateFindings, verifyInstructions } from '../src/review/passes.js';
+import { asKnown, extractJson, findInstructions, findingId, overviewOf, singleInstructions, stablePrefix, validateFindings, verifyInstructions } from '../src/review/passes.js';
 import { ASSETS_URL, blocks, renderFindingsList, renderSummary, neutralize, themedImage, usageLine } from '../src/review/render.js';
 import { hunksOf, inlinePlan, placeAnchor } from '../src/review/inline.js';
 import { budgetDiff } from '../src/review/run.js';
@@ -711,8 +711,9 @@ test('install --review: config for the provider and the step added to an existin
   assert.match(text, /\n# trailing comment\n$/);
   const wf = parse(text);
   assert.equal(wf.jobs.lint.steps.length, 1);
-  const step = wf.jobs.reins.steps.at(-1);
+  const step = wf.jobs.reins.steps.at(-2);
   assert.equal(step.name, 'AI review');
+  assert.equal(wf.jobs.reins.steps.at(-1).name, 'AI review failure note');
   assert.equal(step.env.GOOGLE_GENERATIVE_AI_API_KEY, '${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}');
   assert.equal(step.env.ANTHROPIC_API_KEY, undefined);
   assert.match(step.run, /npx @agentreins\/cli review "\$@"/);
@@ -722,7 +723,7 @@ test('install --review: config for the provider and the step added to an existin
 
   const again = await cli(dir, ['install', '--review']);
   assert.match(again.stdout, /config\.yml already exists \(kept\)/);
-  assert.match(again.stdout, /already has the "AI review" step \(kept\)/);
+  assert.match(again.stdout, /already has the "AI review" step \((?:kept|up to date)\)/);
   assert.doesNotMatch(again.stdout, /predates the reins-resolve job/);
   writeFileSync(path.join(dir, '.github/workflows/reins.yml'), text.slice(0, text.indexOf('\n\n  # AI review threads')) + '\n');
   assert.match((await cli(dir, ['install', '--review'])).stdout, /step predates the reins-resolve job that resolves the threads of fixed findings; delete the step/, 'an older step is told to update');
@@ -743,14 +744,14 @@ test('install --review: config for the provider and the step added to an existin
   const reinstalled = readFileSync(path.join(dir, '.github/workflows/reins.yml'), 'utf8');
   assert.equal(reinstalled.match(/resolve: \$\{\{ steps\.ai-review\.outputs\.resolve \}\}/g).length, 1, 'the output line is not written twice');
   assert.equal(reinstalled.match(/^ {2}reins-resolve:$/gm).length, 1, 'the resolve job is not written twice');
-  assert.equal(parse(reinstalled).jobs.reins.steps.at(-1).env.REINS_REVIEW, '${{ vars.REINS_REVIEW }}');
+  assert.equal(parse(reinstalled).jobs.reins.steps.at(-2).env.REINS_REVIEW, '${{ vars.REINS_REVIEW }}');
   writeFileSync(path.join(dir, '.github/workflows/reins.yml'), text);
   // opencode from the Actions cache: the steps that restore it come before the review step, which uses what they left
   const tools = wf.jobs.reins.steps.filter((s) => s.name?.startsWith('AI review tools'));
   assert.deepEqual(tools.map((s) => s.name), ['AI review tools', 'AI review tools cache', 'AI review tools install']);
   assert.ok(tools.every((s) => s['continue-on-error'] === true), 'a cache or install failure never fails the job');
   assert.match(tools[0].if, /github\.event_name == 'push'/, 'pushes to the main branch fill the cache every PR reads');
-  assert.equal(tools[1].uses, 'actions/cache@v4');
+  assert.equal(tools[1].uses, 'actions/cache@v6');
   assert.match(tools[1].with.key, /steps\.reins-opencode\.outputs\.version/);
   assert.doesNotMatch(tools[2].run, /\$\{\{/, 'the version reaches the script through env');
   assert.match(step.run, /npm i -g --prefix "\$fresh" "opencode-ai@\$version"/, 'the review step installs it itself when the cache does not have that version');
@@ -811,7 +812,7 @@ test('install --review: config for the provider and the step added to an existin
   assert.equal(readFileSync(path.join(dir, '.github/workflows/reins.yml'), 'utf8'), text);
   writeFileSync(path.join(dir, '.github/workflows/reins.yml'), own); // the step removed, the google config kept
   assert.equal((await cli(dir, ['install', '--review'])).code, 0);
-  const readded = parse(readFileSync(path.join(dir, '.github/workflows/reins.yml'), 'utf8')).jobs.reins.steps.at(-1);
+  const readded = parse(readFileSync(path.join(dir, '.github/workflows/reins.yml'), 'utf8')).jobs.reins.steps.at(-2);
   assert.equal(readded.env.GOOGLE_GENERATIVE_AI_API_KEY, '${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}', 'the key of the kept config, not the default provider');
   assert.equal(readded.env.ANTHROPIC_API_KEY, undefined);
   writeFileSync(path.join(dir, '.github/workflows/reins.yml'), text);
@@ -827,7 +828,7 @@ test('install --review: the step goes to the job that runs the check, whichever 
     const own = ['name: ci', 'on: [pull_request]', 'jobs:', ...job('lint', 'npm run lint'), ...job('architecture', command), ''].join('\n');
     const { jobs } = parse(addReviewStep(own, 'anthropic').text);
     assert.equal(jobs.lint.steps.length, 1, command);
-    assert.equal(jobs.architecture.steps.at(-1).name, 'AI review', command);
+    assert.equal(jobs.architecture.steps.at(-2).name, 'AI review', command);
   }
 });
 
@@ -886,7 +887,7 @@ test('install --review --provider openai after install: the template step gets t
   // a step a person already changed is left alone
   writeFileSync(workflow, after);
   const custom = await cli(dir, ['install', '--review', '--provider', 'openai']);
-  assert.match(custom.stdout, /already has the "AI review" step \(kept\)/);
+  assert.match(custom.stdout, /already has the "AI review" step \((?:kept|up to date)\)/);
   assert.equal(readFileSync(workflow, 'utf8'), after);
 });
 
@@ -937,7 +938,7 @@ test('install --review --model: model and key variable from models.dev, closest 
   assert.match(switched.stdout, /mapped DASHSCOPE_API_KEY in the "AI review" step/);
   assert.equal(readFileSync(configFile, 'utf8'), configBefore.replaceAll('deepseek/deepseek-v4-flash', 'alibaba/qwen4-max'), 'every other setting stays');
   assert.equal(readFileSync(workflow, 'utf8'), workflowBefore.replace('DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}', 'DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}').replace("secrets.DEEPSEEK_API_KEY != ''", "secrets.DASHSCOPE_API_KEY != ''"));
-  assert.match((await cli(dir, ['install', '--review', '--model', 'alibaba/qwen4-max'], { fetch })).stdout, /already exists \(kept\)[\s\S]*already has the "AI review" step \(kept\)/, 'the same model again changes nothing');
+  assert.match((await cli(dir, ['install', '--review', '--model', 'alibaba/qwen4-max'], { fetch })).stdout, /already exists \(kept\)[\s\S]*already has the "AI review" step \((?:kept|up to date)\)/, 'the same model again changes nothing');
   writeFileSync(configFile, readFileSync(configFile, 'utf8').replace(/^( {2}verify: *)\S+/m, '$1deepseek/deepseek-v4-flash'));
   assert.match((await cli(dir, ['install', '--review', '--model', 'alibaba/qwen4-max'], { fetch })).stdout, /switched the models/, 'a verify model from another provider is switched too');
   assert.match(readFileSync(configFile, 'utf8'), /^ {2}verify: alibaba\/qwen4-max/m);
@@ -1210,4 +1211,24 @@ test('install --review: ready_for_review joins the pull_request trigger in every
   assert.equal(listed.text, null);
   assert.match(listed.note, /give it `types: \[opened, synchronize, reopened, ready_for_review\]`/);
   assert.match(withReadyTrigger('on: pull_request\njobs: {}\n').note, /shape reins does not edit/);
+});
+
+test('major means confirmed: what the review could not confirm is minor, says what to check, and closes a thread an older reins opened', () => {
+  const files = new Set(['a.js']);
+  const raw = [
+    { file: 'a.js', line: 1, kind: 'bug', title: 'maybe', severity: 'major', status: 'plausible', reason: 'whether the API sends null' },
+    { file: 'a.js', line: 9, kind: 'security', title: 'maybe worse', severity: 'critical', status: 'plausible' },
+    { file: 'a.js', line: 20, kind: 'bug', title: 'sure', severity: 'major', status: 'confirmed' },
+  ];
+  const findings = validateFindings(raw, { files, stage: 'final', sha: 'a'.repeat(40) });
+  assert.deepEqual(findings.map(({ title, severity }) => [title, severity]), [['maybe', 'minor'], ['maybe worse', 'minor'], ['sure', 'major']]);
+  const result = { status: 'done', incremental: false, since: null, findings, severities: ['critical', 'major'], maxFindings: 5, files: { reviewed: 1, total: 1, unchanged: 0, ignored: 0 }, notes: [], passes: [], message: null, marker: { v: 1, sha: 'a', files: {}, open: [], dismissed: [] } };
+  const text = renderSummary(result);
+  assert.match(text.split('\n')[1], /· 1 to fix/);
+  assert.match(text, /maybe\. \*\*Not confirmed, to check:\*\* whether the API sends null/);
+
+  const saved = asKnown({ ...findings[0], severity: 'major', posted: true });
+  assert.equal(saved.severity, 'minor');
+  assert.deepEqual(inlinePlan([saved], { inline: ['major'], severities: ['major'], hunks: new Map(), previousOpen: [saved] }).resolve, [saved.id]);
+  assert.equal(asKnown({ severity: 'major', status: 'plausible', unverified: true }).severity, 'major', 'nobody checked it: it is listed as it came, and never blocks');
 });

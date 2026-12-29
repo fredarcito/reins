@@ -1,0 +1,26 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|apply_patch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh -c 'repo=\"$(git rev-parse --show-toplevel 2>/dev/null || pwd)\"; [ ! -f \"$repo/.reins/hooks/run.sh\" ] || sh \"$repo/.reins/hooks/run.sh\" notes --hook || [ $? = 127 ]'"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "startup|compact|clear",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh -c 'repo=\"$(git rev-parse --show-toplevel 2>/dev/null || pwd)\"; [ ! -d \"$repo/.reins\" ] || { [ -f \"$repo/.reins/hooks/run.sh\" ] && sh \"$repo/.reins/hooks/run.sh\" resume --hook; } || echo \"reins could not start in this checkout (are its dependencies installed?), so module notes do not arrive on their own. Tell the person, and before you change code read the notes of its module in .reins/notes/.\"'"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -577,7 +577,7 @@ They are in `.reins/review/config.yml`. Ask your agent (*"don't let a review cos
 `reins check` and the architecture map keep running while the review is paused or off: they cost nothing.
 
 > [!NOTE]
-> The pause needs the workflow of reins 0.24 or later. A repo that turned the review on with an older version: delete the AI review steps from `.github/workflows/reins.yml` (from their `# AI review (optional)` comment to the end of the `AI review` step, keeping any step after it) and run `npx @agentreins/cli install --review` again; it adds them back with the pause, and says so when they are missing it.
+> The pause needs the workflow of reins 0.24 or later. A repo that turned the review on with an older version: run `npx @agentreins/cli install --review` again. It brings the AI review steps of `.github/workflows/reins.yml` up to date; if your team edited them, it keeps them and says how to get the new ones.
 
 > [!NOTE]
 > Every settings change goes in a pull request like any other code, so the team sees it.

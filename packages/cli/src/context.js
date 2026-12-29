@@ -37,6 +37,18 @@ export function mainCheckout(root) {
 }
 
 /**
+ * The checkout whose packages `root` runs with: its own, or the main one's for a git worktree where nobody installed
+ * them. `.reins/hooks/run.sh`, which the pre-commit script and the agents' hooks call, looks in the same order. Yarn
+ * Plug'n'Play has no node_modules, only .pnp.cjs.
+ * @param {string} root
+ */
+export function installedCheckout(root) {
+  const hasReins = (checkout) => ['node_modules/.bin/reins', '.pnp.cjs'].some((file) => existsSync(path.join(checkout, file)));
+  const main = mainCheckout(root);
+  return !hasReins(root) && hasReins(main) ? main : root;
+}
+
+/**
  * The checkout a path is in: `root`, or another one of the same repo. Claude Code makes a git worktree in
  * `.claude/worktrees/` for an agent that works apart, and a person may have others next to the repo. A different repo
  * inside one (a submodule) is part of it.

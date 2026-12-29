@@ -48,6 +48,7 @@ export function makeRepo({ workDir, reins, installed }, name, files) {
   for (const folder of ['shop', 'users']) for (const letter of 'abcdefgh') write(`src/${folder}/${letter}.js`, `export const ${letter} = '${folder}';\n`);
   for (const [file, text] of Object.entries(files)) write(file, text);
   git(root, 'init', '-q', '-b', 'main');
+  git(root, 'add', '-A'); // `sync` asks git what the team has: a .codex/ folder that is only on disk turns nothing on
   execFileSync(path.join(root, 'node_modules/.bin/reins'), ['sync'], { cwd: root, stdio: 'ignore' });
   if (!installed(root)) throw new Error('sync did not install the hooks');
   // the rules would send the agent to run triage first: these tests are only about the hooks

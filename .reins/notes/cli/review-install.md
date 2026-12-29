@@ -25,10 +25,12 @@ Rule: reins never writes a key the config does not use.
 - 2026-12-09: opencode comes from the Actions cache (`~/.cache/reins-opencode/<version>`, keyed by the pinned version; npm installs into a temporary folder renamed into place only when it finished, so a failed install is never cached); three "AI review tools" steps before the review step, all `continue-on-error`, run on pushes to the main branch too so a new PR finds the cache, since a PR can only read its base branch's caches.
 - The review step installs the PR head's version when it is not there; a version other than the cached one (`REINS_OPENCODE_CACHED`, set by the first tools step through `GITHUB_ENV`) goes to `$RUNNER_TEMP`, so the cache saved after the job holds only its key's version. Both installs `rm -rf` the version folder before the `mv`: a folder left without opencode would otherwise get the new install nested inside it.
 - `upgradeToolsSteps` upgrades a step written before that: it needs the exact old line `npm i -g "opencode-ai@$version"` inside the review step itself (the step ends at the next line indented no deeper than its `-`; a later step with the same line is never touched), otherwise it only notes what to copy; it also swaps the old version line (`LEGACY_VERSION_LINE`, which read single-quoted versions as none) for the template's.
+- 2026-12-29: `refreshReviewSteps` replaces the steps a release wrote (`FORMER_STEPS`, sha256 with the template's key) and keeps edited ones. The failure note is a step of its own: a `trap` does not run when the time limit kills the step.
 - Step id `reins-opencode` (not `opencode`, which a person's job may already use).
 - Most of the details above (the version folder, the cached install, the old lines, the key check) were found by reins' own review and by CodeRabbit on PR #4.
 
 ## Traps
+- Changing the template's AI review steps after a release: put the old hash in `FORMER_STEPS` (a test asks for it).
 - The PR head writes the config, and its version reaches `rm -rf` and npm: in the workflow, a `case` line empties any version with characters other than `0-9A-Za-z.+-`.
 - Provider and model names are checked with `Object.hasOwn` (`constructor` passed `PROVIDERS[...]`).
 - Open in the backlog: checking the restored opencode before running it (CodeRabbit).

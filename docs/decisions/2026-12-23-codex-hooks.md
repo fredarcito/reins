@@ -1,5 +1,7 @@
 # Codex: its own hook command, on with a `.codex/` folder (2026-12-23)
 
+> Changed on 2026-12-29: only a `.codex/` folder that git has counts, and an older `false` stays off. See [Shared files hold only what the team shares](2026-12-29-shared-files-hold-shared-facts.md).
+
 reins had hooks for Codex since 0.18.0, built from its docs and never run with it. Run with the real one, nothing reached the agent, for three reasons, and none of them said a word:
 
 - The ChatGPT app copies `.claude/` into `.codex/` when it imports a project, hooks included. Codex sets no `CLAUDE_PROJECT_DIR`, so those hooks look for reins at `/node_modules/.bin/reins` and fail.

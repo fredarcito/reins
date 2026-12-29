@@ -391,6 +391,14 @@ export function overviewOf(json) {
   return text.length > 600 ? `${text.slice(0, 599).trimEnd()}…` : text;
 }
 
+/**
+ * A finding as severe as what the review knows of it: one that depends on something it could not see is at most minor, so
+ * "major" always means that it was confirmed. The comment says what to check.
+ */
+const severityOf = (severity, status) => (status === 'plausible' ? 'minor' : severity);
+/** The same for a finding an older reins saved in the comment. One that nobody checked keeps its own: it never blocks. */
+export const asKnown = (finding) => (finding.unverified ? finding : { ...finding, severity: severityOf(finding.severity, finding.status) });
+
 const positive = (value) => (Number.isInteger(Number(value)) && Number(value) > 0 ? Number(value) : null);
 const clip = (value) => (typeof value === 'string' ? value.trim().slice(0, TEXT_LIMIT) : '');
 
@@ -457,12 +465,13 @@ export function validateFindings(raw, { files, openIds = new Map(), dismissed = 
     const sameAsClosed = closed && matchable(closed) && closed.file === file && closed.kind === item.kind && !used.has(closed.id);
     const finding = { id: previous?.id ?? (sameAsClosed ? closed.id : freshId(file, title)), file, line, kind, title };
     used.add(finding.id);
+    const status = STATUSES.includes(item.status) ? item.status : 'confirmed';
     if (stage === 'find') {
       Object.assign(finding, { trigger: clip(item.trigger), evidence: clip(item.evidence) });
     } else {
       Object.assign(finding, {
-        status: STATUSES.includes(item.status) ? item.status : 'confirmed',
-        severity: SEVERITY_ORDER.includes(item.severity) ? item.severity : kind === 'maintainability' ? 'minor' : 'major',
+        status,
+        severity: severityOf(SEVERITY_ORDER.includes(item.severity) ? item.severity : kind === 'maintainability' ? 'minor' : 'major', status),
         // A finding first seen as the change's own stays so: on a later push the model sees only that push, and the
         // lines this pull request wrote look "already there" to it. Only a finding first seen as touched can be corrected.
         origin: previous && previous.origin !== 'touched' ? 'change' : ORIGINS.includes(item.origin) ? item.origin : previous?.origin ?? 'change',

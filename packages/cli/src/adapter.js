@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { CONTRACT_VERSION, validateAdapter } from '@agentreins/core';
-import { CliError, installCommand, installDependenciesCommand } from './context.js';
+import { CliError, installCommand, installDependenciesCommand, mainCheckout } from './context.js';
 import { pkg as cliPkg, SCOPE } from './scope.js';
 
 /** Package names tried, in order, for adapter `name`. */
@@ -47,7 +47,7 @@ function listedPackage(repoRoot, names) {
  * @returns {Promise<{ adapter: import('@agentreins/core/contract').Adapter, packageName: string, version: string }>}
  */
 export async function resolveAdapter(repoRoot, name, opts = {}) {
-  const bases = [repoRoot, ...(opts.searchPaths ?? [])];
+  const bases = [...new Set([repoRoot, mainCheckout(repoRoot)]), ...(opts.searchPaths ?? [])];
   for (const pkgName of candidates(name)) {
     for (const base of bases) {
       const req = createRequire(path.join(base, 'package.json'));
