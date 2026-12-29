@@ -41,6 +41,7 @@ What updates by itself and what doesn't:
 | The rules an older reins wrote in `AGENTS.md` (`## Always`, `## On demand`) | Moved into the managed rules block when unedited; if you edited them, `sync` warns and leaves them for you to move |
 | An `AGENTS.md` you wrote yourself, with no reins rules block | Gets no rules from `update`: run `npx @agentreins/cli install` once to append the block (it keeps everything else), or add `<!-- reins:rules:start -->` and `<!-- reins:rules:end -->` where you want them |
 | `.reins/hooks/pre-commit.sh` | Replaced with the new one while nobody edited it. One with your changes is kept, and `sync` warns when it still checks the files on disk instead of what is staged |
+| The AI review steps in `.github/workflows/reins.yml` | Not by `update`: run `npx @agentreins/cli install --review`. It replaces them while nobody edited them, and says so when they have your changes |
 | `AGENTS.md` outside the managed blocks, `architecture.yml`, `baseline.json`, your notes | Never touched |
 
 When a version changes the templates, the changelog says so. Core templates sync automatically; review the changelog for behavior changes and compare any overrides you maintain:

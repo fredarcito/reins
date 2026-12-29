@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -444,4 +444,68 @@ test('git commit: the first one of a repo, one in a worktree, one that only dele
   const deleting = commit(dir);
   assert.ok(deleting.done, deleting.text);
   assert.doesNotMatch(deleting.text, /reins/, 'nothing to check, nothing to say');
+});
+
+/**
+ * Changes what `link` made for what pnpm makes: each package is a folder in the store, with its dependencies next to it, and
+ * only its real path leads to them. reins itself is inside the repo too: Node then has the repo's folders in its cache of
+ * real paths, and that is where a pipe did harm.
+ */
+function asPnpm(dir) {
+  rmSync(path.join(dir, 'node_modules'), { recursive: true });
+  const store = (name) => path.join(dir, 'node_modules/.pnpm', name, 'node_modules');
+  for (const [name, source] of [['adapter-js', path.join(cliDir, '../adapters/js')], ['cli', cliDir]]) {
+    cpSync(source, path.join(store(name), '@agentreins', name), { recursive: true, filter: (file) => !/[\\/](?:node_modules|test|templates)$/.test(file) });
+    for (const dependency of readdirSync(path.join(source, 'node_modules')).filter((entry) => !/^[.@]/.test(entry))) symlinkSync(realpathSync(path.join(source, 'node_modules', dependency)), path.join(store(name), dependency), 'junction');
+    symlinkSync(path.join(cliDir, '../core'), path.join(store(name), '@agentreins/core'), 'junction');
+    mkdirSync(path.join(dir, 'node_modules/@agentreins'), { recursive: true });
+    symlinkSync(`../.pnpm/${name}/node_modules/@agentreins/${name}`, path.join(dir, 'node_modules/@agentreins', name), 'junction');
+  }
+  cpSync(path.join(cliDir, '../../templates'), path.join(store('cli'), '@agentreins/cli/templates'), { recursive: true });
+  mkdirSync(path.join(dir, 'node_modules/.bin'));
+  symlinkSync('../@agentreins/cli/src/bin.js', path.join(dir, 'node_modules/.bin/reins'));
+}
+
+test('check and check --staged give the same answer to a pipe, a socket and a file, with the links pnpm makes', { skip: process.platform === 'win32' && 'it needs sh' }, () => {
+  const dir = repoWithHook();
+  asPnpm(dir);
+  write(dir, 'src/data/other.js', 'export const value = 2;\n');
+  git(dir, 'add', 'src');
+  const run = (command, stdio) => spawnSync('sh', ['-c', command], { cwd: dir, encoding: 'utf8', stdio, env: { ...process.env, CI: '' } });
+  for (const args of ['check', 'check --staged', 'impact src/data/other.js']) {
+    const reins = `node_modules/.bin/reins ${args}`;
+    const piped = run(`{ ${reins}; echo "exit $?"; } 2>&1 | cat`); // the shell's pipe: a FIFO
+    assert.match(piped.stdout, /exit 0\n$/, `${args}: ${piped.stdout}`);
+    const spawned = run(reins, 'pipe'); // Node's: a socket, like a git app that reads the hook
+    assert.equal(spawned.status, 0, `${args}: ${spawned.stderr}`);
+    assert.equal(run(`${reins} > out.txt 2>&1`, 'ignore').status, 0, args);
+    assert.equal(piped.stdout, `${readFileSync(path.join(dir, 'out.txt'), 'utf8')}exit 0\n`);
+  }
+});
+
+test('git commit in a worktree where nobody installed the packages: the hook uses the ones of the main checkout, wherever it is', () => {
+  const dir = repoWithHook();
+  asPnpm(dir);
+  write(dir, '.reins/architecture.yml', 'version: 1\nadapters: [js]\nlayers:\n  - { name: ui, paths: ["src/ui/**", "packages/ui/**"] }\n  - { name: data, paths: ["src/data/**"] }\n');
+  write(dir, 'packages/ui/package.json', '{ "name": "kit", "main": "index.js" }');
+  write(dir, 'packages/ui/index.js', ALLOWED);
+  symlinkSync('../packages/ui', path.join(dir, 'node_modules/kit'), 'junction');
+  git(dir, 'add', '-A');
+  assert.ok(commit(dir).done);
+  for (const [name, tree] of [['inside', path.join(dir, '.claude/worktrees/agent')], ['beside', `${dir}-beside`]]) {
+    git(dir, 'worktree', 'add', '-q', tree, '-b', name);
+    write(tree, 'src/data/rows.js', FORBIDDEN);
+    git(tree, 'add', 'src');
+    assertBlocked(commit(tree), name);
+    write(tree, 'src/data/rows.js', "import 'kit';\n"); // a package of the repo: only the packages of the main checkout lead to it
+    git(tree, 'add', 'src');
+    const workspace = commit(tree);
+    assert.equal(workspace.done, false, name);
+    assert.match(workspace.text, /src\/data\/rows\.js → packages\/ui\/index\.js/, 'to this worktree\'s own code');
+    write(tree, 'src/data/rows.js', 'export const value = 3;\n');
+    git(tree, 'add', 'src');
+    const allowed = commit(tree);
+    assert.ok(allowed.done, allowed.text);
+    assert.equal(existsSync(path.join(tree, 'node_modules')), false, 'and nothing is left in it');
+  }
 });

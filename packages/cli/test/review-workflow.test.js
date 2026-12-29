@@ -6,17 +6,18 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { parse } from 'yaml';
-import { tempDir } from './helpers.js';
+import { ACTION_VERSIONS, refreshReviewSteps, stepsHash } from '../src/install-review.js';
+import { cli, tempDir } from './helpers.js';
 
 const TEMPLATE = new URL('../../../templates/.github/workflows/reins.yml', import.meta.url);
 const hasJq = spawnSync('jq', ['--version']).status === 0;
 
-/** The run script of the "AI review" step, as the template has it. */
-function reviewScript() {
+/** The run script of one of the template's steps. */
+function scriptOf(name) {
   // placeholders the template fills at install: {{setup}} is a whole line of steps
   const text = readFileSync(TEMPLATE, 'utf8').replace('{{setup}}\n', '').replaceAll(/\{\{\w+\}\}/g, 'x');
   const steps = parse(text).jobs.reins.steps;
-  return steps.find((step) => step.name === 'AI review').run;
+  return steps.find((step) => step.name === name).run;
 }
 
 // Fake gh: answers from files in $FAKE, logs every call that writes to GitHub in $FAKE/calls (one line per call).
@@ -25,7 +26,8 @@ log() { printf '%s\\n' "$*" >> "$FAKE/calls"; }
 args="$*"
 case "$args" in
   "label create"*) exit 0 ;;
-  "api repos/o/r/issues/7/comments --paginate"*) [ -f "$FAKE/comments-fail" ] && exit 1; [ -f "$FAKE/previous.md" ] && echo 123; exit 0 ;;
+  "api repos/o/r/issues/7/comments --paginate"*) [ -f "$FAKE/comments-fail" ] && exit 1; [ -f "$FAKE/previous.md" ] && echo 123; cat "$FAKE/more-summaries" 2>/dev/null; exit 0 ;;
+  "api -X DELETE repos/o/r/issues/comments/"*) log "DELETE \${args##*/}"; exit 0 ;;
   "api repos/o/r/issues/comments/123 --jq .body") [ -f "$FAKE/previous-fail" ] && exit 1; if [ -f "$FAKE/saved.md" ] && [ -f "$FAKE/calls" ]; then cat "$FAKE/saved.md"; else cat "$FAKE/previous.md"; fi; exit 0 ;;
   "api graphql"*) if [ -f "$FAKE/threads-fail" ]; then cat "$FAKE/threads-fail"; exit 1; fi; cat "$FAKE/threads.json"; exit 0 ;;
   "api -X PATCH repos/o/r/issues/comments/123 -F body=@"*) file="\${args##*body=@}"; log "PATCH $(head -c 400 "$file" | tr '\\n' '|')"; [ -f "$FAKE/patch-fail" ] && exit 1; exit 0 ;;
@@ -59,8 +61,9 @@ function setup({ previous = true } = {}) {
   writeFileSync(path.join(temp, 'reins-opencode/1.19.6/bin/opencode'), '#!/usr/bin/env bash\n');
   chmodSync(path.join(temp, 'reins-opencode/1.19.6/bin/opencode'), 0o755);
   if (previous) writeFileSync(path.join(fake, 'previous.md'), '<!-- reins:review {"v":1} -->\n### reins review · old\nold body\n');
-  const run = () => {
-    const result = spawnSync('bash', ['-e', '-c', reviewScript()], {
+  const run = ({ killed = false } = {}) => {
+    // the steps run as GitHub does: the failure note only after a review step that failed. `killed`: the runner ended it
+    const step = (name, script = scriptOf(name)) => spawnSync('bash', ['-e', '-c', script], {
       cwd: path.join(dir, 'repo'),
       encoding: 'utf8',
       env: {
@@ -69,6 +72,9 @@ function setup({ previous = true } = {}) {
         REPO: 'o/r', PR_NUMBER: '7', HEAD_SHA: '0123456789abcdef', BASE_REF: 'main', FULL_REVIEW: 'false', ANTHROPIC_API_KEY: 'k',
       },
     });
+    const review = scriptOf('AI review');
+    const result = step('AI review', killed ? review.replace(/^npx @agentreins.*$/m, () => 'kill -9 $$') : review);
+    if (result.status !== 0) assert.equal(step('AI review failure note').status, 0);
     const calls = existsSync(path.join(fake, 'calls')) ? readFileSync(path.join(fake, 'calls'), 'utf8').trim().split('\n') : [];
     const output = existsSync(path.join(dir, 'output')) ? readFileSync(path.join(dir, 'output'), 'utf8') : '';
     return { ...result, calls, output };
@@ -173,7 +179,7 @@ test('AI review step: a failure before the review (the opencode install) still n
   const result = run();
   assert.equal(result.status, 7, 'npm\'s own exit code');
   assert.equal(result.calls.length, 1);
-  assert.match(result.calls[0], /^PATCH <!-- reins:review \{"v":1\} -->\|<!-- reins:failed -->\|.*\(the step stopped with exit code 7\)/);
+  assert.match(result.calls[0], /^PATCH <!-- reins:review \{"v":1\} -->\|<!-- reins:failed -->\|.*\(it stopped before it finished, or ran out of time\)/);
 });
 
 test('AI review step: when the batch post fails, the one-by-one post skips what GitHub created anyway', { skip: !hasJq && 'jq is not installed' }, () => {
@@ -237,4 +243,74 @@ test('AI review step: the failure note never replaces a summary it could not rea
   const fourth = savedAnyway.run();
   assert.notEqual(fourth.status, 0);
   assert.equal(fourth.calls.length, 1, 'the comment holds the new summary: no note over it');
+});
+
+test('AI review step: one the runner kills (its time limit) still leaves the note on the previous summary', { skip: !hasJq && 'jq is not installed' }, () => {
+  const { fake, run } = setup();
+  writeFileSync(path.join(fake, 'threads.json'), page([], false));
+  writeFileSync(path.join(fake, 'review.json'), review([]));
+  const { signal, calls } = run({ killed: true });
+  assert.equal(signal, 'SIGKILL', 'nothing else of that step runs, a trap neither');
+  assert.equal(calls.length, 1);
+  assert.match(calls[0], /^PATCH <!-- reins:review \{"v":1\} -->\|<!-- reins:failed -->\|.*\(it stopped before it finished, or ran out of time\).*\|old body\|$/);
+});
+
+test('AI review step: a pull request ends with one summary, the current one', { skip: !hasJq && 'jq is not installed' }, () => {
+  const { fake, run } = setup();
+  writeFileSync(path.join(fake, 'more-summaries'), '124\n125\n');
+  writeFileSync(path.join(fake, 'threads.json'), page([], false));
+  writeFileSync(path.join(fake, 'review.json'), review([]));
+  const { status, calls } = run();
+  assert.equal(status, 0);
+  assert.deepEqual(calls.map((call) => call.split(' ').slice(0, 2).join(' ')), ['PATCH <!--', 'DELETE 124', 'DELETE 125']);
+  const failed = setup();
+  writeFileSync(path.join(failed.fake, 'more-summaries'), '124\n');
+  assert.ok(failed.run().calls.every((call) => !call.startsWith('DELETE')), 'a failed review removes none');
+});
+
+test('the AI review steps of a workflow: every released version is known and replaced with its key; edited ones are kept', () => {
+  const template = readFileSync(TEMPLATE, 'utf8').replace('{{setup}}\n', '').replaceAll(/\{\{\w+\}\}/g, 'x');
+  assert.equal(refreshReviewSteps(template).state, 'current');
+  const [start, end] = [template.indexOf('      # AI review (optional)'), template.indexOf('\n\n  # AI review threads (optional)')];
+  assert.equal(stepsHash(template.slice(start, end)), 'c852ecf7be4c8fdf5aba2b799b4161e645f3c09ec959d2ea32a432358ad1d7e3',
+    'the steps changed: if a version with the old ones was published, add its hash to FORMER_STEPS (src/install-review.js); then write the new hash here');
+
+  const older = readFileSync(new URL('./fixtures/reins-0.27.1.yml', import.meta.url), 'utf8'); // as a repo had it: another key, `npx reins`
+  const updated = refreshReviewSteps(older);
+  assert.equal(updated.state, 'updated');
+  assert.equal(refreshReviewSteps(updated.text).state, 'current');
+  const steps = parse(updated.text).jobs.reins.steps;
+  assert.equal(steps.find((step) => step.name === 'AI review').env.OPENROUTER_API_KEY, '${{ secrets.OPENROUTER_API_KEY }}');
+  assert.doesNotMatch(updated.text, /ANTHROPIC_API_KEY: /);
+  assert.equal(updated.text.slice(0, older.indexOf('      # AI review (optional)')), older.slice(0, older.indexOf('      # AI review (optional)')), 'nothing else changes');
+  assert.deepEqual(parse(updated.text).jobs['reins-resolve'], parse(older).jobs['reins-resolve']);
+
+  const deeper = older.replace(/^/gm, '  ').replace(/^ +$/gm, '');
+  assert.deepEqual(parse(refreshReviewSteps(deeper).text), parse(updated.text), 'with another indentation');
+  const edited = older.replace('timeout-minutes: 20', 'timeout-minutes: 40');
+  assert.deepEqual(refreshReviewSteps(edited), { state: 'edited', text: edited });
+});
+
+test('install --review: says whether the steps are current, updates the ones of an older reins and names the old actions', async () => {
+  const older = readFileSync(new URL('./fixtures/reins-0.27.1.yml', import.meta.url), 'utf8');
+  const dir = tempDir({ '.github/workflows/reins.yml': older, 'package.json': { name: 'app' } });
+  const workflow = () => readFileSync(path.join(dir, '.github/workflows/reins.yml'), 'utf8');
+  const install = async (...args) => (await cli(dir, ['install', '--review', '--provider', 'openrouter', ...args])).stdout;
+  assert.match(await install('--dry-run'), /would update the AI review steps/);
+  assert.equal(workflow(), older);
+  const first = await install();
+  assert.match(first, /updated the AI review steps of \.github\/workflows\/reins\.yml, which an older reins wrote/);
+  assert.match(first, /run on Node 20.*actions\/checkout@v4 → v7, pnpm\/action-setup@v4 → v6, actions\/setup-node@v4 → v7/);
+  assert.match(await install(), /already has the "AI review" step \(up to date\)/);
+  writeFileSync(path.join(dir, '.github/workflows/reins.yml'), workflow().replace('timeout-minutes: 20', 'timeout-minutes: 40').replace(/(checkout|setup-node)@v4/g, '$1@v7').replace('action-setup@v4', 'action-setup@v6'));
+  const kept = await install();
+  assert.match(kept, /\(kept\)[\s\S]*they have changes of this repo, so they were kept/);
+  assert.doesNotMatch(kept, /Node 20/);
+  assert.match(workflow(), /timeout-minutes: 40/);
+});
+
+test('the actions of the template are the ones reins says to use', () => {
+  const used = [...readFileSync(TEMPLATE, 'utf8').matchAll(/uses: (\S+)@v(\d+)/g)];
+  assert.ok(used.length);
+  for (const [, name, major] of used) assert.equal(Number(major), ACTION_VERSIONS[name], name);
 });

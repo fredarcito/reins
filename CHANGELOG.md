@@ -1,5 +1,37 @@
 # Changelog
 
+## Unreleased
+
+`check` works again when its output goes to a pipe in a repo installed with pnpm, as in CI or in a git app. Also: commits from a git worktree, quiet hooks where reins is not installed, and one person's Codex folder no longer changes the repo for everyone.
+
+```bash
+npx @agentreins/cli update
+```
+
+Then commit what it changed. Two things it leaves to you:
+
+- If you use the AI review, run `npx @agentreins/cli install --review` once: it brings its steps in `.github/workflows/reins.yml` up to date.
+- If you use Codex, open `/hooks` in it once: the text of the notes hook changed.
+
+### Check and commits
+
+- **`check` and `check --staged` no longer stop with `Cannot find package '@agentreins/core'` when their output goes to a pipe.** It happened since 0.31.0 in repos installed with pnpm: a CI job failed with nothing wrong in the code. The cause was how reins asked where its output goes, which changed how Node finds packages.
+- **You can commit from any git worktree without installing its dependencies.** The pre-commit hook and the hooks of Claude Code now use the reins of the main checkout, wherever the worktree is.
+- When git can't list what is staged, the pre-commit hook says so and stops, instead of passing.
+
+### Agents
+
+- **Where reins is not installed, the notes hook no longer fails on every call.** The agent gets one message when the session starts, in Claude Code and in Codex.
+- **A `.codex/` folder that is only on your machine no longer turns Codex on for the team.** Only one that git has does, or `npx @agentreins/cli sync --codex`. A repo where an older reins saved Codex as off stays off, and `sync` says how to turn it on.
+- `sync --skip-codex` takes reins' hooks out of `.codex/hooks.json` and says what it changed.
+
+### AI review
+
+- **What the review could not confirm is never major.** It is listed as minor, with what to check.
+- **`install --review` updates the steps that an older reins wrote,** with your key. Steps your team edited are kept, and it says so.
+- A review that runs out of time also leaves its "review failed" note, and a second summary comment is removed.
+- The workflow uses the versions of GitHub's actions that run on Node 24. In a workflow you already have, `install` and `install --review` name the ones to change. Runners of your own need version 2.327.1 or later.
+
 ## 0.32.1 · 2026-12-23
 
 Making a frozen import cycle smaller no longer stops your commit.

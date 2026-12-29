@@ -2,6 +2,7 @@
 // for a provider and adds the "AI review" step to the existing workflow, as text, so nothing else in the file changes.
 // The provider key is the one thing a person does: a repo secret in GitHub.
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { parseDocument } from 'yaml';
 import { CliError } from './context.js';
@@ -14,6 +15,8 @@ export const REVIEW_STEP_NAME = 'AI review';
 const TEMPLATE_KEY = 'ANTHROPIC_API_KEY';
 const STEP_START = '      # AI review (optional)';
 const JOB_START = '  # AI review threads (optional)';
+/** The step after the review one, which marks the previous summary when the review failed (0.33.0). */
+export const NOTE_STEP_NAME = 'AI review failure note';
 export const RESOLVE_JOB = 'reins-resolve';
 const OUTPUT_LINE = 'resolve: ${{ steps.ai-review.outputs.resolve }} # review threads of fixed findings, for reins-resolve below';
 // opencode from the Actions cache (2026-12-09): the steps that restore it before the review step, and the review step's
@@ -178,6 +181,66 @@ export function reviewStepText(provider, dashColumn = 6) {
   const { key } = setupOf(provider);
   const step = withKeyCheck(templateParts().step, key).replaceAll(`${TEMPLATE_KEY}: \${{ secrets.${TEMPLATE_KEY} }}`, `${key}: \${{ secrets.${key} }}`);
   return reindent(step, dashColumn - 6);
+}
+
+/**
+ * The AI review steps each release wrote (from their "# AI review (optional)" comment to the last one), by sha256, with the
+ * template's key and indentation. A repo that still has one never edited it, so `install --review` replaces it. When the
+ * template's steps change, their old hash goes here (a test asks for it).
+ */
+const FORMER_STEPS = new Set([
+  '07cd2e8d9b7001d4678f3695649c1795fcaa96c9f3575c15fcccd5c9ac9d3980', // 0.22.0
+  '5ebfc1523c688f4b9a0952b464863a234709136ccc15ed45b8b1d89d2de10897', // 0.23.0
+  'e9931952afa8ed95e7f082189668f1e1c8f1b5abbbfc76b76f69b4f2085a82b9', // 0.24.0 to 0.26.0
+  '7c63b4b3b3f991bbb09567bf0fbde112025519c438880e02170e26ea88624931', // 0.27.0
+  '3aae1da76519f4d8e4644da8166e4072609c11c1018829d7a34cf3797da016b1', // 0.27.1
+  'fc38bcf85f6bbee4bfb206742d28fe22007c8a965e654b089d4aa708a835c145', // 0.27.2 to 0.30.0
+  '7640ce6d8c1a945bf3882a4f0a8c43a09ea0a980eac822c535fcd510ae1b1b49', // 0.31.0 to 0.32.1
+]);
+export const stepsHash = (steps) => createHash('sha256').update(steps).digest('hex');
+
+/** The one line that maps the provider's key in the review step, as reins writes it. */
+const KEY_LINE = /^( *)([A-Z][A-Z0-9_]*_API_KEY): \$\{\{ secrets\.\2 \}\}/m;
+
+/**
+ * The AI review steps of a workflow brought to the ones of this version, with the key and the indentation they have.
+ * @param {string} text the workflow, with \n line breaks
+ * @returns {{ state: 'absent' | 'current' | 'updated' | 'edited', text: string }} `edited`: they are not as any release
+ *   wrote them, so they are left alone
+ */
+export function refreshReviewSteps(text) {
+  const start = new RegExp(`^( *)${STEP_START.trim().replace(/[()]/g, '\\$&')}`, 'm').exec(text);
+  const review = new RegExp(`^( *)- name: ${REVIEW_STEP_NAME}$`, 'm').exec(text);
+  if (!review) return { state: 'absent', text };
+  if (!start || start.index > review.index || start[1] !== review[1]) return { state: 'edited', text };
+  const column = start[1].length;
+  /** Where the step whose name line is `match` ends: at the next line indented no deeper than its `-`. */
+  const endOf = (match) => {
+    const from = match.index + match[0].length;
+    const next = text.slice(from).search(new RegExp(`\\n {0,${column}}\\S`));
+    return next === -1 ? text.trimEnd().length : from + text.slice(from, from + next).trimEnd().length;
+  };
+  const note = new RegExp(`^ {${column}}- name: ${NOTE_STEP_NAME}$`, 'm').exec(text);
+  const end = endOf(note && note.index > review.index ? note : review);
+  const steps = text.slice(start.index, end);
+  const key = KEY_LINE.exec(steps)?.[2];
+  if (!key) return { state: 'edited', text };
+  const asWritten = withKeyCheck(reindent(steps, 6 - column), TEMPLATE_KEY).replace(KEY_LINE, `$1${TEMPLATE_KEY}: \${{ secrets.${TEMPLATE_KEY} }}`);
+  if (asWritten === templateParts().step) return { state: 'current', text };
+  if (!FORMER_STEPS.has(stepsHash(asWritten))) return { state: 'edited', text };
+  return { state: 'updated', text: text.slice(0, start.index) + reviewStepText({ key }, column) + text.slice(end) };
+}
+
+/** The major version of each GitHub action reins writes: the first ones that run on Node 24 (GitHub retires Node 20). */
+export const ACTION_VERSIONS = { 'actions/checkout': 7, 'actions/setup-node': 7, 'actions/cache': 6, 'pnpm/action-setup': 6, 'oven-sh/setup-bun': 2 };
+/** The last major version of each one that runs on Node 20. */
+const LAST_ON_NODE_20 = { 'actions/checkout': 4, 'actions/setup-node': 4, 'actions/cache': 4, 'pnpm/action-setup': 4 };
+
+/** What to say when a workflow that reins keeps uses actions on a Node that GitHub retires; null when it doesn't. */
+export function oldActionsNote(text) {
+  const used = [...text.matchAll(/^\s*(?:- )?uses: *["']?([\w.-]+\/[\w.-]+)@v(\d+)/gm)].filter(([, name, major]) => Object.hasOwn(LAST_ON_NODE_20, name) && Number(major) <= LAST_ON_NODE_20[name]);
+  const changes = [...new Set(used.map(([, name, major]) => `${name}@v${major} → v${ACTION_VERSIONS[name]}`))];
+  return changes.length ? `${WORKFLOW_FILE}: these actions run on Node 20, which GitHub is retiring; change their version: ${changes.join(', ')} (runners of your own need version 2.327.1 or later).` : null;
 }
 
 /** The job that resolves the review's threads, for a review step in job `jobKey`, its key at `keyColumn`. */
@@ -442,7 +505,9 @@ export function installReview(root, { provider: requested, model: fromCatalog, d
   if (original === null) throw new CliError(`No ${WORKFLOW_FILE}: run \`reins install\` first (its workflow already includes the AI review step).`);
   // a workflow saved with Windows line endings: edited with \n like the rest, written back with \r\n
   const crlf = original.includes('\r\n');
-  const workflow = crlf ? original.replaceAll('\r\n', '\n') : original;
+  const before = crlf ? original.replaceAll('\r\n', '\n') : original;
+  // the steps an older reins wrote, first: what follows then only has to look at the key and the trigger
+  const { state: stepsState, text: workflow } = refreshReviewSteps(before);
   const actions = [];
   const notes = [];
   // written only at the end, once the workflow edit worked: an error never leaves the config changed and the step not
@@ -494,22 +559,29 @@ export function installReview(root, { provider: requested, model: fromCatalog, d
   // the trigger the review needs, on the workflow as this run leaves it
   const trigger = withReadyTrigger(added.text ?? workflow);
   if (trigger.note) notes.push(trigger.note);
+  const edited = trigger.text ?? added.text ?? workflow;
+  if (edited !== before) write(WORKFLOW_FILE, edited);
+  if (stepsState === 'updated') actions.push(`CI workflow: ${dryRun ? 'would update' : 'updated'} the AI review steps of ${WORKFLOW_FILE}, which an older reins wrote (same key, nothing else changed)`);
   if (trigger.text !== null) {
-    write(WORKFLOW_FILE, trigger.text);
     actions.push(`CI workflow: ${dryRun ? 'would add' : 'added'} ready_for_review to the pull_request trigger of ${WORKFLOW_FILE}, so a draft marked ready gets its AI review`);
   }
-  if (added.text === null) actions.push(`CI workflow: ${WORKFLOW_FILE} already has the "${REVIEW_STEP_NAME}" step (kept)`);
+  if (stepsState === 'edited' && !added.notes.length) {
+    notes.push(`${WORKFLOW_FILE}: the AI review steps are not as this version writes them, and they have changes of this repo, so they were kept. To get the current ones, delete them (from their "# AI review (optional)" comment to the end of the "${REVIEW_STEP_NAME}" step, or of "${NOTE_STEP_NAME}" when it is there), run this again and put your changes back.`);
+  }
+  if (added.text === null) {
+    if (stepsState !== 'updated') actions.push(`CI workflow: ${WORKFLOW_FILE} already has the "${REVIEW_STEP_NAME}" step (${stepsState === 'current' ? 'up to date' : 'kept'})`);
+  }
   else if (added.keySwitched || added.toolsAdded || added.checkSynced) {
-    if (trigger.text === null) write(WORKFLOW_FILE, added.text);
     if (added.keySwitched) actions.push(`CI workflow: ${dryRun ? 'would map' : 'mapped'} ${setup.key} in the "${REVIEW_STEP_NAME}" step of ${WORKFLOW_FILE}${added.toolsAdded || added.checkSynced ? '' : ' (nothing else changed)'}`);
     if (added.checkSynced) actions.push(`CI workflow: ${dryRun ? 'would point' : 'pointed'} the "${TOOLS_STEP_NAME}" key check at ${added.mapped}, the key the "${REVIEW_STEP_NAME}" step maps`);
     if (added.toolsAdded) actions.push(`CI workflow: ${dryRun ? 'would keep' : 'keeps'} opencode in the Actions cache: ${dryRun ? 'would add' : 'added'} the "${TOOLS_STEP_NAME}" steps before the "${REVIEW_STEP_NAME}" step of ${WORKFLOW_FILE}`);
   } else {
-    if (trigger.text === null) write(WORKFLOW_FILE, added.text);
     const parts = [`the "${REVIEW_STEP_NAME}" step`, added.outputAdded && "its job's `outputs`", added.resolveJobAdded && `the ${RESOLVE_JOB} job`].filter(Boolean);
     actions.push(`CI workflow: ${dryRun ? 'would add' : 'added'} ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0]} to ${WORKFLOW_FILE} (nothing else changed)`);
   }
   notes.push(...added.notes);
+  const oldActions = oldActionsNote(edited);
+  if (oldActions) notes.push(oldActions);
   notes.push(`In GitHub: Settings → Secrets and variables → Actions → New repository secret named ${setup.key}, with the provider's API key. Without it the step skips; the key never goes in the repo.`);
   for (const { rel, content } of dryRun ? [] : pending) {
     mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });

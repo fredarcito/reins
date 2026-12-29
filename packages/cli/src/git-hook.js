@@ -13,6 +13,7 @@ export const HUSKY_FILE = '.husky/pre-commit';
 const FORMER_SCRIPTS = new Set([
   '13a05942c172fa593452d86c1855e29942476e303a3125028f7103fb4bef81b6', // 0.1.0 to 0.30.0
   '977688271419e77aa26fbc278eac4bad69ab81d11b1159f1cb50e80e777dbafd', // main, 2026-12-22; never published
+  'd853d074145bec76668317acf5b7327f46d6a15933916be8c170dd243c480a4d', // 0.31.0 to 0.32.1
 ]);
 
 export const scriptHash = (text) => createHash('sha256').update(text.replace(/\r\n/g, '\n')).digest('hex');

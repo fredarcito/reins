@@ -81,10 +81,14 @@ async function terminalConfirm(question) {
   }
 }
 
-/** Whether another program reads this output first (`| head`) and may cut it. Claude Code's own shell gives a file, Codex's a pipe. */
+/**
+ * Whether another program reads this output first (`| head`) and may cut it. Claude Code's own shell gives a file, Codex's a pipe.
+ * `bigint` is not for the numbers: a plain `fstatSync` leaves its answer in a buffer that Node's module resolver reads
+ * later, and after a pipe it stops following links, so with pnpm no adapter finds its packages (seen in Node 18 and 22).
+ */
 function stdoutIsPipe() {
   try {
-    return fstatSync(1).isFIFO();
+    return fstatSync(1, { bigint: true }).isFIFO();
   } catch {
     return false;
   }

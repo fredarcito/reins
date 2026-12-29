@@ -17,7 +17,7 @@ import { addHookLine, endsBeforeReins, HOOK_FILE, HOOK_LINE, HUSKY_FILE, moveHoo
 import { readText } from '../project.js';
 import { templatesDir, readTemplate } from '../templates.js';
 import { pkg as cliPkg } from '../scope.js';
-import { fetchModelsCatalog, installReview, MODELS_CATALOG_URL, PROVIDERS, setupFromCatalog } from '../install-review.js';
+import { ACTION_VERSIONS, fetchModelsCatalog, installReview, MODELS_CATALOG_URL, oldActionsNote, PROVIDERS, setupFromCatalog } from '../install-review.js';
 import { migrateLegacyRules, NOTES_BLOCK_RE, NOTES_BLOCK_SECTION, RULES_BLOCK_RE, RULES_BLOCK_SECTION, sync as runSync } from '../sync/index.js';
 
 export const options = {
@@ -115,7 +115,8 @@ function reinsSources() {
 /** CI steps to set up the package manager and install dependencies. */
 export function ciSteps(root, pkg) {
   const pm = packageManager(root);
-  const node = '      - uses: actions/setup-node@v4\n        with:\n          node-version: 22';
+  const action = (name) => `${name}@v${ACTION_VERSIONS[name]}`;
+  const node = `      - uses: ${action('actions/setup-node')}\n        with:\n          node-version: 22`;
   if (pm === 'pnpm') {
     let version = /^pnpm@(\d+)/.exec(pkg.packageManager ?? '')?.[1];
     if (!version) {
@@ -125,11 +126,11 @@ export function ciSteps(root, pkg) {
         version = '10';
       }
     }
-    const setup = pkg.packageManager?.startsWith('pnpm@') ? '      - uses: pnpm/action-setup@v4' : `      - uses: pnpm/action-setup@v4\n        with:\n          version: ${version}`;
+    const setup = pkg.packageManager?.startsWith('pnpm@') ? `      - uses: ${action('pnpm/action-setup')}` : `      - uses: ${action('pnpm/action-setup')}\n        with:\n          version: ${version}`;
     return { setup: `${setup}\n${node}\n          cache: pnpm`, install: 'pnpm install --frozen-lockfile' };
   }
   if (pm === 'yarn') return { setup: `${node}\n          cache: yarn`, install: 'yarn install --frozen-lockfile' };
-  if (pm === 'bun') return { setup: `      - uses: oven-sh/setup-bun@v2\n${node}`, install: 'bun install --frozen-lockfile' };
+  if (pm === 'bun') return { setup: `      - uses: ${action('oven-sh/setup-bun')}\n${node}`, install: 'bun install --frozen-lockfile' };
   return { setup: `${node}\n          cache: npm`, install: 'npm ci' };
 }
 
@@ -256,7 +257,11 @@ export function installInto(root, opts = {}) {
 
   // 5. CI workflow
   if (opts.skipCi) actions.push('CI workflow: skipped (--skip-ci)');
-  else if (existsSync(path.join(root, WORKFLOW_FILE)) && !opts.force) actions.push(`CI workflow: ${WORKFLOW_FILE} already exists (kept; --force to overwrite)`);
+  else if (existsSync(path.join(root, WORKFLOW_FILE)) && !opts.force) {
+    actions.push(`CI workflow: ${WORKFLOW_FILE} already exists (kept; --force to overwrite)`);
+    const oldActions = oldActionsNote(readText(root, WORKFLOW_FILE) ?? '');
+    if (oldActions) notes.push(oldActions);
+  }
   else {
     const steps = ciSteps(root, pkg);
     const yml = readTemplate(WORKFLOW_FILE).replace('{{branch}}', defaultBranch(root)).replace('{{setup}}', steps.setup).replace('{{install}}', steps.install);

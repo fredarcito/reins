@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cli, exampleRepo, git, tempDir } from './helpers.js';
@@ -102,7 +102,7 @@ test('--skip-claude leaves an existing Claude Code adapter untouched and managed
   write(dir, '.cursor/hooks.json', '{"manual":true}\n');
 
   const skipped = await cli(dir, ['sync', '--skip-claude']);
-  assert.match(skipped.stdout, /nothing to do/);
+  assert.match(skipped.stdout, /1 change\(s\):\n {2}- updated \.reins\/\.generated\.json/, 'only the choice is saved');
   assert.equal(read(dir, '.claude/skills/reins-audit/SKILL.md'), 'manual Claude adapter change\n');
   assert.equal(read(dir, '.claude/settings.json'), '{"manual":true}\n');
   assert.equal(read(dir, '.cursor/hooks.json'), '{"manual":true}\n', 'the Cursor trigger belongs to the Claude Code adapter');
@@ -123,9 +123,9 @@ test('generated content: prefixed names, Claude frontmatter, notes index, CLAUDE
   assert.equal(settings.permissions.deny, undefined, 'no deny list when nothing is denied');
   assert.deepEqual(settings.permissions.ask, SETTINGS.ask);
   assert.equal(settings.hooks.PreToolUse[0].matcher, 'Read|Edit|Write|MultiEdit|Grep|Glob|Bash|Shell');
-  assert.match(settings.hooks.PreToolUse[0].hooks[0].command, /reins notes --hook$/);
+  assert.match(settings.hooks.PreToolUse[0].hooks[0].command, /reins" notes --hook$/);
   assert.equal(settings.hooks.SessionStart[0].matcher, 'startup|compact|clear');
-  assert.match(settings.hooks.SessionStart[0].hooks[0].command, /reins resume --hook \|\| echo "/);
+  assert.match(settings.hooks.SessionStart[0].hooks[0].command, /reins" resume --hook \|\| echo "/);
 });
 
 test('unchanged legacy skill copies do not shadow the core source or break idempotence', async () => {
@@ -304,6 +304,7 @@ test('codex: hooks in .codex/hooks.json when the repo has a .codex/ folder; --sk
 
   const dir = repo();
   write(dir, '.codex/hooks.json', JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'mine' }] }] } }));
+  git(dir, 'add', '.codex');
   const first = await cli(dir, ['sync']);
   assert.match(first.stdout, /updated \.codex\/hooks\.json \(notes hook and session start for Codex; trust them once in Codex with \/hooks\)/);
   const hooks = JSON.parse(read(dir, '.codex/hooks.json')).hooks;
@@ -327,11 +328,12 @@ test('codex: hooks in .codex/hooks.json when the repo has a .codex/ folder; --sk
   assert.match((await cli(plain, ['sync', '--codex', '--skip-codex'])).stderr, /Use either --codex or --skip-codex/);
 });
 
-test('codex: a .codex/ folder that comes after the first sync turns the hooks on, also when an older reins saved "no Codex" unasked', async () => {
+test('codex: a .codex/ folder that comes after the first sync turns the hooks on; the "no Codex" of an older reins stays, and sync says it', async () => {
   const dir = repo();
   await cli(dir, ['sync']);
   assert.equal('codex' in JSON.parse(read(dir, '.reins/.generated.json')).adapters, false, 'nobody chose: nothing to save');
   write(dir, '.codex/config.toml', '');
+  git(dir, 'add', '.codex');
   assert.match((await cli(dir, ['sync', '--check'])).stdout, /\.codex\/hooks\.json: reins hooks missing/);
   await cli(dir, ['sync']);
   assert.ok(existsSync(path.join(dir, '.codex/hooks.json')));
@@ -340,9 +342,76 @@ test('codex: a .codex/ folder that comes after the first sync turns the hooks on
   await cli(old, ['sync']);
   const manifest = JSON.parse(read(old, '.reins/.generated.json'));
   write(old, '.reins/.generated.json', JSON.stringify({ ...manifest, adapters: { claude: true, codex: false } }));
+  const saved = () => JSON.parse(read(old, '.reins/.generated.json'));
+  assert.match((await cli(old, ['sync'])).stdout, /nothing to do/);
+  assert.equal(saved().adapters.codex, false, 'without a .codex/ folder there is nothing to ask');
   write(old, '.codex/config.toml', '');
-  await cli(old, ['sync']);
+  git(old, 'add', '.codex');
+  assert.match((await cli(old, ['sync'])).stdout, /The Codex hooks are off because an older reins saved it.*sync --codex.*--skip-codex/);
+  assert.equal(existsSync(path.join(old, '.codex/hooks.json')), false);
+  assert.equal((await cli(old, ['sync', '--check'])).code, 0);
+  await cli(old, ['sync', '--codex']);
   assert.ok(existsSync(path.join(old, '.codex/hooks.json')));
+  assert.equal(saved().adapters.codex, 'on');
+});
+
+test('codex: a .codex/ folder that git does not have is of one person: sync changes nothing in it, nor in what the team shares', async () => {
+  for (const adapters of [{ claude: true, codex: false }, { claude: true }]) {
+    for (const ignored of [false, true]) {
+      const dir = repo();
+      if (ignored) write(dir, '.gitignore', '.codex/\n');
+      await cli(dir, ['sync']);
+      write(dir, '.reins/.generated.json', JSON.stringify({ ...JSON.parse(read(dir, '.reins/.generated.json')), adapters }, null, 2));
+      await cli(dir, ['sync']);
+      const shared = read(dir, '.reins/.generated.json');
+      const mine = JSON.stringify({ hooks: { Stop: [] } });
+      write(dir, '.codex/hooks.json', mine);
+      const { stdout } = await cli(dir, ['sync']);
+      assert.match(stdout, /nothing to do/);
+      assert.equal(/\.codex\/ is only on this machine/.test(stdout), !('codex' in adapters), 'said once nobody has chosen');
+      assert.equal(read(dir, '.reins/.generated.json'), shared);
+      assert.equal(read(dir, '.codex/hooks.json'), mine);
+      assert.equal((await cli(dir, ['sync', '--check'])).code, 0);
+
+      // what 0.32 did: the hooks of that folder in everybody's manifest
+      write(dir, '.reins/.generated.json', JSON.stringify({ ...JSON.parse(shared), codex: { hooks: CODEX_HOOKS } }, null, 2));
+      assert.match((await cli(dir, ['sync'])).stdout, /updated \.reins\/\.generated\.json/);
+      assert.deepEqual(JSON.parse(read(dir, '.reins/.generated.json')).codex.hooks, []);
+    }
+  }
+});
+
+test('codex: --skip-codex takes out what reins wrote, there and in the manifest, and says so', async () => {
+  const dir = repo();
+  const theirs = { matcher: 'Bash', hooks: [{ type: 'command', command: 'format' }] };
+  write(dir, '.codex/hooks.json', JSON.stringify({ hooks: { PreToolUse: [theirs] } }));
+  await cli(dir, ['sync', '--codex']);
+  const off = await cli(dir, ['sync', '--skip-codex']);
+  assert.match(off.stdout, /removed the reins hooks from \.codex\/hooks\.json/);
+  assert.deepEqual(JSON.parse(read(dir, '.codex/hooks.json')), { hooks: { PreToolUse: [theirs] } });
+  const manifest = JSON.parse(read(dir, '.reins/.generated.json'));
+  assert.deepEqual([manifest.adapters.codex, manifest.codex.hooks], ['off', []]);
+  assert.match((await cli(dir, ['sync'])).stdout, /nothing to do/);
+
+  const only = repo();
+  assert.match((await cli(only, ['sync', '--skip-codex'])).stdout, /created/);
+  await cli(only, ['sync', '--codex']);
+  await cli(only, ['sync', '--skip-codex']);
+  assert.equal(existsSync(path.join(only, '.codex')), false, 'a file and a folder with nothing else go');
+
+  const plain = repo();
+  await cli(plain, ['sync']);
+  assert.match((await cli(plain, ['sync', '--skip-codex'])).stdout, /1 change\(s\):\n {2}- updated \.reins\/\.generated\.json/, 'only the choice is saved, and it says it');
+
+  // a machine that did not run it still has the hooks: the team's check does not fail for them, and its next sync cleans
+  write(plain, '.codex/hooks.json', JSON.stringify({ hooks: { PreToolUse: [{ matcher: CODEX_HOOKS[0].matcher, hooks: [{ type: 'command', command: CODEX_HOOKS[0].command }] }] } }));
+  assert.equal((await cli(plain, ['sync', '--check'])).code, 0, 'the file is not in git');
+  git(plain, 'add', '.codex');
+  assert.match((await cli(plain, ['sync', '--check'])).stdout, /\.codex\/hooks\.json: has reins hooks, and they are turned off/);
+  await cli(plain, ['sync']);
+  assert.equal(existsSync(path.join(plain, '.codex')), false);
+  write(plain, '.codex/hooks.json', '{');
+  assert.match((await cli(plain, ['sync'])).stdout, /\.codex\/hooks\.json is not valid JSON/);
 });
 
 test('mergeCodexHooks: replaces the Claude Code hooks of reins that the ChatGPT app copied, whichever version wrote them, and keeps the rest', () => {
@@ -528,7 +597,7 @@ test('pre-commit script: every one that reins shipped is known, so a repo that n
   assert.equal(isFormerScript(PUBLISHED_SCRIPT), true);
   assert.equal(isFormerScript(PUBLISHED_SCRIPT.replace(/\n/g, '\r\n')), true, 'a checkout with Windows line breaks');
   assert.equal(isFormerScript(`${PUBLISHED_SCRIPT}npm test\n`), false);
-  assert.equal(scriptHash(current), 'd853d074145bec76668317acf5b7327f46d6a15933916be8c170dd243c480a4d',
+  assert.equal(scriptHash(current), '4f568457817a00e7d7487c3539ba89ed0e473df89f196d57345bebd69c7a7bd7',
     'the template changed: if a version with the old text was published, add its hash to FORMER_SCRIPTS (src/git-hook.js); then write the new hash here');
 });
 
@@ -682,7 +751,7 @@ test('the Codex hooks run the installed reins: this checkout\'s, else the main o
   git(main, 'worktree', 'add', '-q', '-b', 'apart', apart);
   const run = (cwd) => CODEX_HOOKS.map(({ command }) => spawnSync(command, { cwd, shell: true, encoding: 'utf8' }));
   const [notes, resume] = run(main);
-  assert.notEqual(notes.status, 0, 'nothing installed: the hook fails, it does not pass in silence');
+  assert.deepEqual([notes.status, notes.stdout, notes.stderr], [0, '', ''], 'nothing installed: no error on every call');
   assert.deepEqual([resume.status, resume.stdout], [0, `${NOT_RUNNING}\n`], 'and the session starts knowing it');
   install(main, 'main');
   for (const cwd of [main, path.join(main, 'src'), apart, path.join(apart, 'src')]) assert.deepEqual(run(cwd).map(({ stdout }) => stdout.trim()), ['main notes --hook', 'main resume --hook'], cwd);
@@ -702,12 +771,17 @@ test('the Codex hooks run the installed reins: this checkout\'s, else the main o
 /** Runs both Claude Code hooks as Claude Code does, for a project folder; or as a tool that copied them and does not set the variable. */
 const runClaudeHooks = (project, { variable = true } = {}) => SETTINGS.hooks.map(({ command }) => spawnSync('sh', ['-c', command], { cwd: variable ? undefined : project, env: { ...process.env, CLAUDE_PROJECT_DIR: variable ? project : undefined }, encoding: 'utf8' }));
 
-test('the hooks run the installed reins, also from the worktree of `claude --worktree`, which has no node_modules', { skip: process.platform === 'win32' && 'the command is for sh' }, () => {
-  const root = path.join(tempDir({ 'my repo/node_modules/.bin/reins': '#!/bin/sh\necho "$0 $*"\n' }), 'my repo');
+test('the hooks run the installed reins, also from a git worktree, which has no node_modules', { skip: process.platform === 'win32' && 'the command is for sh' }, () => {
+  const root = path.join(realpathSync(tempDir({ 'my repo/node_modules/.bin/reins': '#!/bin/sh\necho "$0 $*"\n' })), 'my repo');
   const installed = path.join(root, 'node_modules/.bin/reins');
   chmodSync(installed, 0o755);
-  for (const project of [root, `${root}/.claude/worktrees/fix-1`, `${root}/.claude/worktrees/one/.claude/worktrees/two`]) {
-    write(project, '.reins/architecture.yml', '');
+  write(root, '.reins/architecture.yml', '');
+  git(root, 'init', '-q');
+  git(root, 'add', '.reins');
+  git(root, 'commit', '-qm', 'start');
+  const apart = ['.claude/worktrees/fix-1', '.claude/worktrees/fix-1/.claude/worktrees/two', '../next to it'].map((folder) => path.join(root, folder));
+  apart.forEach((folder, index) => git(root, 'worktree', 'add', '-q', '-b', `apart-${index}`, folder));
+  for (const project of [root, ...apart]) {
     assert.deepEqual(runClaudeHooks(project).map(({ stdout }) => stdout), [`${installed} notes --hook\n`, `${installed} resume --hook\n`], project);
     assert.deepEqual(runClaudeHooks(project, { variable: false }).map(({ stdout }) => stdout.replace(/^.*(?=my repo\/node_modules)/, '')), ['my repo/node_modules/.bin/reins notes --hook\n', 'my repo/node_modules/.bin/reins resume --hook\n'], `${project}, without CLAUDE_PROJECT_DIR`);
   }
@@ -725,15 +799,15 @@ test('the hooks in a branch without reins say nothing, installed or not: git ign
 
 test('the hooks where reins cannot run (nothing installed, or it breaks at start): the session starts knowing that no note will come', { skip: process.platform === 'win32' && 'the command is for sh' }, () => {
   const root = tempDir({ '.reins/architecture.yml': '' });
-  const check = (situation) => {
+  const check = (situation, { fails }) => {
     const [notes, resume] = runClaudeHooks(root);
-    assert.deepEqual([notes.status !== 0, notes.stdout], [true, ''], situation);
+    assert.deepEqual([notes.status !== 0, notes.stdout, notes.stderr], [fails, '', ''], situation);
     assert.deepEqual([resume.status, resume.stdout], [0, `${NOT_RUNNING}\n`], situation);
   };
-  check('nothing installed');
+  check('nothing installed', { fails: false }); // it would say it again on every call
   write(root, 'node_modules/.bin/reins', '#!/bin/sh\nexit 1\n');
   chmodSync(path.join(root, 'node_modules/.bin/reins'), 0o755);
-  check('it breaks at start');
+  check('it breaks at start', { fails: true });
   assert.doesNotMatch(NOT_RUNNING, /['"`$\\!]/, 'it goes between quotes in both commands');
 });
 

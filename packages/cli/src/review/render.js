@@ -194,7 +194,8 @@ const pillOf = (finding) => (isProblem(finding) ? (finding.severity ?? finding.k
  */
 const oneLine = (finding, linkBase, extra = '', { pill = true } = {}) => {
   const likelihood = likelihoodLine(finding);
-  return `- ${pill ? `${badge(pillOf(finding))} ` : ''}${location(finding, linkBase)} ${prose(finding.title)}${extra}${likelihood ? `<br>${likelihood}` : ''}`;
+  const toCheck = finding.status === 'plausible' && !finding.unverified ? `. **Not confirmed, to check:** ${prose(finding.reason || 'it depends on something the review could not see')}` : '';
+  return `- ${pill ? `${badge(pillOf(finding))} ` : ''}${location(finding, linkBase)} ${prose(finding.title)}${extra}${toCheck}${likelihood ? `<br>${likelihood}` : ''}`;
 };
 
 /** A collapsed section's title: its pill and the words after it (the pill's alt text starts the phrase), then the count. */

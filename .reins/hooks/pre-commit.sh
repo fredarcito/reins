@@ -2,10 +2,16 @@
 # reins: check the architecture of what is about to be committed. Called by .husky/pre-commit, lefthook or overcommit.
 # Runs the copy installed in the repo, never npx: without an install, npx would download a package and run it.
 # Bypassable with --no-verify; CI is the real guarantee. `reins sync` updates this file while nobody edits it.
-[ -z "$(git diff --cached --name-only --diff-filter=d)" ] && exit 0
+if ! staged=$(git diff --cached --name-only --diff-filter=d); then
+  echo "git could not list the staged files, so they were not checked." >&2
+  exit 1
+fi
+[ -z "$staged" ] && exit 0
 reins=node_modules/.bin/reins
+# A git worktree usually has no packages of its own: it runs the reins of the main checkout.
+[ -x "$reins" ] || reins="$(cd "$(git rev-parse --git-common-dir)/.." && pwd)/node_modules/.bin/reins"
 if [ ! -x "$reins" ]; then
-  echo "reins is not installed here ($reins is missing), so the staged files were not checked." >&2
+  echo "reins is not installed here (node_modules/.bin/reins is missing), so the staged files were not checked." >&2
   echo "Fix: install the repo's dependencies, then commit again." >&2
   exit 1
 fi

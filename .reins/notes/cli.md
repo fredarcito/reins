@@ -22,6 +22,7 @@ The `reins` command line: wires the provider-neutral core and language adapter t
 - 2026-12-23: a git worktree inside the repo (Claude Code makes one per agent, in .claude/worktrees) is another branch's code: no command reads it (`otherCheckoutsInside` goes in the adapters' `ignore`; `isOtherRepo` filters git's lists) and a path in it is refused. `test/other-checkouts.test.js` runs every command with and without one: add new commands there.
 
 ## Traps
+- `fstatSync(1)` without `{ bigint: true }` breaks module resolution in pnpm repos when the output is a pipe (Node reuses its stat buffer; `docs/VERIFIED.md`). A test of it needs reins installed inside the repo (`asPnpm` in `staged.test.js`).
 - Commands read the session from `ctx.env`, never `process.env`: tests run inside Claude Code sessions that set `CLAUDE_CODE_SESSION_ID`.
 - `cwd` and root are real paths on purpose: macOS `/var` -> `/private/var` would break `--files` repo-relative paths.
 - `confirm` is undefined without a TTY (CI, hooks, agents): commands that would overwrite must refuse and suggest `--force`/`--dry-run`.

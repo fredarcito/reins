@@ -9,7 +9,7 @@ import {
 } from '@agentreins/core';
 import { resolveAdapter } from '../adapter.js';
 import { comparison } from '../base.js';
-import { ARCHITECTURE_FILE, BASELINE_FILE, CliError, isGitRepo, otherCheckoutsInside, pathArgument } from '../context.js';
+import { ARCHITECTURE_FILE, BASELINE_FILE, CliError, installedCheckout, isGitRepo, otherCheckoutsInside, pathArgument } from '../context.js';
 import { isSynced, sync as runSync, MANIFEST_FILE } from '../sync/index.js';
 import { recordCaught } from '../caught.js';
 import { computeCoverage, formatCoverage } from '../coverage.js';
@@ -81,7 +81,7 @@ export async function analyze(root, adapterOpts, over = {}) {
   }
   const problems = [];
   if (folder !== root) {
-    for (const { adapter } of loaded) problems.push(...((await adapter.prepareCheckout?.(folder, root))?.warnings ?? []));
+    for (const { adapter } of loaded) problems.push(...((await adapter.prepareCheckout?.(folder, installedCheckout(root)))?.warnings ?? []));
     problems.push(...linkMissing(root, folder, over.entries ?? []));
   }
   const analysis = await analyzeWith(folder, loaded, config, otherCheckouts);
@@ -252,10 +252,12 @@ export async function check(ctx) {
   }
   // the files on disk are faster, and they have what git ignores (generated code); they are right when they are as staged
   const onDisk = { folder: root, files, entries, scope: 'staged files only' };
-  if (!changedOnDisk.length) return checkFrom(ctx, onDisk);
+  // a git worktree without packages is checked in the copy, which gets the main checkout's: without them the imports between
+  // the packages of a monorepo lead nowhere, or to the main checkout's code
+  if (!changedOnDisk.length && installedCheckout(root) === root) return checkFrom(ctx, onDisk);
   return withStagedCopy(root, entries.filter(({ leftOut }) => !leftOut), (folder, problem) => checkFrom(ctx, folder
-    ? { folder, files, entries, changedOnDisk, scope: 'staged files only, as they are staged: some are different on disk' }
-    : { ...onDisk, warnings: [`What is staged could not be copied (${problem}), so the files on disk were checked, and some are different.`] }));
+    ? { folder, files, entries, changedOnDisk, scope: changedOnDisk.length ? 'staged files only, as they are staged: some are different on disk' : onDisk.scope }
+    : { ...onDisk, warnings: [`What is staged could not be copied (${problem}), so the files on disk were checked${changedOnDisk.length ? ', and some are different' : ''}.`] }));
 }
 
 /**

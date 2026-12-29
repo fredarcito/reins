@@ -125,6 +125,15 @@ export function ignoredPaths(root, paths) {
   }
 }
 
+/** Whether git has `rel`, or something in it when it is a folder: committed or staged. */
+export function isTracked(root, rel) {
+  try {
+    return git(root, ['ls-files', '--', rel]) !== '';
+  } catch {
+    return false;
+  }
+}
+
 /** Files with uncommitted changes (staged, unstaged or untracked). */
 export function dirtyFiles(root) {
   if (!isGitRepo(root)) return [];

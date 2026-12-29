@@ -58,6 +58,7 @@ Source of truth for the design: [`DESIGN.md`](DESIGN.md). One file per decision 
 | 2026-12-23 | [Imports that lead to a build are followed to its source](decisions/2026-12-23-imports-that-lead-to-a-build.md) | Closes the gap left by [`check` says what it can't follow](decisions/2026-12-23-check-says-what-it-cannot-follow.md) |
 | 2026-12-23 | [Codex: its own hook command, on with a `.codex/` folder](decisions/2026-12-23-codex-hooks.md) | Changes the Codex adapter of [Guards against skipping reins](decisions/2026-11-14-guards-against-skipping-reins.md) |
 | 2026-12-23 | [What stable means](decisions/2026-12-23-what-stable-means.md) | Replaces the status rule of [Build defaults](decisions/2026-11-04-build-defaults.md) |
+| 2026-12-29 | [Shared files hold only what the team shares, and one install serves every worktree](decisions/2026-12-29-shared-files-hold-shared-facts.md) | Changes when the Codex hooks are written in [Codex: its own hook command](decisions/2026-12-23-codex-hooks.md) |
 
 ## Dependencies
 

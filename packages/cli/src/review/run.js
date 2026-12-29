@@ -8,7 +8,7 @@ import { CliError } from '../context.js';
 import { CONFIG_FILE, CONFIG_TEMPLATE, loadReviewConfig } from './config.js';
 import { hashFileDiff, parseMarker, planRange, splitDiff } from './marker.js';
 import { opencodeInstalled, runPass } from './opencode.js';
-import { edgeFilesOf, edgeInstructions, extractJson, findInstructions, overviewOf, singleInstructions, stablePrefix, validateFindings, verifyInstructions } from './passes.js';
+import { asKnown, edgeFilesOf, edgeInstructions, extractJson, findInstructions, overviewOf, singleInstructions, stablePrefix, validateFindings, verifyInstructions } from './passes.js';
 import { renderJson, renderSummary, unpriced } from './render.js';
 import { hunksOf, inlinePlan } from './inline.js';
 
@@ -148,7 +148,7 @@ export async function reviewWithOpencode(ctx, collected) {
   const deleted = plan.review.filter((f) => /^deleted file mode /m.test(chunks.get(f) ?? ''));
   const toRead = plan.review.filter((f) => !deleted.includes(f));
   const reviewedSet = new Set(plan.review);
-  const previousOpen = previous?.open ?? [];
+  const previousOpen = (previous?.open ?? []).map(asKnown);
   const recheck = previousOpen.filter((f) => reviewedSet.has(f.file) || !hashes[f.file]);
   const carried = previousOpen.filter((f) => !recheck.includes(f)).map((f) => ({ ...f, previous: true }));
 

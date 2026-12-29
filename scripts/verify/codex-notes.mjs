@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Codex test: do the module notes reach the agent whole? Real `codex exec` sessions in small made-up repos that had reins
-// before Codex came: an older reins saved "no Codex", the ChatGPT app copied the hooks of Claude Code into .codex/, and then
+// before Codex came: the ChatGPT app copied the hooks of Claude Code into .codex/, the team committed that folder, and then
 // `reins sync` runs. What counts is each session's rollout file: what Codex really put in the context; and what the agent
 // then does, because it follows a note it refuses to repeat ("I can't copy the internal module note").
 //
@@ -33,8 +33,6 @@ const reins = path.resolve(checkout || fileURLToPath(new URL('../..', import.met
 const codex = process.env.CODEX_BIN || (existsSync(APP) ? APP : 'codex');
 const sessions = path.join(homedir(), '.codex/sessions');
 
-/** What reins up to 0.30.0 left in a repo it was installed in before the repo had a .codex/ folder. */
-const OLD_MANIFEST = JSON.stringify({ version: 1, adapters: { claude: true, codex: false } });
 /** What the ChatGPT app writes when it imports a project that has reins in .claude/settings.json. */
 const IMPORTED_HOOKS = JSON.stringify({
   hooks: {
@@ -42,7 +40,7 @@ const IMPORTED_HOOKS = JSON.stringify({
     SessionStart: [{ matcher: 'startup|compact|clear', hooks: [{ type: 'command', command: '"$CLAUDE_PROJECT_DIR"/node_modules/.bin/reins resume --hook' }] }],
   },
 });
-const makeRepo = (name, files) => makeRepoWith({ workDir, reins, installed: (root) => existsSync(path.join(root, '.codex/hooks.json')) }, name, { '.reins/.generated.json': OLD_MANIFEST, '.codex/hooks.json': IMPORTED_HOOKS, ...files });
+const makeRepo = (name, files) => makeRepoWith({ workDir, reins, installed: (root) => existsSync(path.join(root, '.codex/hooks.json')) }, name, { '.codex/hooks.json': IMPORTED_HOOKS, ...files });
 
 // a table, because `-c` splits a key at its dots, quoted or not
 const trustProject = (root) => ['-c', `projects={${JSON.stringify(root)}={trust_level="trusted"}}`];

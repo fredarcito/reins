@@ -40,6 +40,10 @@ test('pre-commit hook: runs the installed copy and never npx; without an install
   assert.equal(missing.stdout, '');
   assert.match(missing.stderr, /^reins is not installed here \(node_modules\/\.bin\/reins is missing\), so the staged files were not checked\.\nFix: install the repo's dependencies/);
 
+  const unreadable = spawnSync('sh', [script], { cwd: dir, encoding: 'utf8', env: { ...process.env, GIT_INDEX_FILE: path.join(dir, 'src') } });
+  assert.equal(unreadable.status, 1, 'git fails: nothing is let through as "nothing staged"');
+  assert.match(unreadable.stderr, /git could not list the staged files, so they were not checked\./);
+
   executable('node_modules/.bin/reins', 'echo "installed copy: $*"; exit 1');
   const installed = commit();
   assert.equal(installed.status, 1, 'the result of the check is the result of the hook');
@@ -178,7 +182,7 @@ test('husky repo: sources, .gitignore, script, hook, CI workflow and sync, in on
   const wf = parse(read(dir, '.github/workflows/reins.yml'));
   assert.deepEqual(wf.on, { pull_request: { types: ['opened', 'synchronize', 'reopened', 'ready_for_review'] }, push: { branches: ['main'] } });
   const runs = wf.jobs.reins.steps.map((s) => s.run ?? s.uses);
-  assert.deepEqual(runs.slice(0, 4), ['actions/checkout@v4', 'actions/setup-node@v4', 'npm ci', 'npx @agentreins/cli check']);
+  assert.deepEqual(runs.slice(0, 4), ['actions/checkout@v7', 'actions/setup-node@v7', 'npm ci', 'npx @agentreins/cli check']);
   assert.deepEqual(wf.permissions, { contents: 'read', 'pull-requests': 'write', issues: 'write' });
   const map = wf.jobs.reins.steps.find((s) => s.name === 'Architecture map comment');
   assert.equal(map.name, 'Architecture map comment');
@@ -190,7 +194,7 @@ test('husky repo: sources, .gitignore, script, hook, CI workflow and sync, in on
   assert.match(map.if, /!cancelled\(\)/);
   assert.doesNotMatch(map.if, /always\(\)/);
   assert.match(wf.concurrency.group, /pull_request\.number/);
-  const aiReview = wf.jobs.reins.steps.at(-1);
+  const aiReview = wf.jobs.reins.steps.at(-2);
   assert.equal(aiReview.name, 'AI review');
   assert.equal(aiReview['continue-on-error'], true);
   assert.match(aiReview.if, /hashFiles\('\.reins\/review\/config\.yml'\) != ''/);
@@ -321,7 +325,7 @@ test('CI workflow follows the package manager: pnpm with and without packageMana
   write(dir, 'pnpm-lock.yaml', 'lockfileVersion: 9.0\n');
   await cli(dir, ['install']);
   const steps = parse(read(dir, '.github/workflows/reins.yml')).jobs.reins.steps;
-  assert.equal(steps[1].uses, 'pnpm/action-setup@v4');
+  assert.equal(steps[1].uses, 'pnpm/action-setup@v6');
   assert.match(String(steps[1].with.version), /^\d+$/);
   assert.equal(steps[2].with.cache, 'pnpm');
   assert.equal(steps[3].run, 'pnpm install --frozen-lockfile');

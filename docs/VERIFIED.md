@@ -459,3 +459,22 @@ Run with 18.7.2 on public monorepos and fixtures:
 
 - **Read in GitHub's docs, not run:** a job that names an environment with required reviewers gets its secrets only after an approval; required reviewers are only for public repos on the Free, Pro and Team plans.
 - **Unverified:** the setup in the [team guide](team-guide.md#who-can-reach-the-providers-key), and what happens to a job that nobody approves.
+
+## A pipe changes how Node resolves modules (2026-12-29)
+
+Node 22.21.1 and 18.17, macOS, in a small script without reins, and then in a repo installed with pnpm 11.22.0 from reins' packed packages:
+
+- **`fstatSync(1)` with a pipe makes the next `require.resolve` and `import()` stop following links: pass, it happens.** Only for folders that Node already resolved in that process, so only when reins is installed inside the repo. A file as output does not do it. `fstatSync(1, { bigint: true })` does not either.
+- **`check` and `check --staged` through a pipe in that repo:** 3 of 3 runs pass. With the old line put back, 3 of 3 fail with `ERR_MODULE_NOT_FOUND`, and the same runs to a file pass. When the repo lists `@agentreins/core` itself, the failure hides.
+- **A commit from a git worktree with no packages,** next to that repo: a good one goes through, and one that breaks a layer is stopped.
+- **Unverified:** Windows, and other versions of Node.
+
+## The review workflow of 2026-12-29
+
+- **Run with a fake `gh`, not in GitHub:** the "AI review failure note" step, and the removal of a second summary.
+- **Read in the source of GitHub's runner, not run:** a step stopped by `timeout-minutes` ends as `failure`; one stopped with its job, as `cancelled`.
+- **Read in their `action.yml`, not run:** `actions/checkout@v7`, `actions/setup-node@v7`, `actions/cache@v6` and `pnpm/action-setup@v6` run on Node 24. checkout's readme asks for runner 2.327.1 or later.
+
+## The hooks after their text changed (2026-12-29)
+
+The two scripts with real sessions, run again because the text of the hooks changed: `codex-notes.mjs` passes its 29 checks, and `cc-notes.mjs` (Claude Code 2.1.358, haiku) 40 of 41. The other one, a compaction inside a subagent, passed in 2 of 3 more runs. In both failed runs the agent opened no file of the module after its last compaction (once it asked for a wrong path), so there was no note to give. With 0.32.1 it passed 3 of 3.
