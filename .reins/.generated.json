@@ -23,6 +23,7 @@
     ".reins/core/templates/progress-cold/verification.md": "51efde62c6ba83581a96cdaf6a62ae6697ae5b25caa50b7a72ace569a3c115a7",
     ".reins/core/templates/progress-hot.md": "60a3f485ec2392393f92d50a0117d59372b5cad192ec46732a974ff35e4d0f59",
     ".reins/core/templates/progress-mini.md": "4170a668deff8440b713072f20c8c1defa041ea6a4eb520e60c5b50efa41513d",
+    ".reins/hooks/run.sh": "0e03953f67f32a953226766b3b5078fa06707f124fc0c3b28ea81e4a0699fec7",
     ".reins/skills/README.md": "203e646202059b71261c8c893ca50709b075002c32915d0bf25ef45d3ac51e85",
     ".reins/agents/README.md": "951589ac1822c43190be6497f9558b5e91e340299b0799a83350462924e75420",
     ".reins/policies/README.md": "0178a174500db6af1981bcd8ba11d7d145f404c1de48e2d3151088616751bb54",
@@ -56,12 +57,12 @@
       {
         "event": "PreToolUse",
         "matcher": "Read|Edit|Write|MultiEdit|Grep|Glob|Bash|Shell",
-        "command": "repo=\"${CLAUDE_PROJECT_DIR:-$PWD}\"; [ -d \"$repo/.reins\" ] || exit 0; [ -x \"$repo/node_modules/.bin/reins\" ] || repo=\"$(cd \"$repo\" && cd \"$(git rev-parse --git-common-dir 2>/dev/null)/..\" 2>/dev/null && pwd)\"; [ -x \"$repo/node_modules/.bin/reins\" ] || exit 0; \"$repo/node_modules/.bin/reins\" notes --hook"
+        "command": "repo=\"${CLAUDE_PROJECT_DIR:-$PWD}\"; [ ! -f \"$repo/.reins/hooks/run.sh\" ] || sh \"$repo/.reins/hooks/run.sh\" notes --hook || [ $? = 127 ]"
       },
       {
         "event": "SessionStart",
         "matcher": "startup|compact|clear",
-        "command": "repo=\"${CLAUDE_PROJECT_DIR:-$PWD}\"; [ -d \"$repo/.reins\" ] || exit 0; [ -x \"$repo/node_modules/.bin/reins\" ] || repo=\"$(cd \"$repo\" && cd \"$(git rev-parse --git-common-dir 2>/dev/null)/..\" 2>/dev/null && pwd)\"; \"$repo/node_modules/.bin/reins\" resume --hook || echo \"reins could not start in this checkout (are its dependencies installed?), so module notes do not arrive on their own. Tell the person, and before you change code read the notes of its module in .reins/notes/.\""
+        "command": "repo=\"${CLAUDE_PROJECT_DIR:-$PWD}\"; [ ! -d \"$repo/.reins\" ] || { [ -f \"$repo/.reins/hooks/run.sh\" ] && sh \"$repo/.reins/hooks/run.sh\" resume --hook; } || echo \"reins could not start in this checkout (are its dependencies installed?), so module notes do not arrive on their own. Tell the person, and before you change code read the notes of its module in .reins/notes/.\""
       }
     ]
   },

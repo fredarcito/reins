@@ -39,18 +39,20 @@ export const NOTES_BLOCK_RE = /(<!-- reins:notes:start[^>]*-->\r?\n)([\s\S]*?)(<
  */
 export const NOT_RUNNING = 'reins could not start in this checkout (are its dependencies installed?), so module notes do not arrive on their own. Tell the person, and before you change code read the notes of its module in .reins/notes/.';
 
-/** A note hook runs on every call: without reins it says nothing, and the session start hook has already told the agent. */
-const QUIET_WITHOUT_REINS = '[ -x "$repo/node_modules/.bin/reins" ] || exit 0; ';
+/** Finds the installed reins, whatever the package manager and the git worktree, and runs it: 127 when there is none. */
+export const RUN_FILE = `${REINS_DIR}/hooks/run.sh`;
 
 /**
- * A reins command as a Claude Code hook. It says nothing in a branch without reins: where git ignores .claude/, these
- * hooks stay on disk when the person changes to one. A git worktree (`claude --worktree` makes one) usually has no
- * node_modules: there it runs the reins of the main checkout. A tool that copies these hooks may not set the variable
- * (Codex): then the folder the session is in.
- * @param {string} command
- * @param {string} [before] shell to run once `$repo` is where reins should be installed
+ * The two hooks of an agent, once `$repo` is the folder of the project. They say nothing in a branch without reins: where
+ * git ignores .claude/, they stay on disk when the person changes to one. The notes one runs on every call, so without an
+ * installed reins (127) it says nothing: the session start one has already told the agent. A missing run.sh (a branch with
+ * an older reins) is asked for first: some shells end with 2 then, and Claude Code stops a call when its hook ends with 2.
  */
-const claudeHook = (command, before = '') => `repo="\${CLAUDE_PROJECT_DIR:-$PWD}"; [ -d "$repo/.reins" ] || exit 0; [ -x "$repo/node_modules/.bin/reins" ] || repo="$(cd "$repo" && cd "$(git rev-parse --git-common-dir 2>/dev/null)/.." 2>/dev/null && pwd)"; ${before}"$repo/node_modules/.bin/reins" ${command}`;
+const NOTES = `[ ! -f "$repo/${RUN_FILE}" ] || sh "$repo/${RUN_FILE}" notes --hook || [ $? = 127 ]`;
+const RESUME = `[ ! -d "$repo/.reins" ] || { [ -f "$repo/${RUN_FILE}" ] && sh "$repo/${RUN_FILE}" resume --hook; } || echo "${NOT_RUNNING}"`;
+
+/** As a Claude Code hook. A tool that copies them may not set the variable (Codex): then the folder the session is in. */
+const claudeHook = (command) => `repo="\${CLAUDE_PROJECT_DIR:-$PWD}"; ${command}`;
 
 /**
  * Permissions and hooks reins adds to .claude/settings.json. Commit and push are `ask`, not `deny`: the agent asks and
@@ -61,31 +63,30 @@ export const SETTINGS = Object.freeze({
   deny: [],
   ask: ['Bash(git commit:*)', 'Bash(git push:*)'],
   hooks: [
-    { event: 'PreToolUse', matcher: 'Read|Edit|Write|MultiEdit|Grep|Glob|Bash|Shell', command: claudeHook('notes --hook', QUIET_WITHOUT_REINS) },
-    { event: 'SessionStart', matcher: 'startup|compact|clear', command: `${claudeHook('resume --hook')} || echo "${NOT_RUNNING}"` },
+    { event: 'PreToolUse', matcher: 'Read|Edit|Write|MultiEdit|Grep|Glob|Bash|Shell', command: claudeHook(NOTES) },
+    { event: 'SessionStart', matcher: 'startup|compact|clear', command: claudeHook(RESUME) },
   ],
 });
 
 /**
- * The same as a Codex hook. Codex gives hooks no project folder variable (VERIFIED P16), so git says where the session is
- * (without git, the session's folder); a git worktree has no node_modules, and there it runs the reins of the main
- * checkout. Codex asks the person to trust a hook again whenever its text changes: change it only for a reason.
+ * As a Codex hook. Codex gives hooks no project folder variable (VERIFIED P16), so git says where the session is (without
+ * git, the session's folder). Codex asks the person to trust a hook again whenever its text changes: how reins is found
+ * goes in run.sh, not here.
  * @param {string} command
- * @param {string} [before] as in `claudeHook`
  */
-const codexHook = (command, before = '') => `sh -c 'repo="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"; [ -d "$repo/.reins" ] || exit 0; [ -x "$repo/node_modules/.bin/reins" ] || repo="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/.."; ${before}"$repo/node_modules/.bin/reins" ${command}'`;
+const codexHook = (command) => `sh -c 'repo="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"; ${command}'`;
 
 /**
  * Hooks reins adds to .codex/hooks.json: Codex reads the same format as Claude Code, but its own file, and needs no
  * permissions there. Shell commands are `Bash`, edits `apply_patch`; there is no Read tool.
  */
 export const CODEX_HOOKS = Object.freeze([
-  { event: 'PreToolUse', matcher: 'Bash|apply_patch', command: codexHook('notes --hook', QUIET_WITHOUT_REINS) },
-  { event: 'SessionStart', matcher: 'startup|compact|clear', command: codexHook(`resume --hook || echo "${NOT_RUNNING}"`) },
+  { event: 'PreToolUse', matcher: 'Bash|apply_patch', command: codexHook(NOTES) },
+  { event: 'SessionStart', matcher: 'startup|compact|clear', command: codexHook(RESUME) },
 ]);
 
 /** The command of a hook of reins, whichever version wrote it. */
-const HOOK_OF_REINS = /\/node_modules\/\.bin\/reins"? (?:notes|resume) --hook/;
+const HOOK_OF_REINS = /\/(?:node_modules\/\.bin\/reins|\.reins\/hooks\/run\.sh)"? (?:notes|resume) --hook/;
 const isClaudeHookOfReins = (hook) => HOOK_OF_REINS.test(hook?.command ?? '') && hook.command.includes('CLAUDE_PROJECT_DIR');
 
 /**
@@ -215,6 +216,9 @@ export function planSync(root, opts = {}) {
       files.push({ path: f, content, source: `templates/${f}` });
     }
   }
+
+  // 1a. what runs reins from the git hook and the agents' hooks
+  files.push({ path: RUN_FILE, content: readTemplate(RUN_FILE), source: `templates/${RUN_FILE}` });
 
   // 1b. a README in each override folder, so people know where their own skills, agents and policies go
   for (const dir of LEGACY_DIRS) {

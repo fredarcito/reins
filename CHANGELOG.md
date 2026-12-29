@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.33.0 · 2026-12-29
 
 `check` works again when its output goes to a pipe in a repo installed with pnpm, as in CI or in a git app. Also: commits from a git worktree, quiet hooks where reins is not installed, and one person's Codex folder no longer changes the repo for everyone.
 
@@ -8,15 +8,16 @@
 npx @agentreins/cli update
 ```
 
-Then commit what it changed. Two things it leaves to you:
+Then commit what it changed, with the new file `.reins/hooks/run.sh`. Two things it leaves to you:
 
 - If you use the AI review, run `npx @agentreins/cli install --review` once: it brings its steps in `.github/workflows/reins.yml` up to date.
-- If you use Codex, open `/hooks` in it once: the text of the notes hook changed.
+- If you use Codex, open `/hooks` in it once: the text of its hooks changed.
 
 ### Check and commits
 
 - **`check` and `check --staged` no longer stop with `Cannot find package '@agentreins/core'` when their output goes to a pipe.** It happened since 0.31.0 in repos installed with pnpm: a CI job failed with nothing wrong in the code. The cause was how reins asked where its output goes, which changed how Node finds packages.
 - **You can commit from any git worktree without installing its dependencies.** The pre-commit hook and the hooks of Claude Code now use the reins of the main checkout, wherever the worktree is.
+- **Commits and hooks work with Yarn Plug'n'Play,** which has no `node_modules`: the pre-commit hook stopped every commit, and no note reached the agent.
 - When git can't list what is staged, the pre-commit hook says so and stops, instead of passing.
 
 ### Agents

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cli, exampleRepo, git, tempDir } from './helpers.js';
 import { isFormerScript, scriptHash } from '../src/git-hook.js';
-import { CODEX_HOOKS, CURSOR_HOOKS, fitNotesIndex, mergeCodexHooks, installScript, PREPARE_STEP, withLocalSync, mergeCursorHooks, mergeSettings, migrateAdapterKey, NOT_RUNNING, renderNotesIndex, SETTINGS } from '../src/sync/index.js';
+import { CODEX_HOOKS, CURSOR_HOOKS, fitNotesIndex, mergeCodexHooks, installScript, PREPARE_STEP, withLocalSync, mergeCursorHooks, mergeSettings, migrateAdapterKey, NOT_RUNNING, renderNotesIndex, RUN_FILE, SETTINGS } from '../src/sync/index.js';
 
 const HOW = '- Before reading or searching the code of an area, get its notes: `npx @agentreins/cli triage "<reason>"` finds them from the task, `npx @agentreins/cli notes <path…>` from a path (the hook brings them when you read, search or edit, shell commands included)';
 const templates = fileURLToPath(new URL('../../../templates/', import.meta.url));
@@ -123,9 +123,9 @@ test('generated content: prefixed names, Claude frontmatter, notes index, CLAUDE
   assert.equal(settings.permissions.deny, undefined, 'no deny list when nothing is denied');
   assert.deepEqual(settings.permissions.ask, SETTINGS.ask);
   assert.equal(settings.hooks.PreToolUse[0].matcher, 'Read|Edit|Write|MultiEdit|Grep|Glob|Bash|Shell');
-  assert.match(settings.hooks.PreToolUse[0].hooks[0].command, /reins" notes --hook$/);
+  assert.match(settings.hooks.PreToolUse[0].hooks[0].command, /run\.sh" notes --hook/);
   assert.equal(settings.hooks.SessionStart[0].matcher, 'startup|compact|clear');
-  assert.match(settings.hooks.SessionStart[0].hooks[0].command, /reins" resume --hook \|\| echo "/);
+  assert.match(settings.hooks.SessionStart[0].hooks[0].command, /run\.sh" resume --hook; \} \|\| echo "/);
 });
 
 test('unchanged legacy skill copies do not shadow the core source or break idempotence', async () => {
@@ -597,7 +597,7 @@ test('pre-commit script: every one that reins shipped is known, so a repo that n
   assert.equal(isFormerScript(PUBLISHED_SCRIPT), true);
   assert.equal(isFormerScript(PUBLISHED_SCRIPT.replace(/\n/g, '\r\n')), true, 'a checkout with Windows line breaks');
   assert.equal(isFormerScript(`${PUBLISHED_SCRIPT}npm test\n`), false);
-  assert.equal(scriptHash(current), '4f568457817a00e7d7487c3539ba89ed0e473df89f196d57345bebd69c7a7bd7',
+  assert.equal(scriptHash(current), '53ea2094b868dd78a4eb7328b8d439cef24ecef1073ddc5ea68c5d45f507d2d2',
     'the template changed: if a version with the old text was published, add its hash to FORMER_SCRIPTS (src/git-hook.js); then write the new hash here');
 });
 
@@ -736,6 +736,9 @@ test('sync --local does nothing before the repo adopted sync, and goes alone', a
   assert.equal((await cli(dir, ['sync', '--local', '--check'])).code, 2);
 });
 
+/** What the hooks of both agents call. */
+const RUN_SCRIPT = readFileSync(new URL('../../../templates/.reins/hooks/run.sh', import.meta.url), 'utf8');
+
 test('the Codex hooks run the installed reins: this checkout\'s, else the main one\'s (a git worktree has nothing installed)', { skip: process.platform === 'win32' && 'the command is for sh' }, () => {
   const install = (folder, name) => {
     write(folder, 'node_modules/.bin/reins', `#!/bin/sh\necho "${name} $@"\n`);
@@ -743,7 +746,7 @@ test('the Codex hooks run the installed reins: this checkout\'s, else the main o
   };
   const main = path.join(tempDir(), "it's a repo");
   write(main, 'src/a.js', '');
-  write(main, '.reins/architecture.yml', '');
+  write(main, RUN_FILE, RUN_SCRIPT);
   git(main, 'init', '-q', '-b', 'main');
   git(main, 'add', '-A');
   git(main, 'commit', '-qm', 'start');
@@ -764,7 +767,7 @@ test('the Codex hooks run the installed reins: this checkout\'s, else the main o
   const withoutGit = tempDir({ 'src/a.js': '' });
   install(withoutGit, 'no git');
   assert.deepEqual(run(withoutGit).map(({ status, stdout, stderr }) => [status, stdout, stderr]), silent, 'no git and no reins: not a word of git either');
-  write(withoutGit, '.reins/architecture.yml', '');
+  write(withoutGit, RUN_FILE, RUN_SCRIPT);
   assert.deepEqual(run(withoutGit).map(({ stdout, stderr }) => [stdout.trim(), stderr]), [['no git notes --hook', ''], ['no git resume --hook', '']]);
 });
 
@@ -775,7 +778,7 @@ test('the hooks run the installed reins, also from a git worktree, which has no 
   const root = path.join(realpathSync(tempDir({ 'my repo/node_modules/.bin/reins': '#!/bin/sh\necho "$0 $*"\n' })), 'my repo');
   const installed = path.join(root, 'node_modules/.bin/reins');
   chmodSync(installed, 0o755);
-  write(root, '.reins/architecture.yml', '');
+  write(root, RUN_FILE, RUN_SCRIPT);
   git(root, 'init', '-q');
   git(root, 'add', '.reins');
   git(root, 'commit', '-qm', 'start');
@@ -804,6 +807,8 @@ test('the hooks where reins cannot run (nothing installed, or it breaks at start
     assert.deepEqual([notes.status !== 0, notes.stdout, notes.stderr], [fails, '', ''], situation);
     assert.deepEqual([resume.status, resume.stdout], [0, `${NOT_RUNNING}\n`], situation);
   };
+  check('a branch with an older reins, without run.sh', { fails: false });
+  write(root, RUN_FILE, RUN_SCRIPT);
   check('nothing installed', { fails: false }); // it would say it again on every call
   write(root, 'node_modules/.bin/reins', '#!/bin/sh\nexit 1\n');
   chmodSync(path.join(root, 'node_modules/.bin/reins'), 0o755);

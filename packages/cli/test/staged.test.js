@@ -389,9 +389,10 @@ test('cleaningUp: removes after an error and after a signal, and leaves no liste
 
 /** A repo with the packages and the hook in place: `git commit` runs it. */
 function repoWithHook(options) {
-  const dir = repo({}, options);
+  const script = (name) => readFileSync(new URL(`../../../templates/.reins/hooks/${name}`, import.meta.url), 'utf8');
+  const dir = repo({ '.reins/hooks/run.sh': script('run.sh') }, options);
   link(dir);
-  write(dir, '.git/hooks/pre-commit', readFileSync(fileURLToPath(new URL('../../../templates/.reins/hooks/pre-commit.sh', import.meta.url)), 'utf8'));
+  write(dir, '.git/hooks/pre-commit', script('pre-commit.sh'));
   chmodSync(path.join(dir, '.git/hooks/pre-commit'), 0o755);
   return dir;
 }

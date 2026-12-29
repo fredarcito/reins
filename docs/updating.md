@@ -40,6 +40,7 @@ What updates by itself and what doesn't:
 | `.reins/skills/`, `.reins/agents/`, `.reins/policies/`, `.reins/templates/`, `.reins/review/` | Yours: `skills/`, `agents/`, `policies/` and `review/` each have a `README.md` (written by `sync`) saying what goes there. Kept as user overrides. Unmodified copies an older `reins install` put there are removed, so the new `.reins/core/` applies |
 | The rules an older reins wrote in `AGENTS.md` (`## Always`, `## On demand`) | Moved into the managed rules block when unedited; if you edited them, `sync` warns and leaves them for you to move |
 | An `AGENTS.md` you wrote yourself, with no reins rules block | Gets no rules from `update`: run `npx @agentreins/cli install` once to append the block (it keeps everything else), or add `<!-- reins:rules:start -->` and `<!-- reins:rules:end -->` where you want them |
+| `.reins/hooks/run.sh` | Rewritten by `sync`: it finds the installed reins for the hooks |
 | `.reins/hooks/pre-commit.sh` | Replaced with the new one while nobody edited it. One with your changes is kept, and `sync` warns when it still checks the files on disk instead of what is staged |
 | The AI review steps in `.github/workflows/reins.yml` | Not by `update`: run `npx @agentreins/cli install --review`. It replaces them while nobody edited them, and says so when they have your changes |
 | `AGENTS.md` outside the managed blocks, `architecture.yml`, `baseline.json`, your notes | Never touched |

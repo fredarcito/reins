@@ -177,7 +177,7 @@ Test 2 (end to end, [`scripts/verify/cc-resume.sh`](../scripts/verify/cc-resume.
   - npm 11.12.1, Vite JS example without `typescript`: works without overrides (the directly installed core satisfies the CLI's range; an override there fails with `EOVERRIDE`). `init`, `check` and `check --files` with a new violation (exit 1) as expected.
 - **dependency-cruiser finds the repo's `typescript` under pnpm — pass** (the phase 3 open question): with the tarball install above, TS files were analyzed (4 violations found). The adapter's guard would have stopped otherwise.
 - **Symlinked working folders — bug found and fixed.** `git rev-parse --show-toplevel` returns the real path; macOS temp folders are symlinks (`/var` → `/private/var`), so `--files` produced wrong paths. The CLI now resolves real paths.
-- **Unverified:** yarn (classic and berry/PnP), `init`/`check` duration on large repos (the examples take well under a second; the whole graph is computed even with `--files`), Windows paths.
+- **Unverified:** `init`/`check` duration on large repos (the examples take well under a second; the whole graph is computed even with `--files`), Windows paths.
 
 ## Phase 5 notes
 
@@ -371,7 +371,7 @@ Everything below is assumed, not tested. Each is a candidate for the pilot or fo
 
 **CI and package managers**
 - The generated workflow with npm, yarn or bun, and on pull requests from forks (with pnpm it runs, see P18).
-- yarn (classic, berry/PnP) and bun; internal registries (GitHub Packages, Verdaccio).
+- internal registries (GitHub Packages, Verdaccio).
 - lefthook actually running the command (only the config edit is tested).
 - Windows paths (the notes hook command is POSIX).
 - CI providers setting `CI` (the doctor skips itself when it is set).
@@ -477,4 +477,10 @@ Node 22.21.1 and 18.17, macOS, in a small script without reins, and then in a re
 
 ## The hooks after their text changed (2026-12-29)
 
-The two scripts with real sessions, run again because the text of the hooks changed: `codex-notes.mjs` passes its 29 checks, and `cc-notes.mjs` (Claude Code 2.1.358, haiku) 40 of 41. The other one, a compaction inside a subagent, passed in 2 of 3 more runs. In both failed runs the agent opened no file of the module after its last compaction (once it asked for a wrong path), so there was no note to give. With 0.32.1 it passed 3 of 3.
+The two scripts with real sessions, run again because the hooks now go through `run.sh`: `cc-notes.mjs` (Claude Code 2.1.358, haiku) passes its 41 checks and `codex-notes.mjs` its 29. In an earlier run a compaction inside a subagent failed in 2 of 4 tries, because the agent opened no file of the module after its last compaction (once it asked for a wrong path): there was no note to give.
+
+## Every package manager (2026-12-29)
+
+[`scripts/verify/package-managers.sh`](../scripts/verify/package-managers.sh), macOS, Node 22.21.1, a real install of the packed packages in a folder with a space: **npm, pnpm 11, bun 1.3.1 (hoisted and isolated), Yarn 1, and Yarn 4 with `node_modules` and with Plug'n'Play all pass.** Each one runs `check` and `check --staged` through a pipe, a commit, the notes and session start commands of both agents as `sync` wrote them, and the same from a git worktree with no packages, where a commit that breaks a layer is stopped.
+
+- **Unverified:** Windows; Yarn Plug'n'Play in a monorepo, and with its cache in git; `review --map` with it, which still warns that it can't build the base.

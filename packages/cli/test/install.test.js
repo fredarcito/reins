@@ -22,6 +22,8 @@ function huskyRepo() {
   return dir;
 }
 
+const RUNNER = readFileSync(fileURLToPath(new URL('../../../templates/.reins/hooks/run.sh', import.meta.url)), 'utf8');
+
 test('pre-commit hook: runs the installed copy and never npx; without an install it stops and says what to do', () => {
   const dir = huskyRepo();
   const executable = (file, text) => {
@@ -35,10 +37,15 @@ test('pre-commit hook: runs the installed copy and never npx; without an install
 
   write(dir, 'src/new.js', 'export const a = 1;\n');
   git(dir, 'add', 'src/new.js');
+  const withoutRunner = commit();
+  assert.equal(withoutRunner.status, 1);
+  assert.match(withoutRunner.stderr, /^\.reins\/hooks\/run\.sh is missing, so the staged files were not checked\./);
+  write(dir, '.reins/hooks/run.sh', RUNNER);
+
   const missing = commit();
   assert.equal(missing.status, 1);
   assert.equal(missing.stdout, '');
-  assert.match(missing.stderr, /^reins is not installed here \(node_modules\/\.bin\/reins is missing\), so the staged files were not checked\.\nFix: install the repo's dependencies/);
+  assert.match(missing.stderr, /^reins is not installed here, so the staged files were not checked\.\nFix: install the repo's dependencies/);
 
   const unreadable = spawnSync('sh', [script], { cwd: dir, encoding: 'utf8', env: { ...process.env, GIT_INDEX_FILE: path.join(dir, 'src') } });
   assert.equal(unreadable.status, 1, 'git fails: nothing is let through as "nothing staged"');
@@ -59,6 +66,33 @@ test('pre-commit hook: runs the installed copy and never npx; without an install
   assert.equal(commit().stderr, 'bad plan\n', 'any other problem is explained by reins itself');
 });
 
+test('run.sh with Yarn Plug\'n\'Play: Node finds reins through .pnp.cjs, also from a git worktree', { skip: process.platform === 'win32' && 'the script is for sh' }, () => {
+  const main = path.join(tempDir(), 'my repo');
+  write(main, '.reins/hooks/run.sh', RUNNER);
+  git(main, 'init', '-q', '-b', 'main');
+  git(main, 'add', '-A');
+  git(main, 'commit', '-qm', 'start');
+  const apart = path.join(tempDir(), 'apart');
+  git(main, 'worktree', 'add', '-q', '-b', 'apart', apart);
+  const run = (folder) => {
+    const { status, stdout } = spawnSync('sh', [path.join(folder, '.reins/hooks/run.sh'), 'notes', '--hook'], { cwd: folder, encoding: 'utf8', input: 'the call' });
+    return [status, stdout];
+  };
+  assert.deepEqual(run(main), [127, '']);
+  // what Yarn's file does, for one package: its folder is nowhere Node would look
+  const pnp = (folder) => `const Module = require('node:module');
+const usual = Module._resolveFilename;
+Module._resolveFilename = (name, ...rest) => (name.startsWith('@agentreins/cli/') ? name.replace('@agentreins/cli', ${JSON.stringify(folder)}) : usual(name, ...rest));\n`;
+  write(main, '.yarn/cli/src/bin.js', "import { readFileSync } from 'node:fs';\nconsole.log(process.argv.slice(2).join(' '), readFileSync(0, 'utf8'));\nprocess.exitCode = 3;\n");
+  write(main, '.yarn/cli/package.json', '{ "type": "module" }');
+  write(main, '.pnp.cjs', pnp(path.join(main, '.yarn/cli')));
+  for (const folder of [main, apart]) assert.deepEqual(run(folder), [3, 'notes --hook the call\n'], folder);
+  write(apart, '.pnp.cjs', pnp('/moved'));
+  assert.deepEqual(run(apart), [3, 'notes --hook the call\n'], 'one that leads nowhere: the main checkout\'s');
+  rmSync(path.join(main, '.pnp.cjs'));
+  assert.deepEqual(run(apart), [127, '']);
+});
+
 test('pre-commit hook: a git app without Node in its PATH: finds an installed one, 22 or later, or says what to do', () => {
   const dir = huskyRepo();
   write(dir, 'src/new.js', 'export const a = 1;\n');
@@ -73,6 +107,7 @@ test('pre-commit hook: a git app without Node in its PATH: finds an installed on
   for (const tool of ['sh', 'git', 'env', 'grep']) symlinkSync(spawnSync('sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).stdout.trim(), path.join(dir, 'tools', tool));
   const script = readFileSync(fileURLToPath(new URL('../../../templates/.reins/hooks/pre-commit.sh', import.meta.url)), 'utf8').replace(' /opt/homebrew/bin /usr/local/bin', '');
   write(dir, 'hook.sh', script);
+  write(dir, '.reins/hooks/run.sh', RUNNER);
   const commit = (env = {}) => spawnSync('/bin/sh', ['hook.sh'], { cwd: dir, encoding: 'utf8', env: { HOME: path.join(dir, 'home'), PATH: path.join(dir, 'tools'), ...env } });
 
   const missing = commit();

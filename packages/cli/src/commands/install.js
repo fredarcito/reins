@@ -18,7 +18,7 @@ import { readText } from '../project.js';
 import { templatesDir, readTemplate } from '../templates.js';
 import { pkg as cliPkg } from '../scope.js';
 import { ACTION_VERSIONS, fetchModelsCatalog, installReview, MODELS_CATALOG_URL, oldActionsNote, PROVIDERS, setupFromCatalog } from '../install-review.js';
-import { migrateLegacyRules, NOTES_BLOCK_RE, NOTES_BLOCK_SECTION, RULES_BLOCK_RE, RULES_BLOCK_SECTION, sync as runSync } from '../sync/index.js';
+import { migrateLegacyRules, NOTES_BLOCK_RE, NOTES_BLOCK_SECTION, RULES_BLOCK_RE, RULES_BLOCK_SECTION, RUN_FILE, sync as runSync } from '../sync/index.js';
 
 export const options = {
   'dry-run': { type: 'boolean' },
@@ -104,6 +104,7 @@ function reinsSources() {
       // core/ and the READMEs of the override folders are managed by reins sync
       if (rel === '.reins' && ['core', 'skills', 'agents', 'policies', 'templates', 'review'].includes(name)) continue;
       const r = `${rel}/${name}`;
+      if (r === RUN_FILE) continue; // sync writes it too
       if (statSync(path.join(base, r)).isDirectory()) walk(r);
       else out.push(r);
     }

@@ -12,7 +12,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "repo=\"${CLAUDE_PROJECT_DIR:-$PWD}\"; [ -d \"$repo/.reins\" ] || exit 0; [ -x \"$repo/node_modules/.bin/reins\" ] || repo=\"$(cd \"$repo\" && cd \"$(git rev-parse --git-common-dir 2>/dev/null)/..\" 2>/dev/null && pwd)\"; [ -x \"$repo/node_modules/.bin/reins\" ] || exit 0; \"$repo/node_modules/.bin/reins\" notes --hook"
+            "command": "repo=\"${CLAUDE_PROJECT_DIR:-$PWD}\"; [ ! -f \"$repo/.reins/hooks/run.sh\" ] || sh \"$repo/.reins/hooks/run.sh\" notes --hook || [ $? = 127 ]"
           }
         ]
       }
@@ -23,7 +23,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "repo=\"${CLAUDE_PROJECT_DIR:-$PWD}\"; [ -d \"$repo/.reins\" ] || exit 0; [ -x \"$repo/node_modules/.bin/reins\" ] || repo=\"$(cd \"$repo\" && cd \"$(git rev-parse --git-common-dir 2>/dev/null)/..\" 2>/dev/null && pwd)\"; \"$repo/node_modules/.bin/reins\" resume --hook || echo \"reins could not start in this checkout (are its dependencies installed?), so module notes do not arrive on their own. Tell the person, and before you change code read the notes of its module in .reins/notes/.\""
+            "command": "repo=\"${CLAUDE_PROJECT_DIR:-$PWD}\"; [ ! -d \"$repo/.reins\" ] || { [ -f \"$repo/.reins/hooks/run.sh\" ] && sh \"$repo/.reins/hooks/run.sh\" resume --hook; } || echo \"reins could not start in this checkout (are its dependencies installed?), so module notes do not arrive on their own. Tell the person, and before you change code read the notes of its module in .reins/notes/.\""
           }
         ]
       }

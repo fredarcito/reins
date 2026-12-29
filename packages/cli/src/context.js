@@ -38,11 +38,12 @@ export function mainCheckout(root) {
 
 /**
  * The checkout whose packages `root` runs with: its own, or the main one's for a git worktree where nobody installed
- * them. The pre-commit script and the agents' hooks look for reins in the same order.
+ * them. `.reins/hooks/run.sh`, which the pre-commit script and the agents' hooks call, looks in the same order. Yarn
+ * Plug'n'Play has no node_modules, only .pnp.cjs.
  * @param {string} root
  */
 export function installedCheckout(root) {
-  const hasReins = (checkout) => existsSync(path.join(checkout, 'node_modules/.bin/reins'));
+  const hasReins = (checkout) => ['node_modules/.bin/reins', '.pnp.cjs'].some((file) => existsSync(path.join(checkout, file)));
   const main = mainCheckout(root);
   return !hasReins(root) && hasReins(main) ? main : root;
 }
